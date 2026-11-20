@@ -23,6 +23,12 @@ Input (tasks.json):
 Why TWO questions per task: Choice confidence measures how concentrated the distribution is,
 NOT whether the answer is right. Pruning obviously-wrong options makes confidence FALL while the
 routing gets better. So a low-confidence route matters only when the task is also high-stakes.
+
+Each decision also has two fields that say what to do next with the task:
+  review  "tests" (low stakes and FULLY verifiable by code: the checks are the review), "one" (low
+          stakes: one reviewer from a different vendor), "two" (stakes at or above the floor: two
+          blind reviewers from different vendors). null on a REJECT.
+  effort  "low" below the stakes floor, else "high". null on a REJECT.
 """
 
 from __future__ import annotations
@@ -80,6 +86,10 @@ class Roster:
     def tier(self, candidate: str) -> int:
         m = self.models.get(self.canonical(candidate))
         return TIER_RANK.get((m or {}).get("tier", ""), 2)
+
+    def entry(self, candidate: str) -> dict:
+        """The roster entry of a model, or {} for a model that is not in the roster."""
+        return self.models.get(self.canonical(candidate)) or {}
 
 
 def needs_independence(attrs: dict) -> bool:
@@ -149,6 +159,31 @@ def gate(conf: float | None, stakes: float) -> tuple[str, str]:
     return "ESCALATE", f"{c} AND stakes {stakes:.2f} at or above {STAKES_FLOOR}"
 
 
+# The review tier and the effort hint reuse STAKES_FLOOR. These thresholds are not measured: they
+# only say that a task under the floor does not need the full two-reviewer ship gate.
+REVIEW_TESTS, REVIEW_ONE, REVIEW_TWO = "tests", "one", "two"
+EFFORT_LOW, EFFORT_HIGH = "low", "high"
+
+
+def review_tier(stakes: float, attrs: dict) -> str:
+    """How much review a task needs. `stakes` is the exact value the gate used."""
+    if stakes >= STAKES_FLOOR:
+        return REVIEW_TWO
+    if str(attrs.get("verifiable_by_code", "")).strip().lower().startswith("fully"):
+        return REVIEW_TESTS
+    return REVIEW_ONE
+
+
+def effort_hint(stakes: float, model_entry: dict | None) -> str:
+    """The reasoning effort to ask for. The roster has no field that lists the effort levels of a
+    model, so `model_entry` cannot clamp the hint today and the plain hint is returned."""
+    return EFFORT_LOW if stakes < STAKES_FLOOR else EFFORT_HIGH
+
+
+def next_step(stakes: float, attrs: dict, model_entry: dict | None) -> dict:
+    return {"review": review_tier(stakes, attrs), "effort": effort_hint(stakes, model_entry)}
+
+
 def heuristic_stakes(attrs: dict) -> float:
     s = 0.5
     if needs_independence(attrs):
@@ -180,7 +215,8 @@ def heuristic_route(roster: Roster, tasks: dict, allowed: dict) -> dict:
         if decision == "ESCALATE" and len(top) == 1:
             decision, why = "act", f"heuristic: one clear {('highest' if stakes >= STAKES_FLOOR else 'cheapest')} tier pick; stakes {stakes:.2f}"
         out[tid] = {"model": top[0], "confidence": None, "stakes": stakes, "decision": decision,
-                    "why": why, "judge": "heuristic", "tied_with": top[1:]}
+                    "why": why, "judge": "heuristic", "tied_with": top[1:],
+                    **next_step(stakes, attrs, roster.entry(top[0]))}
     return out
 
 
@@ -244,9 +280,12 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
             decision, why = "REJECT", f"the judge picked {shown}, which is not an allowed candidate"
         else:
             decision, why = gate(conf, stakes)
+        # A REJECT has no usable pick, so there is no next step for it.
+        step = ({"review": None, "effort": None} if decision == "REJECT"
+                else next_step(stakes, tasks[tid], roster.entry(pick)))
         out[tid] = {"model": pick, "confidence": round(conf, 3), "stakes": round(stakes, 3),
                     "stakes_exact": stakes,  # the unrounded value the gate used (for scoring)
-                    "decision": decision, "why": why, "judge": jev_settings.get("model") or "jev"}
+                    "decision": decision, "why": why, "judge": jev_settings.get("model") or "jev", **step}
     return out
 
 
@@ -291,6 +330,9 @@ def render(decisions: dict) -> str:
         lines.append("Break the tie with HEAD-TO-HEAD Nouls over the same candidates, or run both and reconcile.")
     if rej:
         lines.append(f"\nREJECTED (pick is not an allowed candidate): {', '.join(rej)}")
+    lines.append("\nnext step per task:")
+    for tid, d in decisions.items():
+        lines.append(f"  {tid}: review {d.get('review') or '-'}, effort {d.get('effort') or '-'}")
     return "\n".join(lines)
 
 
