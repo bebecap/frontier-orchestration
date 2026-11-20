@@ -9,6 +9,7 @@
     fo.py providers    [--json]           how to reach each vendor from this host, read-only
     fo.py refresh      [--wait] [--upgrade] [--json] [--ttl-hours N]
     fo.py route        tasks.json | --demo | --check [tasks.json]  [--json]
+    fo.py plan         tasks.json [--json]  check the task graph and print the waves that can run together
     fo.py jev ping                        one tiny call to the configured Jev backend
     fo.py eval         [sanity|routing|all] [--backend B] [--repeat N] [--json] [--out PATH]
                        [--min-sanity 0.9] [--min-routing X]
@@ -16,7 +17,10 @@
     fo.py ask          <claude|codex|gemini> [--prompt-file F | --prompt TEXT] [--model M]
                        [--effort E] [--cwd DIR] [--out FILE] [--timeout S] [--json]
                                           one read-only ask through that vendor's own CLI
-    fo.py lessons      <init|recall|add|reinforce|contradict|retire|run-new|run-close|lint> ...
+    fo.py review       --reviewers LIST [--prompt-file F | --prompt TEXT] [--cwd DIR] [--effort E]
+                       [--timeout S] [--out-dir DIR] [--json]
+                                          1 to 4 blind read-only reviewers at the same time
+    fo.py lessons      <init|recall|add|reinforce|contradict|retire|run-new|run-time|run-close|lint> ...
     fo.py config       <show|path|get KEY|set KEY VALUE>
     fo.py telemetry    <status|on|off|log>
     fo.py version

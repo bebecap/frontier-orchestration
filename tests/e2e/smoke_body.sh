@@ -74,10 +74,10 @@ fo doctor
 fo providers
 
 step "every --help"
-for cmd in install setup doctor providers refresh route jev eval ask lessons config telemetry version; do
+for cmd in install setup doctor providers refresh route plan jev eval ask review lessons config telemetry version; do
   fo "$cmd" --help > /dev/null
 done
-for sub in init recall add reinforce contradict retire run-new run-close lint; do
+for sub in init recall add reinforce contradict retire run-new run-time run-close lint; do
   fo lessons "$sub" --help > /dev/null
 done
 fo --help > /dev/null
