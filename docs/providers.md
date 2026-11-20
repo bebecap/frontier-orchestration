@@ -93,6 +93,20 @@ The contract:
 
 Prompts and repository content go to the vendor you call, under that vendor's terms.
 
+## Several reviewers at once: `fo.py review`
+
+`fo.py review` runs 1 to 4 read-only reviewers at the same time on the same prompt. Each
+reviewer is blind: it does not see the other answers.
+
+```bash
+fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-file packet.md --cwd /path/to/repo
+```
+
+Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--json`. It prints one line per reviewer
+with its status, then the wall-clock seconds and the sum of the reviewer times. It exits 0 only
+when every reviewer has status `ok`. Any other status is no verdict: run it again, and never
+count it as approve or block.
+
 ## Before a workflow
 
 Send one tiny ask to each provider you will use, and read the answer:

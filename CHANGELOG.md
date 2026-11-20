@@ -6,6 +6,35 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `fo.py plan <tasks.json> [--json]`: checks a task graph with no network and prints waves. The
+  tasks in one wave can run at the same time, and a wave has at most one `heavy` task. New
+  optional task fields: `kind` (`produce`, `validate`, `review`, `integrate`), `depends_on`,
+  `writes` (repo-relative path globs), `verify` (the command that proves the task is done) and
+  `heavy` (a simulator or cold-build lane). `plan` refuses, with `problem:` lines and exit 1, a
+  cycle, an unknown dependency, two tasks whose `writes` overlap with no dependency between
+  them, a `produce` task with `writes` and no `verify`, a `review` task with no `depends_on`, and
+  two or more writer tasks with no `integrate` task that depends on all of them.
+  `fo.py route --check tasks.json` runs the same graph checks. A task file with none of the new
+  fields works as before.
+- `fo.py route`: every decision has two more fields. `review` is `tests` (stakes below 0.50 and
+  `verifiable_by_code` is FULLY: a code check, no model review), `one` (stakes below 0.50
+  otherwise: one different-vendor reviewer) or `two` (stakes 0.50 or above: the ship gate with
+  two blind different-vendor reviewers). `effort` is `low` when stakes are below 0.50, else
+  `high`. Both are null on a REJECT. The thresholds reuse the gate's stakes floor and are not
+  measured.
+- `fo.py review --reviewers ... --prompt-file F --cwd DIR`: runs 1 to 4 blind read-only reviewers
+  at the same time on the same prompt. It prints one line per reviewer with its status, then the
+  wall-clock seconds and the sum. It exits 0 only when every reviewer has status `ok`; any other
+  status is no verdict.
+- `fo.py lessons run-time RUN --stage <write|check|review|verify|fix|integrate|wait|other>
+  --seconds N [--note TEXT]`: adds one row to the `## Timing` table of a run note.
+  `fo.py lessons run-close` then prints the time per stage and the slowest stage.
+- Docs: a new `SKILL.md` section, "Throughput: more tasks in less time" (§9; the learning loop is
+  now §10). A third pipeline in `references/pipeline.md`, the parallel feature graph, with its
+  rules. The new commands in `README.md`, `llms.txt` and `docs/`. No speed gain is measured yet.
+
 ## [0.1.1] - 2026-11-17
 
 ### Added

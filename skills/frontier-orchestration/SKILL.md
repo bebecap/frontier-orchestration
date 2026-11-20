@@ -124,7 +124,8 @@ Claude.** Gemini is a third vendor, so it fails differently from both.
 runs a worked example; `--check` validates a spec with no network; `--json` gives code-readable
 output. Exit code 1 means the route failed and gave no decision (for example, the independence
 rule left no candidate). Exit code 2 means a REJECT decision: the judge picked a model that is
-not an allowed candidate.
+not an allowed candidate. Each decision also has a `review` tier and an `effort` level (§9);
+both are null on a REJECT.
 
 Give Jev **structured task attributes**, not prose: `context_volume`, `output_kind`,
 `needs_independence`, `verifiable_by_code`, `cost_sensitivity`, `producer_vendor` (who made the
@@ -254,11 +255,56 @@ RECALL -> budget rounds by change kind
 
 Rules that keep it honest: lanes never overlap; every produced claim carries a citation; the
 reviewer is read-only; say who did what, and show before and after when a number changed.
-Full diagrams and the reasoning: `references/pipeline.md`.
+Full diagrams, the parallel feature graph and the reasoning: `references/pipeline.md`.
 
 ---
 
-## 9. The learning loop
+## 9. Throughput: more tasks in less time
+
+Follow these rules in this order. The first ones are expected to save the most time.
+
+1. **Measure first.** Record each stage: `fo.py lessons run-time RUN --stage <write|check|review|
+   verify|fix|integrate|wait|other> --seconds N`. `run-close` prints the time per stage and the
+   slowest stage. Work on the slowest stage, not on the stage you guess.
+2. **Fewer review rounds.** Write the acceptance check (`verify`) and the invariant before the
+   work starts. Do not wait until case-by-case patches keep finding new edges.
+3. **Review by stakes.** Follow the `review` field of each route decision. `tests` (stakes below
+   0.50 and `verifiable_by_code` is FULLY): run the check, no model review. `one`: one
+   different-vendor reviewer. `two` (stakes 0.50 or above): the ship gate of §6.
+4. **One review for many tasks.** Merge small tasks through one `integrate` task, and run the
+   tests after each merge. Then do one blind cross-vendor review of the one merged, frozen
+   commit. Risk: a bigger packet can hide defects. Record held and missed findings in the run note.
+5. **Unblock the driver.** Give each reviewer finding to cheap verifier agents in parallel: one
+   refuter, one confirmer. The driver decides, and still opens the file for every finding it
+   accepts (§7).
+6. **No waiting between stages.** A task goes to its check when it is ready, not when its wave
+   ends. Start all blind reviewers at once, for example for a Claude producer: `fo.py review
+   --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo>`. It
+   exits 0 only when every reviewer has status `ok`; any other status is no verdict, so run it
+   again. Run long asks in the background.
+7. **Less effort on low stakes.** Follow the `effort` field (`low` below stakes 0.50, else
+   `high`): pass it as `--effort` to `fo.py ask` or `fo.py review`, and use the smaller model the
+   route picks.
+8. **Parallel writers.** `fo.py plan tasks.json` checks the task graph and prints waves. Run one
+   wave at a time, one worktree per writer task. A writer touches only its `writes`. Parallel work
+   helps only for independent tasks; tasks that depend on each other run in order. A wave has at
+   most one `heavy` task (simulator or cold build).
+9. **Fail early.** Run `fo.py doctor --live` and `fo.py route --check tasks.json` before the run.
+
+Task fields for `plan`, all optional: `kind` (`produce`, `validate`, `review`, `integrate`),
+`depends_on` (task ids), `writes` (repo-relative path globs), `verify` (the command that proves the
+task is done), `heavy`. `plan` and `route --check` refuse (exit 1, `problem:` lines) a cycle, an
+unknown dependency, overlapping `writes` with no dependency between the tasks, a `produce` task
+with `writes` and no `verify`, a `review` task with no `depends_on`, and two or more writers with
+no `integrate` task that depends on all of them.
+
+No speed gain from these rules is measured yet. The 0.50 threshold reuses the gate's stakes floor
+and is not measured. There is no write path to another vendor: writers are the host's own agents,
+and other vendors review read-only.
+
+---
+
+## 10. The learning loop
 
 Every run reads the ledger first and writes back at the end. Write notes only through
 `fo.py lessons`: it locks the folder, writes atomically, links lessons and runs both ways, and
@@ -269,7 +315,8 @@ computes each lesson's status (candidate -> confirmed at 2 runs -> disputed when
 2. **RECORD** during the run: `fo.py lessons run-new --id <YYYY-MM-DD>-<project>-<name>
    --project <project> --artefact <estimate-raw|estimate-verified|code|schedule|content|other>
    --title "..."`. Fill the rounds table as it happens: reviewer and exact model id, verdict,
-   findings, how many held or were refuted when you opened the code.
+   findings, how many held or were refuted when you opened the code. Record stage times with
+   `fo.py lessons run-time` (§9).
 3. **RETRO** before you report done: what converged it, what wasted rounds, what slipped past
    every reviewer, which prior was wrong. Turn each answer into `reinforce`, `contradict` or
    `add` (in that order of preference), then `run-close` and `lint`.
@@ -280,7 +327,7 @@ secrets, tokens, emails or customer content in the ledger. Command details:
 
 ---
 
-## 10. Do not use this skill when
+## 11. Do not use this skill when
 
 - The task is small, obvious, or cheap to redo. Orchestration costs more than the work.
 - Nobody will act on the answer. Second opinions are for decisions, not curiosity.
@@ -291,12 +338,12 @@ secrets, tokens, emails or customer content in the ledger. Command details:
 
 ## Reference
 
-- `scripts/fo.py`: `install`, `setup`, `doctor`, `providers`, `ask`, `refresh`, `route`, `jev ping`,
-  `lessons`, `config`, `telemetry`
+- `scripts/fo.py`: `install`, `setup`, `doctor`, `providers`, `ask`, `review`, `refresh`, `route`,
+  `plan`, `jev ping`, `lessons`, `config`, `telemetry`
 - `data/roster.json`: the dated model roster (override per user)
 - `references/providers.md`: transports, `fo.py ask`, CLI flags, failure signs
 - `references/evidence.md`: the measured runs behind §4 to §7
-- `references/pipeline.md`: both pipelines in full
+- `references/pipeline.md`: the three pipelines in full: estimate, code ship gate, parallel feature graph
 - `references/ledger.md`: every `fo.py lessons` command
 - `references/rules.md`: confirmed rules from the maintainer's ledger
 - TypeSafe docs: <https://docs.typesafe.ai/llms.txt>. OpenJev: <https://github.com/razorback16/openjev>

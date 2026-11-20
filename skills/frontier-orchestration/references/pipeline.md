@@ -49,6 +49,40 @@ RECALL -> budget rounds by change kind
 -> RETRO
 ```
 
+## Parallel feature graph
+
+Use it when one feature splits into several tasks. Writers are the host's own agents. Other
+vendors only review, read-only.
+
+```
+RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
+  -> PLAN      fo.py plan tasks.json: every task has kind, depends_on, writes, verify, heavy;
+               it refuses a cycle, an unknown dependency, overlapping writes with no
+               dependency, a produce task with writes and no verify, a review task with
+               no depends_on, and two or more writers with no integrate task over all
+  -> per wave (one wave at a time, at most one heavy task per wave):
+       writers in parallel, one worktree per writer task, each touches only its writes
+       -> each task's verify runs as soon as that task is ready, not when the wave ends
+  -> INTEGRATE one merge at a time; run the tests after each merge
+  -> route: read the review tier of the decision
+       tests -> run the check, no model review
+       one   -> one different-vendor reviewer
+       two   -> ship gate: two blind different-vendor reviewers
+  -> fo.py review --reviewers ... on the ONE frozen merged commit (all reviewers start at once;
+     only status ok on every reviewer is a verdict)
+  -> per finding: verifier agents in parallel (one refuter, one confirmer); the driver decides
+     and opens the cited file for every finding it accepts
+  -> fix: a failing test first, then the fix; re-review the new frozen commit
+-> RETRO      stage times (fo.py lessons run-time), then run-close shows the slowest stage
+```
+
+Research behind the shape (links only; no number from them is used here):
+
+- [Towards a Science of Scaling Agent Systems](https://arxiv.org/abs/2512.08296): parallel work
+  helps independent tasks; coordination cost grows on sequential ones.
+- [VeriMAP](https://arxiv.org/html/2510.17109v1): the planner writes a check for each node.
+- [VMAO](https://arxiv.org/abs/2603.11445): plan, execute, verify, replan.
+
 ## Rules that keep it honest
 
 - Lanes must not overlap. Two agents on the same files produce contradictory findings and
@@ -59,3 +93,13 @@ RECALL -> budget rounds by change kind
   hides its own corrections is less trustworthy, not more.
 - Model review does not replace execution. Run the change.
 - One simulator-booting or cold-build lane per machine. Check free disk first.
+- Write the `verify` check and the invariant before the work starts, not after review rounds.
+- Run tasks in parallel only when they are independent. A task that depends on another runs
+  after it.
+- A writer touches only its `writes`. Two writers on overlapping paths need a dependency.
+- One review of the merged frozen commit replaces one review per small task, but a bigger packet
+  can hide defects. Record held and missed findings in the run note.
+- Follow the `review` tier of the route. `tests` means a code check, not a model review.
+- `fo.py review` gives a verdict only when every reviewer has status `ok`. Run it again on any
+  other status; never count it as approve or block.
+- Record stage times. Make the slowest stage faster first. No speed gain is measured yet.

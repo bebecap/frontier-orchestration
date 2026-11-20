@@ -10,12 +10,12 @@ Start with SKILL.md for the agent rules. Then run `fo.py --help` for the command
 
 ## Skill
 
-- [SKILL.md](skills/frontier-orchestration/SKILL.md): the rules an agent follows: discovery, routing, the gate, the independence rule, pipelines, the learning loop
+- [SKILL.md](skills/frontier-orchestration/SKILL.md): the rules an agent follows: discovery, routing, the gate, the independence rule, pipelines, throughput (more tasks in less time), the learning loop
 - [commands/setup.md](commands/setup.md): the Claude Code `/frontier-orchestration:setup` command
 
 ## Code
 
-- [fo.py](skills/frontier-orchestration/scripts/fo.py): the command line: install, setup, doctor, providers, ask, route, eval, refresh, config, jev ping, lessons, telemetry; exit codes
+- [fo.py](skills/frontier-orchestration/scripts/fo.py): the command line: install, setup, doctor, providers, ask, review, route, plan, eval, refresh, config, jev ping, lessons, telemetry; exit codes
 - [fo_route.py](skills/frontier-orchestration/scripts/fo_route.py): routing: candidate filter, the two engine questions, the confidence x stakes gate, the local heuristic, the demo spec
 - [fo_eval.py](skills/frontier-orchestration/scripts/fo_eval.py): `fo.py eval`: the sanity and routing suites, metrics, hard checks, exit codes
 - [fo_install.py](skills/frontier-orchestration/scripts/fo_install.py): the interactive installer, OpenJev builds, the MLX launcher and the Docker path
@@ -31,7 +31,7 @@ Start with SKILL.md for the agent rules. Then run `fo.py --help` for the command
 ## References
 
 - [references/providers.md](skills/frontier-orchestration/references/providers.md): transports, `fo.py ask` flags, notes per CLI, failure signs
-- [references/pipeline.md](skills/frontier-orchestration/references/pipeline.md): the estimate pipeline and the code ship-gate loop
+- [references/pipeline.md](skills/frontier-orchestration/references/pipeline.md): the estimate pipeline, the code ship-gate loop and the parallel feature graph
 - [references/ledger.md](skills/frontier-orchestration/references/ledger.md): every `fo.py lessons` command and the status rule
 - [references/evidence.md](skills/frontier-orchestration/references/evidence.md): the measured runs behind the routing and review rules
 - [references/rules.md](skills/frontier-orchestration/references/rules.md): confirmed orchestration rules from the maintainer's ledger
