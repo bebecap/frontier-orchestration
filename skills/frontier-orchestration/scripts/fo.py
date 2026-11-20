@@ -39,6 +39,7 @@ if HERE not in sys.path:  # -I drops the script dir; add only this plugin's own 
     sys.path.insert(0, HERE)
 
 import fo_config  # noqa: E402
+import fo_graph  # noqa: E402
 import fo_jev  # noqa: E402
 import fo_lessons  # noqa: E402
 import fo_providers  # noqa: E402
@@ -122,6 +123,13 @@ allowed candidate); else exit 0
   --demo                    route the built-in demo tasks
   --check [tasks.json]      check the roster and the task file; no routing
   --json                    print the decisions as JSON
+  -h, --help                show this help and exit""",
+    "plan": """usage: fo.py plan <tasks.json> [--json]
+check the task graph (kind, depends_on, writes, verify, heavy) and print it as waves
+a wave holds tasks that can run at the same time; this runs nothing and measures no speed gain
+exit 1 when the file has a problem or no file is given; else exit 0
+  tasks.json                the task file to plan
+  --json                    print the waves, the summary and the tasks as JSON
   -h, --help                show this help and exit""",
     "eval": """usage: fo.py eval [sanity|routing|all] [flags]
 measure the decision engine (exit 0 pass, 1 fail, 2 error)
@@ -463,7 +471,7 @@ def cmd_route(args: list, cfg: dict) -> int:
         return 1
     if "--check" in args:
         spec = spec_file or fo_route.DEMO
-        problems = fo_route.self_check(spec, roster)
+        problems = fo_route.self_check(spec, roster) + fo_graph.check(spec)
         for p in problems:
             print(f"problem: {p}")
         vendors = sorted({m.get("vendor") for m in roster.models.values()})
@@ -496,6 +504,38 @@ def cmd_route(args: list, cfg: dict) -> int:
                                   "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
     print(json.dumps(decisions, indent=1) if "--json" in args else fo_route.render(decisions))
     return 2 if counts["rejected"] else 0
+
+
+def cmd_plan(args: list, cfg: dict) -> int:
+    """Check the task graph and print its waves. No network, no Jev, no vendor call.
+    No telemetry event: fo_telemetry has no "plan" event, and cfg stays for when it gets one."""
+    rest = [a for a in args if not a.startswith("--")]
+    if not rest:
+        print(HELP["plan"])
+        return 1
+    try:
+        spec = read_spec(rest[0])
+    except InputError as e:
+        err(f"plan failed: {e}")
+        return 1
+    problems = fo_graph.check(spec)
+    if problems:
+        if "--json" in args:
+            print(json.dumps({"problems": problems}, indent=1))
+        else:
+            for p in problems:
+                print(f"problem: {p}")
+        return 1
+    try:
+        if "--json" in args:
+            print(json.dumps({"waves": fo_graph.waves(spec), "summary": fo_graph.summary(spec),
+                              "tasks": fo_graph.plan_tasks(spec)}, indent=1))
+        else:
+            print(fo_graph.render(spec))
+    except fo_graph.GraphError as e:  # check finds these first; this keeps a gap from a traceback
+        err(f"plan failed: {e}")
+        return 1
+    return 0
 
 
 # ---------- small commands ----------
@@ -682,6 +722,8 @@ def main(argv: list) -> int:
         return code
     if cmd == "route":
         return cmd_route(args, cfg)
+    if cmd == "plan":
+        return cmd_plan(args, cfg)
     if cmd == "jev":
         if args[:1] != ["ping"]:
             raise SystemExit("usage: fo.py jev ping")
