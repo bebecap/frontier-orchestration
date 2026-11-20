@@ -32,6 +32,31 @@ fo.py ask claude --prompt-file packet.md            # from a Codex or agy host
 - Long reviews: run the command in the background (your host's background shell) and read the
   out file when it ends.
 
+## `fo.py review`: several blind reviewers at the same time
+
+```
+fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-file packet.md --cwd /path/to/repo
+```
+
+- `--reviewers` is a comma list of 1 to 4 entries, each `vendor` or `vendor:model`. Two equal
+  entries are refused: two identical reviewers are not two opinions. A model id may have only
+  letters, digits, `.`, `-` and `_`, and must not start with `-`.
+- Each reviewer is one `fo.py ask` child process, and all of them start at the same time. So the
+  read-only command lines, refusals, statuses, timeouts and answer files are the same as for
+  `fo.py ask`. `--effort`, `--cwd` and `--timeout` apply to every reviewer.
+- Every reviewer gets the same prompt, through one private temp file (mode 0600) that is removed
+  when the command ends. No reviewer sees the answer of another.
+- One answer file per reviewer goes to `--out-dir` (default: the same private `asks` folder as
+  `fo.py ask`). Two models of one vendor get two different files.
+- Output: one line per reviewer, `vendor (model): status in N s -> out file`, then the wall clock
+  time and the sum of the reviewer times. When a reviewer has no `ok` status, a last line names
+  it: run it again, because a missing review is not an approval. `--json` prints
+  `{"reviewers": [...], "wall_seconds": W, "sum_seconds": S, "all_ok": true|false}`.
+- Exit 0 only when every reviewer has status `ok`, else 1. A usage problem is refused before any
+  reviewer starts (`review refused: ...`). SIGTERM or Ctrl-C stops every reviewer and its CLI.
+- The independence rule stays your duty: a reviewer of the producer's own vendor does not count
+  as the independent review.
+
 The command lines above cannot be replaced from the config. An earlier `providers.<vendor>.command`
 override was removed: no check could tell reliably whether a custom command line keeps the CLI
 read-only. A config that still has the key loads with it ignored (never run), and `fo.py doctor`
