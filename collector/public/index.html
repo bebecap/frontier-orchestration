@@ -15,7 +15,7 @@
 <main>
   <header>
     <h1>frontier-orchestration telemetry</h1>
-    <p class="muted">Aggregate daily counters only. No ids, no IP. Maintainer view.</p>
+    <p class="muted">Aggregate daily and weekly counters only. No ids, no IP. Maintainer view.</p>
   </header>
 
   <form id="auth" autocomplete="off">
@@ -69,6 +69,14 @@
       <h2>Write budget (last 48 h)</h2>
       <p id="budget-note" class="muted small"></p>
       <div id="budget"></div>
+    </section>
+
+    <section id="by-command" hidden>
+      <h2 class="section">By command</h2>
+      <p id="weeks-from" class="muted small"></p>
+      <p class="muted small">Schema 5 fields are counted per UTC week (Monday start). Each share uses the sum of its own field.</p>
+      <div id="tiles" class="tiles shares"></div>
+      <div id="by-event" class="fields"></div>
     </section>
 
     <h2 class="section">Fields</h2>

@@ -55,6 +55,11 @@
       .filter((e) => Number.isFinite(e[1]) && e[1] > 0)
       .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
   }
+  function plainObject(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  // obj[key] only when obj is a plain object and key is its own property, else undefined.
+  function own(obj, key) {
+    return plainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+  }
   function pct(n, total) {
     if (!total) return "0%";
     const p = (100 * n) / total;
@@ -160,6 +165,7 @@
     renderTable($("events"), null, evs, true);
     renderChart(Array.isArray(data.series) ? data.series : [], windowDays);
     renderBudget(data.budget);
+    renderByEvent(data);
 
     const box = $("fields");
     clear(box);
@@ -168,6 +174,73 @@
       const card = el("section", "card");
       renderTable(card, name, entries(counts[name]), false);
       box.appendChild(card);
+    }
+  }
+
+  // The "By command" section: share tiles and one card per event (or "any") from by_event, the
+  // schema 5 weekly rows. Without its elements, or without a by_event object, it shows nothing.
+  function renderByEvent(data) {
+    const box = $("by-event"), tiles = $("tiles"), from = $("weeks-from"), section = $("by-command");
+    if (!box || !tiles || !from) return;
+    // Clear what an earlier answer showed, so a reload never keeps stale cards.
+    clear(box);
+    clear(tiles);
+    from.textContent = "";
+    const by = data && data.by_event;
+    if (!plainObject(by)) {
+      if (section) section.hidden = true;
+      return;
+    }
+    if (section) section.hidden = false;
+    from.textContent = "weeks from " + (typeof data.weeks_from === "string" ? data.weeks_from : "-");
+    renderTiles(tiles, data, by);
+    for (const group of Object.keys(by).sort()) {
+      const keys = by[group];
+      if (!plainObject(keys)) continue;
+      const card = el("section", "card");
+      card.appendChild(el("h3", null, group));
+      for (const key of Object.keys(keys).sort()) {
+        if (!plainObject(keys[key])) continue;
+        const host = el("div");
+        renderTable(host, key, entries(keys[key]), false);
+        card.appendChild(host);
+      }
+      box.appendChild(card);
+    }
+  }
+
+  // Share tiles. Each share uses its own field's sum as the denominator, so a route that failed
+  // (it has no success-only fields) does not count against a success-only share. "-" when the
+  // field has no rows.
+  function renderTiles(host, data, by) {
+    const rows = (group, key) => entries(own(own(by, group), key));
+    const sum = (r) => r.reduce((a, e) => a + e[1], 0);
+    const count = (r, value) => { const e = r.find((x) => x[0] === value); return e ? e[1] : 0; };
+    const share = (r, value) => (sum(r) ? pct(count(r, value), sum(r)) : "-");
+    const notShare = (r, value) => (sum(r) ? pct(sum(r) - count(r, value), sum(r)) : "-");
+    const setups = Number(own(own(data.counts, "event"), "setup"));
+    const refusals = rows("plan", "plan_refusal");
+    const topRefusal = refusals.filter((e) => e[0] !== "none")[0];
+    const topStage = rows("lessons", "slowest_stage").filter((e) => e[0] !== "none")[0];
+    const list = [
+      ["setups", "Setups", Number.isFinite(setups) && setups >= 0 ? fmt.format(setups) : "-", ""],
+      ["escalate", "Routes with an escalation", notShare(rows("route", "n_escalate"), "0"), ""],
+      ["reject", "Routes with a reject", notShare(rows("route", "n_reject"), "0"), ""],
+      ["tier-tests", "Routes with a tests-tier task", notShare(rows("route", "n_review_tests"), "0"), ""],
+      ["tier-one", "Routes with a one-reviewer task", notShare(rows("route", "n_review_one"), "0"), ""],
+      ["tier-two", "Routes with a two-reviewer task", notShare(rows("route", "n_review_two"), "0"), ""],
+      ["demo", "Demo routes", share(rows("route", "n_tasks"), "demo"), ""],
+      ["no-verdict", "Reviews with no verdict", notShare(rows("review", "n_no_verdict"), "0"), ""],
+      ["plans-refused", "Plans refused", notShare(refusals, "none"), topRefusal ? "most often: " + topRefusal[0] : ""],
+      ["slowest-stage", "Most common slowest stage", topStage ? topStage[0] : "-", ""],
+    ];
+    for (const [id, label, value, note] of list) {
+      const tile = el("div", "tile");
+      tile.setAttribute("data-tile", id);
+      tile.appendChild(el("p", "label", label));
+      tile.appendChild(el("p", "hero", value));
+      tile.appendChild(el("p", "muted small", note));
+      host.appendChild(tile);
     }
   }
 

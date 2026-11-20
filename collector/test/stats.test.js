@@ -1,6 +1,6 @@
 // node --test --experimental-test-module-mocks
 // GET /api/stats with a stubbed db(): no network, no database, no npm install needed.
-import { test, mock, beforeEach } from "node:test";
+import { test, mock, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 assert.equal(typeof mock.module, "function",
@@ -42,7 +42,9 @@ const BUDGET = [
   { hour: "2026-11-15T11", n: 100 },
   { hour: "2026-11-15T12", n: 99 },
 ];
-const isSeriesQuery = (text) => text.includes("to_char(day");
+// The ?field= query names its date column "period"; the series query names it "day".
+const isFieldQuery = (text) => text.includes("AS period");
+const isSeriesQuery = (text) => text.includes("to_char(day") && !isFieldQuery(text);
 const isBudgetQuery = (text) => text.includes("fo_budget");
 
 // The response before this change, computed the old way, so the old fields are proven unchanged.
@@ -52,7 +54,12 @@ function oldBody(days, rows) {
   return { days, events: Object.values(counts.event || {}).reduce((a, b) => a + b, 0), counts };
 }
 
+// A fixed clock: Sunday 2026-11-22 (UTC). weeks_from depends on it.
+const NOW = Date.parse("2026-11-22T12:00:00Z");
+afterEach(() => { mock.timers.reset(); });
+
 beforeEach(() => {
+  mock.timers.enable({ apis: ["Date"], now: NOW });
   process.env.STATS_TOKEN = TOKEN;
   calls = [];
   fail = false;
@@ -79,9 +86,11 @@ test("old fields unchanged, plus series and fields", async () => {
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.match(res.headers.get("content-type"), /application\/json/);
   const body = await res.json();
-  const { series, fields, budget, ...old } = body;
+  const { series, fields, budget, by_event, weeks_from, ...old } = body;
   assert.deepEqual(old, JSON.parse(JSON.stringify(oldBody(7, ROWS))));
-  assert.deepEqual(Object.keys(body), ["days", "events", "counts", "series", "fields", "budget"]);
+  assert.deepEqual(Object.keys(body), ["days", "events", "counts", "series", "fields", "budget", "by_event", "weeks_from"]);
+  assert.deepEqual(by_event, {});
+  assert.equal(weeks_from, "2026-11-16");
   assert.equal(body.events, 10);
   assert.deepEqual(series, [
     { day: "2026-11-13", counts: { ask: 1, route: 4 } },
@@ -112,7 +121,8 @@ test("series keeps the database's day order and folds rows of one day together",
 test("empty window: zero events, empty series and fields", async () => {
   answer = () => [];
   const body = await (await GET(req("?days=90"))).json();
-  assert.deepEqual(body, { days: 90, events: 0, counts: {}, series: [], fields: [], budget: { per_hour: 100, hours: [] } });
+  assert.deepEqual(body, { days: 90, events: 0, counts: {}, series: [], fields: [], budget: { per_hour: 100, hours: [] },
+    by_event: {}, weeks_from: "2026-08-24" });
 });
 
 test("days is clamped to 1..365 and reaches both queries", async () => {
@@ -124,7 +134,11 @@ test("days is clamped to 1..365 and reaches both queries", async () => {
     assert.equal(body.days, want, q);
     const counted = calls.filter((c) => !isBudgetQuery(c.text));
     assert.equal(counted.length, 2, q);
-    for (const c of counted) assert.deepEqual(c.values, [want], q);
+    for (const c of counted) assert.equal(c.values[0], want, q);
+    // The counts query also gets the first week of the window, for the dotted (weekly) rows.
+    const agg = counted.find((c) => !isSeriesQuery(c.text));
+    assert.deepEqual(agg.values, [want, body.weeks_from], q);
+    assert.deepEqual(counted.find((c) => isSeriesQuery(c.text)).values, [want], q);
   }
 });
 
@@ -164,4 +178,124 @@ test("budgetPerHour: a positive integer, else the default 2000 (the rule e.js us
   const cases = [[null, 2000], ["", 2000], ["abc", 2000], ["0", 2000], ["-5", 2000], ["1.5", 2000],
     ["1", 1], ["500", 500], ["2000", 2000]];
   for (const [raw, want] of cases) assert.equal(budgetPerHour(raw), want, String(raw));
+});
+
+// ---------- schema 5: dotted (weekly) rows ----------
+
+const V5_ROWS = [
+  { field: "event", value: "route", n: 4 },
+  { field: "event", value: "review", n: 2 },
+  { field: "os", value: "darwin", n: 1 },
+  { field: "any.host", value: "codex", n: 5 },
+  { field: "any.fo_version", value: "0.1.1", n: 5 },
+  { field: "route.n_escalate", value: "0", n: 3 },
+  { field: "route.n_escalate", value: "1plus", n: 1 },
+  { field: "review.n_no_verdict", value: "0", n: 2 },
+  { field: "review.x.y", value: "z", n: 1 },  // split at the first dot only
+];
+const v5answer = (text) => (isBudgetQuery(text) ? [] : isSeriesQuery(text) ? [] : V5_ROWS);
+
+test("by_event shape, any group, weeks_from", async () => {
+  answer = v5answer;
+  const res = await GET(req("?days=7"));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.deepEqual(body.by_event, {
+    any: { host: { codex: 5 }, fo_version: { "0.1.1": 5 } },
+    route: { n_escalate: { 0: 3, "1plus": 1 } },
+    review: { n_no_verdict: { 0: 2 }, "x.y": { z: 1 } },
+  });
+  assert.equal(body.weeks_from, "2026-11-16");
+  for (const [q, want] of [["?days=1", "2026-11-16"], ["?days=30", "2026-10-19"], ["?days=365", "2025-11-17"]]) {
+    assert.equal((await (await GET(req(q))).json()).weeks_from, want, q);
+  }
+  // Bare rows use the day window; dotted rows use whole weeks from weeks_from.
+  const agg = calls.find((c) => !isSeriesQuery(c.text) && !isBudgetQuery(c.text) && !isFieldQuery(c.text));
+  assert.match(agg.text, /strpos\(field, '\.'\) = 0 AND day > \(now\(\) AT TIME ZONE 'utc'\)::date - \$::int/);
+  assert.match(agg.text, /strpos\(field, '\.'\) > 0 AND day >= \$::date/);
+});
+
+test("dotted rows never appear in counts", async () => {
+  answer = v5answer;
+  const body = await (await GET(req())).json();
+  assert.deepEqual(body.counts, { event: { route: 4, review: 2 }, os: { darwin: 1 } });
+  assert.deepEqual(body.fields, ["event", "os"]);
+  assert.equal(body.events, 6);
+});
+
+test("field accepted: event, host, review.n_no_verdict, any.host", async () => {
+  const FIELD_ROWS = [{ period: "2026-11-16", value: "0", n: 3 }, { period: "2026-11-16", value: "1", n: 1 },
+    { period: "2026-11-09", value: "0", n: 2 }];
+  for (const field of ["event", "host", "os", "tasks", "fo_version", "python", "via_codex", "ok",
+    "review.n_no_verdict", "route.n_escalate", "setup.platform", "any.host", "any.fo_version"]) {
+    calls = [];
+    answer = (text) => (isFieldQuery(text) ? FIELD_ROWS : []);
+    const res = await GET(req(`?days=7&field=${encodeURIComponent(field)}`));
+    assert.equal(res.status, 200, field);
+    assert.equal(res.headers.get("cache-control"), "no-store", field);
+    const body = await res.json();
+    assert.ok(Array.isArray(body.field_series), field);
+    const q = calls.filter((c) => isFieldQuery(c.text));
+    assert.equal(q.length, 1, field);
+    assert.equal(q[0].values[0], field, `${field}: the name is a parameter, never SQL text`);
+    assert.doesNotMatch(q[0].text, new RegExp(field.replace(".", "\\.")), field);
+  }
+});
+
+test("field 400: review.os, route.host, route.fo_version, x;drop, nosuch.ok, empty", async () => {
+  for (const field of ["review.os", "route.host", "route.fo_version", "x;drop", "x';DROP TABLE fo_counts;--",
+    "nosuch.ok", "", "route.", ".ok", "any.ok", "any.platform", "route.platform", "__proto__", "constructor",
+    "event.route", "plan.n_waves.x", "schema", "config.ok", "toString", "EVENT", " event"]) {
+    calls = [];
+    const res = await GET(req(`?field=${encodeURIComponent(field)}`));
+    assert.equal(res.status, 400, JSON.stringify(field));
+    assert.equal(res.headers.get("cache-control"), "no-store", field);
+    assert.equal(await res.text(), "", field);
+    assert.equal(calls.length, 0, `${field}: no database call`);
+  }
+  // A field check never runs before auth: an unknown caller learns nothing about names.
+  const res = await GET(req("?field=x;drop", "Bearer wrong"));
+  assert.equal(res.status, 401);
+});
+
+test("field_series period is day for bare and week for dotted", async () => {
+  answer = (text) => (isFieldQuery(text)
+    ? [{ period: "2026-11-20", value: "route", n: 2 }, { period: "2026-11-20", value: "ask", n: 1 },
+       { period: "2026-11-21", value: "route", n: 4 }]
+    : []);
+  calls = [];
+  let body = await (await GET(req("?days=7&field=event"))).json();
+  assert.equal(body.period, "day");
+  assert.deepEqual(body.field_series, [
+    { period: "2026-11-20", counts: { route: 2, ask: 1 } },
+    { period: "2026-11-21", counts: { route: 4 } },
+  ]);
+  let q = calls.find((c) => isFieldQuery(c.text));
+  assert.deepEqual(q.values, ["event", 7]);
+  assert.match(q.text, /day > \(now\(\) AT TIME ZONE 'utc'\)::date - \$::int/);
+
+  answer = (text) => (isFieldQuery(text) ? [{ period: "2026-11-16", value: "1plus", n: 2 }] : []);
+  calls = [];
+  body = await (await GET(req("?days=7&field=route.n_escalate"))).json();
+  assert.equal(body.period, "week");
+  assert.deepEqual(body.field_series, [{ period: "2026-11-16", counts: { "1plus": 2 } }]);
+  q = calls.find((c) => isFieldQuery(c.text));
+  assert.deepEqual(q.values, ["route.n_escalate", "2026-11-16"]);
+  assert.match(q.text, /day >= \$::date/);
+  // Without ?field= the answer has no field_series and no period.
+  answer = () => [];
+  body = await (await GET(req("?days=7"))).json();
+  assert.equal("field_series" in body, false);
+  assert.equal("period" in body, false);
+});
+
+test("no-store on 200, 400, 401, 404", async () => {
+  const cases = [[req("?days=7"), 200], [req("?field=nosuch"), 400], [req("", "Bearer wrong"), 401],
+    [new Request("https://collector.test/api/stats/", { headers: { authorization: `Bearer ${TOKEN}` } }), 404],
+    [req("?field=any.host"), 200]];
+  for (const [r, status] of cases) {
+    const res = await GET(r);
+    assert.equal(res.status, status, r.url);
+    assert.equal(res.headers.get("cache-control"), "no-store", r.url);
+  }
 });

@@ -1,19 +1,22 @@
 // POST /api/e : one telemetry event. Body: {api_key, event, distinct_id, properties, timestamp}.
 // No event row and no id is stored (the client sends a fresh random id per event; it is ignored).
 // One transaction of two statements, sent in one round trip, admits the event against an hourly
-// budget and, only if admitted, adds 1 to the day's counter for the event name and for each
-// allowlisted property value. Over budget, or on a statement error, no counter changes.
+// budget and, only if admitted, adds 1 to a counter for the event name and for each allowlisted
+// property value. Over budget, or on a statement error, no counter changes.
+// Each counter row has a period (the "day" column): schema 4 rows and the schema 5 "event" row use
+// the UTC day; every other schema 5 row is a dotted field ("<event>.<key>" or "any.<key>") on the
+// Monday of the UTC ISO week (see rowsFor in _schema.js).
 // It reads only the Content-Type and Content-Length headers (see POST) and stores no header and
 // no IP. A Vercel Firewall rule also limits each IP; it matches the exact path /api/e, so every
 // other path that reaches this function is a 404 (see _path.js).
-// Each (day, field) keeps at most MAX_VALUES_PER_FIELD distinct values; a further new value is
+// Each (period, field) keeps at most MAX_VALUES_PER_FIELD distinct values; a further new value is
 // counted under OVERFLOW, so a stranger cannot grow the table without limit with made-up
-// versions or integers. The cap holds under concurrency: the first statement takes a
-// transaction-level advisory lock for each (day, field) of the event, in sorted order (so two
+// integers or strings. The cap holds under concurrency: the first statement takes a
+// transaction-level advisory lock for each (period, field) of the event, in sorted order (so two
 // events cannot deadlock), and the second statement counts the existing values in a fresh READ
 // COMMITTED snapshot while it holds those locks. No other writer can add a value to that
-// (day, field) until this transaction commits.
-import { clean } from "./_schema.js";
+// (period, field) until this transaction commits.
+import { banner, clean, rowsFor } from "./_schema.js";
 import { db } from "./_db.js";
 import { exactPath } from "./_path.js";
 import { BUDGET_PER_HOUR } from "./_budget.js";
@@ -42,15 +45,16 @@ export async function POST(request) {
   if (bytes.byteLength > MAX_BYTES) return new Response(null, { status: 413 });  // bytes, not UTF-16 units
   let body;
   try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { return new Response(null, { status: 400 }); }
+  // One clock read: the schema 4 end date, the periods and the budget hour all use it.
+  const now = new Date();
   let ev;
-  try { ev = clean(body, process.env.FO_PUBLIC_KEY); } catch { ev = null; }
+  try { ev = clean(body, process.env.FO_PUBLIC_KEY, now); } catch { ev = null; }
   if (!ev) return new Response(null, { status: 400 });
 
-  const now = new Date().toISOString();
-  const hour = now.slice(0, 13), day = now.slice(0, 10);
+  const hour = now.toISOString().slice(0, 13);
   if (fullHour === hour) return new Response(null, { status: 429 });
-  const fields = ["event", ...Object.keys(ev.props)];
-  const values = [ev.event, ...Object.values(ev.props).map(String)];
+  const rows = rowsFor(ev, now);
+  const fields = rows.map((r) => r.field), values = rows.map((r) => r.value), periods = rows.map((r) => r.period);
   let admitted;
   try {
     // One transaction, one round trip: admission and counters commit together or not at all.
@@ -63,7 +67,7 @@ export async function POST(request) {
     const sql = db();
     const results = await sql.transaction([
       sql`SELECT pg_advisory_xact_lock(hashtext('fo_counts'), hashtext(s.k))
-        FROM (SELECT DISTINCT ${day} || ':' || f AS k FROM unnest(${fields}::text[]) AS f ORDER BY k) AS s`,
+        FROM (SELECT DISTINCT p || ':' || f AS k FROM unnest(${periods}::text[], ${fields}::text[]) AS t(p, f) ORDER BY k) AS s`,
       sql`
       WITH adm AS (
         INSERT INTO fo_budget (hour, n) VALUES (${hour}, 1)
@@ -71,12 +75,12 @@ export async function POST(request) {
         RETURNING n
       ), add AS (
         INSERT INTO fo_counts (day, field, value, n)
-        SELECT ${day}::date, t.f,
-          CASE WHEN EXISTS (SELECT 1 FROM fo_counts c WHERE c.day = ${day}::date AND c.field = t.f AND c.value = t.v)
-                 OR (SELECT count(*) FROM fo_counts c WHERE c.day = ${day}::date AND c.field = t.f AND c.value <> ${OVERFLOW}) < ${MAX_VALUES_PER_FIELD}
+        SELECT t.p::date, t.f,
+          CASE WHEN EXISTS (SELECT 1 FROM fo_counts c WHERE c.day = t.p::date AND c.field = t.f AND c.value = t.v)
+                 OR (SELECT count(*) FROM fo_counts c WHERE c.day = t.p::date AND c.field = t.f AND c.value <> ${OVERFLOW}) < ${MAX_VALUES_PER_FIELD}
                THEN t.v ELSE ${OVERFLOW} END,
           1
-        FROM unnest(${fields}::text[], ${values}::text[]) AS t(f, v)
+        FROM unnest(${fields}::text[], ${values}::text[], ${periods}::text[]) AS t(f, v, p)
         WHERE EXISTS (SELECT 1 FROM adm)
         ON CONFLICT (day, field, value) DO UPDATE SET n = fo_counts.n + 1
         RETURNING 1
@@ -93,6 +97,7 @@ export async function POST(request) {
 
 export function GET(request) {
   if (!exactPath(request, "/api/e")) return new Response(null, { status: 404 });
-  return new Response("frontier-orchestration telemetry collector. POST only. See PRIVACY.md.\n",
-    { status: 200, headers: { "content-type": "text/plain" } });
+  // The accepted schemas with their digests, the schema 4 last day and the fo_version list, so
+  // a deploy can be checked against the local files (see README.md, "Deploy").
+  return new Response(banner(), { status: 200, headers: { "content-type": "text/plain" } });
 }

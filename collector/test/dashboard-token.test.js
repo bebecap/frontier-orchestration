@@ -35,7 +35,13 @@ class FakeElement {
   fire(type) { for (const fn of this.listeners[type] || []) fn({ preventDefault() {} }); }
 }
 
-function makePage({ stored, timers } = {}) {
+// The ids of index.html that dashboard.js uses. `omit` leaves some out, to check that a page
+// without them still works.
+const IDS = ["chart", "status", "auth", "controls", "results", "token", "show", "total", "window",
+  "types", "events", "fields", "legend", "chartbox", "readout", "reload", "forget", "budget", "budget-note",
+  "by-command", "by-event", "tiles", "weeks-from"];
+
+function makePage({ stored, timers, omit = [] } = {}) {
   const doc = { activeElement: null };
   const byId = {};
   const add = (tag, id, attrs = {}) => {
@@ -44,8 +50,7 @@ function makePage({ stored, timers } = {}) {
     if (id) byId[id] = e;
     return e;
   };
-  for (const id of ["chart", "status", "auth", "controls", "results", "token", "show", "total", "window",
-    "types", "events", "fields", "legend", "chartbox", "readout", "reload", "forget", "budget", "budget-note"]) add("div", id);
+  for (const id of IDS) if (!omit.includes(id)) add("div", id);
   byId.controls.hidden = true;
   byId.results.hidden = true;
   const segs = [7, 30, 90].map((d) => add("button", null, { "data-days": String(d) }));
@@ -220,5 +225,73 @@ test("no budget rows: the section says so", async () => {
     await tick();
     assert.equal(find(page.byId.budget, (n) => n.tagName === "tr").length, 0);
     assert.match(page.byId["budget-note"].textContent, /No writes in the last 48 hours/);
+  }
+});
+
+// ---------- the "By command" section (schema 5 weekly rows) ----------
+
+const BY_EVENT = { any: { host: { codex: 3 } }, route: { n_escalate: { 0: 2, "1plus": 1 } } };
+const v5stats = (extra) => ({ ...withEvents(undefined), weeks_from: "2026-11-16", ...extra });
+const cards = (page) => find(page.byId["by-event"], (n) => n.className === "card");
+
+test("by_event renders one card per group, with the weeks label", async () => {
+  const page = makePage({ stored: "tok" });
+  page.requests[0].resolve(answer(200, v5stats({ by_event: BY_EVENT })));
+  await tick();
+  assert.equal(page.byId["by-command"].hidden, false);
+  assert.equal(cards(page).length, 2);
+  assert.equal(page.byId["weeks-from"].textContent, "weeks from 2026-11-16");
+  assert.match(textOf(page.byId["by-event"]), /n_escalate/);
+  assert.ok(find(page.byId.tiles, (n) => n.attrs && n.attrs["data-tile"]).length > 0);
+});
+
+test("stats answer with no by_event: token flow and render still work", async () => {
+  const page = makePage({ stored: "tok" });
+  assert.equal(bearer(page.requests[0]), "Bearer tok");
+  page.requests[0].resolve(answer(200, withEvents(undefined)));
+  await tick();
+  assert.equal(page.byId.results.hidden, false);
+  assert.equal(page.byId.total.textContent, "5");
+  assert.equal(page.byId.controls.hidden, false);
+  assert.equal(cards(page).length, 0);
+  assert.equal(page.byId["by-command"].hidden, true);
+  assert.equal(page.store.get(KEY), "tok");
+});
+
+test("by_event is an array or null: no throw, no cards", async () => {
+  for (const by_event of [[], [BY_EVENT], null, "route", 7, true]) {
+    const page = makePage({ stored: "tok" });
+    page.requests[0].resolve(answer(200, v5stats({ by_event })));
+    await tick();
+    assert.equal(page.byId.total.textContent, "5", JSON.stringify(by_event));
+    assert.equal(cards(page).length, 0, JSON.stringify(by_event));
+    assert.equal(page.byId.tiles.children.length, 0, JSON.stringify(by_event));
+    assert.equal(page.byId["by-command"].hidden, true);
+    assert.match(page.byId.status.textContent, /^$/);
+  }
+  // A later answer without by_event clears the cards of an earlier one.
+  const page = makePage({ stored: "tok" });
+  page.requests[0].resolve(answer(200, v5stats({ by_event: BY_EVENT })));
+  await tick();
+  assert.equal(cards(page).length, 2);
+  page.byId.reload.fire("click");
+  page.requests[1].resolve(answer(200, v5stats({ by_event: null })));
+  await tick();
+  assert.equal(cards(page).length, 0);
+  assert.equal(page.byId.tiles.children.length, 0);
+  assert.equal(page.byId["weeks-from"].textContent, "");
+});
+
+test("by-event element missing: no throw, rest of the page renders", async () => {
+  for (const omit of [["by-event"], ["tiles"], ["weeks-from"], ["by-command"], ["by-event", "tiles", "weeks-from", "by-command"]]) {
+    const page = makePage({ stored: "tok", omit });
+    page.requests[0].resolve(answer(200, v5stats({ by_event: BY_EVENT, fields: ["event", "os"],
+      counts: { event: { route: 5 }, os: { darwin: 5 } } })));
+    await tick();
+    assert.equal(page.byId.results.hidden, false, omit.join());
+    assert.equal(page.byId.total.textContent, "5", omit.join());
+    assert.equal(find(page.byId.fields, (n) => n.className === "card").length, 1, omit.join());
+    assert.equal(page.byId.status.className, "", omit.join());
+    if (page.byId["by-event"]) assert.equal(cards(page).length, omit.includes("by-command") ? 2 : 0, omit.join());
   }
 });
