@@ -41,8 +41,11 @@ Functions in `fra1` (Frankfurt) with a Neon Postgres database in the same region
   503. It is kept in memory per instance: a new instance asks the database once, and a new hour
   asks again.
 - Time limit: `vercel.json` sets `maxDuration` 10 seconds for every function in `api/`.
-- `GET /api/prune`: daily cron (Bearer `CRON_SECRET`); deletes day counters older than 365 days and
-  hourly budget rows older than 2 days.
+- `GET /api/prune`: daily cron (Bearer `CRON_SECRET`). It deletes a day counter (a bare field) when
+  its day is 365 days old, a week counter (a dotted field, dated at its Monday) when the last day of
+  its week is 365 days old (so the Monday is 371 days old), and hourly budget rows older than 2
+  days. So a week counter is kept up to 371 days, and no event in it is deleted before it is 365
+  days old.
 - `GET /api/e`: a one-line text banner. It names each accepted schema with the first 16 hex
   characters of its digest, the last day of schema 4 and the `fo_version` list. With
   `versions.json` as shipped it is exactly:
@@ -58,6 +61,8 @@ Functions in `fra1` (Frankfurt) with a Neon Postgres database in the same region
   - `by_event`: `{event_or_any: {key: {value: n}}}`, the dotted (weekly) rows split at the first
     dot, for example `by_event.route.n_escalate["1plus"]` and `by_event.any.host.codex`.
   - `weeks_from`: the Monday (`YYYY-MM-DD`) of the UTC ISO week of the first day of the window.
+    With `days` at most 365, prune has not deleted this week or a later one, so every week that the
+    answer covers is still stored.
     `by_event` sums whole weeks from that Monday, which can be up to 6 days before the day window.
     So a `by_event` count can be larger than the matching `event` total in `counts`.
   - `?field=<name>` (optional): the counts of one field per period, as `field_series`

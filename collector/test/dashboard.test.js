@@ -196,3 +196,21 @@ test("hostile event and value names render as text", async () => {
     assert.ok(text.includes(s), `${s} shown as text`);
   }
 });
+
+test("the Fields heading is hidden when no bare field other than event has rows", async () => {
+  assert.ok(PAGE_IDS.includes("fields-head"), "the Fields heading has an id");
+  // Schema 5 only: the one bare field is "event", which has its own card, so Fields is empty.
+  const v5 = await renderStats({ ...FIXTURE, counts: { event: { route: 10 } }, fields: ["event"] });
+  assert.equal(v5.byId.fields.children.length, 0);
+  assert.equal(v5.byId["fields-head"].hidden, true);
+  assert.equal(v5.byId.fields.hidden, true);
+  // A field with no counted row draws no card either.
+  const zero = await renderStats({ ...FIXTURE, counts: { event: { route: 10 }, os: { darwin: 0 } }, fields: ["event", "os"] });
+  assert.equal(zero.byId.fields.children.length, 0);
+  assert.equal(zero.byId["fields-head"].hidden, true);
+  // Schema 4 rows: the heading and one card per field.
+  const v4 = await renderStats(FIXTURE);
+  assert.equal(v4.byId.fields.children.length, 2);
+  assert.equal(v4.byId["fields-head"].hidden, false);
+  assert.equal(v4.byId.fields.hidden, false);
+});

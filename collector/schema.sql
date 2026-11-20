@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS fo_counts (
   field  text    NOT NULL,           -- 'event', an allowlisted property name, or a dotted name
   value  text    NOT NULL,           -- an allowlisted value
   n      integer NOT NULL,
-  PRIMARY KEY (day, field, value)    -- kept 365 days, then deleted by api/prune.js
+  PRIMARY KEY (day, field, value)    -- deleted by api/prune.js: a day row at 365 days, a week row
+                                     -- when its last day (Monday + 6) is 365 days old
 );
 DROP TABLE IF EXISTS fo_installs;

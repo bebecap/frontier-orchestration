@@ -5,11 +5,13 @@
 // row) have one row per UTC day: they are summed over the day window, into "counts". Dotted
 // fields ("<event>.<key>" and "any.<key>", schema 5) have one row per UTC ISO week, on its Monday:
 // they are summed over whole weeks from "weeks_from" (the Monday of the first day of the window),
-// into "by_event". So a by_event count can cover up to 6 days more than the day window.
+// into "by_event". So a by_event count can cover up to 6 days more than the day window. prune.js
+// keeps a week row until the last day of its week is past the retention, so every week from
+// "weeks_from" is still there, also for the longest window.
 // Optional ?field=<name>: the per-period counts of one stored field, as "field_series", with
 // "period" = "day" (bare) or "week" (dotted). Only names that can be stored are accepted.
 import { db } from "./_db.js";
-import { authorized } from "./prune.js";
+import { authorized, RETENTION_DAYS } from "./prune.js";
 import { exactPath } from "./_path.js";
 import { BUDGET_PER_HOUR } from "./_budget.js";
 import { STORED_FIELDS, weekStart } from "./_schema.js";
@@ -23,7 +25,8 @@ export async function GET(request) {
   if (!exactPath(request, "/api/stats")) return new Response(null, { status: 404, headers: NO_STORE });
   if (!authorized(request, process.env.STATS_TOKEN)) return new Response(null, { status: 401, headers: NO_STORE });
   const params = new URL(request.url).searchParams;
-  const days = Math.min(Math.max(parseInt(params.get("days") || "30", 10) || 30, 1), 365);
+  // At most RETENTION_DAYS: prune.js keeps every week that such a window reaches (see there).
+  const days = Math.min(Math.max(parseInt(params.get("days") || "30", 10) || 30, 1), RETENTION_DAYS);
   // A field name that can never be stored is refused before any database call.
   const field = params.has("field") ? params.get("field") : null;
   if (field !== null && !STORED_FIELDS.has(field)) return new Response(null, { status: 400, headers: NO_STORE });

@@ -150,12 +150,17 @@
     const counts = data && typeof data.counts === "object" && data.counts ? data.counts : {};
     const total = Number(data && data.events) || 0;
     const windowDays = Number(data && data.days) || days;
-    if (total <= 0) {
+    // The weekly rows are summed over whole weeks, from the Monday of the first day of the window,
+    // so they can hold events from before the day window. They are shown even when the day
+    // window has no event.
+    const weekly = hasWeeklyRows(data && data.by_event);
+    if (total <= 0 && !weekly) {
       $("results").hidden = true;
       status("No events in the last " + windowDays + " days.");
       return;
     }
-    status("");
+    status(total > 0 ? "" : "No events in the last " + windowDays + " days. The weekly counts below start on " +
+      (typeof data.weeks_from === "string" ? data.weeks_from : "-") + ".");
     $("results").hidden = false;
     const evs = entries(counts.event);
     $("total").textContent = fmt.format(total);
@@ -171,10 +176,26 @@
     clear(box);
     const names = Array.isArray(data.fields) ? data.fields.map(String) : Object.keys(counts);
     for (const name of names.filter((n) => n !== "event").sort()) {
+      const rows = entries(own(counts, name));
+      if (!rows.length) continue;
       const card = el("section", "card");
-      renderTable(card, name, entries(counts[name]), false);
+      renderTable(card, name, rows, false);
       box.appendChild(card);
     }
+    // With schema 5 data only, the one bare field is "event", which has its own card: no heading
+    // over an empty list.
+    const head = $("fields-head");
+    if (head) head.hidden = box.children.length === 0;
+    box.hidden = box.children.length === 0;
+  }
+
+  // True when by_event has at least one counted value.
+  function hasWeeklyRows(by) {
+    if (!plainObject(by)) return false;
+    return Object.keys(by).some((group) => {
+      const keys = by[group];
+      return plainObject(keys) && Object.keys(keys).some((key) => entries(keys[key]).length > 0);
+    });
   }
 
   // The "By command" section: share tiles and one card per event (or "any") from by_event, the

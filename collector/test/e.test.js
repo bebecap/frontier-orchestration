@@ -39,6 +39,7 @@ mock.module(new URL("../api/_db.js", import.meta.url).href, { namedExports: { db
 const { POST, MAX_VALUES_PER_FIELD, OVERFLOW } = await import("../api/e.js");
 const { BUDGET_PER_HOUR } = await import("../api/_budget.js");
 const stats = await import("../api/stats.js");
+const prune = await import("../api/prune.js");
 const { clean, weekStart, VERSIONS, V4_LAST_DAY } = await import("../api/_schema.js");
 
 const KEY = "test-public-key";
@@ -558,4 +559,40 @@ test("real PostgreSQL: 64 concurrent events with 10 left in the hourly budget ad
   assert.equal(statuses.filter((s) => s === 429).length, n - 10);
   assert.equal(Number(psql(["-c", "SELECT n FROM fo_budget WHERE hour = '2027-03-01T07'"])), BUDGET_PER_HOUR);
   assert.equal(Number(psql(["-c", "SELECT n FROM fo_counts WHERE day = '2027-03-01' AND field = 'event' AND value = 'doctor'"])), 10);
+});
+
+test("real PostgreSQL: prune keeps a week until its last day is past the retention, and stats covers what is kept", { skip: !PG && "no local PostgreSQL" }, async () => {
+  mode = "pg";
+  psql(["-c", "TRUNCATE fo_counts, fo_budget"]);
+  // prune.js reads the database clock and stats.js the JS clock for weeks_from: use the real time.
+  mock.timers.setTime(Math.round(performance.timeOrigin + performance.now()));
+  const DAY = 86400000;
+  const today = psql(["-c", "SELECT to_char((now() AT TIME ZONE 'utc')::date, 'YYYY-MM-DD')"]);
+  const ms = Date.parse(today + "T00:00:00Z");
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const ago = (n) => iso(ms - n * DAY);
+  // The window of days=365 starts on today - 364; its weekly rows start on that day's Monday.
+  const weeksFrom = weekStart(new Date(ms - 364 * DAY));
+  const before = iso(Date.parse(weeksFrom) - 7 * DAY);
+  // Day rows: kept while day > today - 365. Week rows (dotted, dated at their Monday): kept while
+  // the last day of the week (Monday + 6) is > today - 365, so up to 371 days after the Monday.
+  const rows = [["event", "d364", ago(364)], ["event", "d365", ago(365)],
+    ["route.ok", "w359", ago(359)], ["route.ok", "w365", ago(365)], ["route.ok", "w370", ago(370)],
+    ["route.ok", "w371", ago(371)], ["any.host", "from", weeksFrom], ["any.host", "before", before]];
+  psql(["-c", "INSERT INTO fo_counts (day, field, value, n) VALUES " +
+    rows.map(([f, v, d]) => `('${d}', '${f}', '${v}', 1)`).join(", ")]);
+  process.env.CRON_SECRET = "pg-cron-secret";
+  const res = await prune.GET(new Request("https://collector.test/api/prune", { headers: { authorization: "Bearer pg-cron-secret" } }));
+  assert.equal(res.status, 200);
+  const left = psql(["-c", "SELECT value FROM fo_counts ORDER BY value"]).split("\n");
+  assert.deepEqual(left, ["d364", "from", "w359", "w365", "w370"]);
+  // The advertised weekly window holds exactly the weeks that are kept: its first week is still
+  // there, and the week before it is gone.
+  process.env.STATS_TOKEN = "pg-stats-token";
+  const body = await (await stats.GET(new Request("https://collector.test/api/stats?days=365",
+    { headers: { authorization: "Bearer pg-stats-token" } }))).json();
+  assert.equal(body.days, 365);
+  assert.equal(body.weeks_from, weeksFrom);
+  assert.deepEqual(body.by_event.any, { host: { from: 1 } });
+  assert.deepEqual(body.counts, { event: { d364: 1 } });
 });

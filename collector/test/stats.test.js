@@ -18,6 +18,7 @@ mock.module(new URL("../api/_db.js", import.meta.url).href, { namedExports: { db
 process.env.FO_BUDGET_PER_HOUR = "100";  // read once, when the module loads (as in e.js)
 const { GET } = await import("../api/stats.js");
 const { budgetPerHour } = await import("../api/_budget.js");
+const { RETENTION_DAYS, WEEK_RETENTION_DAYS } = await import("../api/prune.js");
 
 const TOKEN = "test-stats-token";
 const req = (query = "", auth = `Bearer ${TOKEN}`) =>
@@ -297,5 +298,22 @@ test("no-store on 200, 400, 401, 404", async () => {
     const res = await GET(r);
     assert.equal(res.status, status, r.url);
     assert.equal(res.headers.get("cache-control"), "no-store", r.url);
+  }
+});
+
+test("the longest window never reaches a week that prune deleted, on every weekday", async () => {
+  const DAY = 86400000;
+  assert.equal(RETENTION_DAYS, 365);
+  assert.equal(WEEK_RETENTION_DAYS, RETENTION_DAYS + 6);
+  for (let i = 0; i < 7; i++) {
+    const now = NOW + i * DAY;
+    mock.timers.setTime(now);
+    const body = await (await GET(req("?days=99999"))).json();
+    assert.equal(body.days, RETENTION_DAYS);
+    const today = Date.parse(new Date(now).toISOString().slice(0, 10));
+    const age = (today - Date.parse(body.weeks_from)) / DAY;
+    // prune.js deletes a week row when its Monday is WEEK_RETENTION_DAYS or more days old.
+    assert.ok(age < WEEK_RETENTION_DAYS, `${body.weeks_from} is kept`);
+    assert.ok(age + 7 >= WEEK_RETENTION_DAYS, `${body.weeks_from}: the week before it is gone`);
   }
 });

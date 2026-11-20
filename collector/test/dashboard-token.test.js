@@ -295,3 +295,32 @@ test("by-event element missing: no throw, rest of the page renders", async () =>
     if (page.byId["by-event"]) assert.equal(cards(page).length, omit.includes("by-command") ? 2 : 0, omit.join());
   }
 });
+
+test("no event in the day window, but weekly rows: the weekly section still renders", async () => {
+  // stats sums week rows from the Monday of the first day, so a week can hold events from before
+  // the day window while the window itself has none.
+  const empty = { days: 7, events: 0, counts: {}, series: [], fields: [], weeks_from: "2026-11-16" };
+  const page = makePage({ stored: "tok" });
+  page.requests[0].resolve(answer(200, { ...empty, by_event: BY_EVENT }));
+  await tick();
+  assert.equal(page.byId.results.hidden, false);
+  assert.equal(page.byId["by-command"].hidden, false);
+  assert.equal(cards(page).length, 2);
+  assert.equal(page.byId["weeks-from"].textContent, "weeks from 2026-11-16");
+  assert.equal(page.byId.total.textContent, "0");
+  assert.match(page.byId.status.textContent, /No events in the last 7 days\. The weekly counts below start on 2026-11-16\./);
+  assert.equal(page.byId.status.className, "");
+  // No weekly rows either (or only empty groups): the page says so and shows no results, as before.
+  for (const by_event of [{}, { route: {} }, { route: { ok: {} } }, { route: { ok: { true: 0 } } }, undefined]) {
+    const p = makePage({ stored: "tok" });
+    p.requests[0].resolve(answer(200, { ...empty, by_event }));
+    await tick();
+    assert.equal(p.byId.results.hidden, true, JSON.stringify(by_event));
+    assert.equal(p.byId.status.textContent, "No events in the last 7 days.", JSON.stringify(by_event));
+  }
+  // A later answer with nothing at all hides the cards of the earlier one.
+  page.byId.reload.fire("click");
+  page.requests[1].resolve(answer(200, { ...empty, by_event: {} }));
+  await tick();
+  assert.equal(page.byId.results.hidden, true);
+});
