@@ -39,6 +39,7 @@ CASES = {
     "doctor": ["doctor", "--live"],
     "providers": ["providers", "--json"],
     "ask": ["ask", "claude", "--prompt", "say hi"],
+    "review": ["review", "--reviewers", "codex,gemini", "--prompt", "say hi"],
     "route": ["route", "--demo"],
     "eval": ["eval", "all"],
     "refresh": ["refresh", "--wait", "--upgrade"],

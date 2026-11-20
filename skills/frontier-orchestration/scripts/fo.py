@@ -43,6 +43,7 @@ import fo_jev  # noqa: E402
 import fo_lessons  # noqa: E402
 import fo_providers  # noqa: E402
 import fo_refresh  # noqa: E402
+import fo_review  # noqa: E402
 import fo_route  # noqa: E402
 import fo_telemetry  # noqa: E402
 
@@ -111,6 +112,22 @@ one read-only ask through that vendor's own CLI (prompt from stdin when no promp
   --cwd DIR                 the folder the CLI runs in
   --out FILE                write the answer to FILE (default: a private file in the state folder)
   --timeout S               stop the CLI after S seconds (default 1800)
+  --json                    print the result as JSON
+  -h, --help                show this help and exit""",
+    "review": """usage: fo.py review --reviewers LIST [flags]
+send the same prompt to 1 to 4 blind reviewers at the same time and wait for all of them
+(prompt from stdin when no prompt flag); each reviewer is one read-only fo.py ask
+exit 0 only when every reviewer has status ok; else exit 1
+a reviewer of the producer's own vendor does not count as the independent review
+  --reviewers LIST          comma list of vendor or vendor:model, for example
+                            codex:gpt-6.1-sol,gemini (vendors: claude, codex, gemini)
+  --prompt-file F           read the prompt from file F
+  --prompt TEXT             the prompt text
+  --effort E                the reasoning effort for every reviewer
+  --cwd DIR                 the folder each CLI runs in
+  --out-dir DIR             write one answer file per reviewer to DIR
+                            (default: the private asks folder in the state folder)
+  --timeout S               stop each CLI after S seconds (default 1800)
   --json                    print the result as JSON
   -h, --help                show this help and exit""",
     "route": """usage: fo.py route <tasks.json | --demo | --check [tasks.json]> [--json]
@@ -699,6 +716,8 @@ def main(argv: list) -> int:
         return cmd_lessons(args, cfg)
     if cmd == "ask":
         return cmd_ask(args, cfg)
+    if cmd == "review":
+        return fo_review.run(args, ENTRY)
     if cmd == "telemetry":
         return cmd_telemetry(args, cfg)
     raise SystemExit(f"unknown command {cmd!r}; run {fo_config.cli()} --help")
