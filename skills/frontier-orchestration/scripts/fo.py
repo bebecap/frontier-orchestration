@@ -159,6 +159,7 @@ print the last model snapshot; start one background refresh when it is stale
   contradict ID --run RUN --evidence E [--source PATH] [--unretire]
   retire     ID --reason R [--run RUN]
   run-new    --id YYYY-MM-DD-project-slug-name --project SLUG --artefact KIND --title T
+  run-time   RUN --stage STAGE --seconds N [--note TEXT]
   run-close  RUN
   lint                      check every note in the ledger
   -h, --help                show this help and exit""",

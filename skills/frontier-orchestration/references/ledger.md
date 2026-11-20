@@ -11,7 +11,7 @@ Both must be full paths (they start with `/` or `~`); a relative path is a confi
     README.md                   hub
     reviewer-priors.md          measured hit rates per model x artefact kind (fill by hand)
     lessons/fo-L###-<slug>.md   one lesson: rule, why, how to apply, evidence, counter-evidence
-    runs/fo-run-<id>.md         one run: routing, rounds table, retro answers, lessons touched
+    runs/fo-run-<id>.md         one run: routing, rounds and timing tables, retro answers, lessons touched
     log.md                      newest-first activity log
 ```
 
@@ -27,6 +27,7 @@ fo.py lessons add --slug s --rule "<one imperative sentence>" --why "..." --kind
 fo.py lessons reinforce FO-L007 --run RUN --evidence "what happened" [--source PATH]
 fo.py lessons contradict FO-L007 --run RUN --evidence "what broke it" [--source PATH]
 fo.py lessons retire FO-L007 --reason "..."
+fo.py lessons run-time RUN --stage STAGE --seconds N [--note "..."]
 fo.py lessons run-close RUN
 fo.py lessons lint
 ```
@@ -40,6 +41,36 @@ harness, release.
 - `--source` must be a durable path (the ledger or a repository), never a scratch folder.
 - Free text is folded to one line, so it cannot create a heading or a fake frontmatter key.
 - Every write is atomic under one folder lock.
+
+## Stage timing
+
+Purpose: find the slowest stage before you change the process. Without a number, speed work is a
+guess.
+
+`run-time` adds one row to the Timing table of a run note: the stage, the wall-clock seconds and
+an optional note. Stages: write, check, review, verify, fix, integrate, wait, other. Seconds is a
+number of 0 or more; one decimal is kept. A pipe in the note becomes `/`, so the table stays
+whole. A run note from before this table gets the Timing section when you add its first row.
+A closed run accepts rows too, as the other run writers do.
+
+`run-close` then prints the total, the seconds per stage from high to low, and the slowest stage.
+`lint` reports a timing row with an unknown stage or a seconds value that is not a number.
+
+```
+fo.py lessons run-time 2026-11-20-demo-cache --stage write --seconds 540
+fo.py lessons run-time 2026-11-20-demo-cache --stage review --seconds 1260 --note "2 rounds"
+fo.py lessons run-time 2026-11-20-demo-cache --stage verify --seconds 300
+fo.py lessons run-close 2026-11-20-demo-cache
+```
+
+```
+2026-11-20-demo-cache closed
+timing: 2100 s recorded
+  review     1260 s
+  write      540 s
+  verify     300 s
+slowest stage: review (1260 s, 60% of the recorded time)
+```
 
 ## Status (computed; never hand-edit it)
 

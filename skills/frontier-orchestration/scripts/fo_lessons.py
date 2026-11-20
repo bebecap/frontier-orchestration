@@ -26,6 +26,7 @@ Usage: fo.py lessons <command> (stdlib only)
     contradict ID --run RUN --evidence "..." [--source PATH] [--unretire]
     retire     ID --reason "..." [--run RUN]
     run-new    --id YYYY-MM-DD-project-slug-name --project SLUG --artefact KIND --title "..."
+    run-time   RUN --stage STAGE --seconds N [--note "..."]
     run-close  RUN
     lint
 
@@ -39,6 +40,7 @@ import argparse
 import datetime as dt
 import fcntl
 import json
+import math
 import os
 import re
 import sys
@@ -60,6 +62,9 @@ def configure(root: str, log: str) -> None:
 KINDS = ["routing", "reviewer-prior", "review-loop", "fix-design", "verification",
          "estimating", "scheduling", "harness", "release"]
 ARTEFACTS = ["estimate-raw", "estimate-verified", "code", "schedule", "content", "other"]
+STAGES = ["write", "check", "review", "verify", "fix", "integrate", "wait", "other"]
+SECONDS_RE = re.compile(r"[0-9]+(?:\.[0-9])?", re.ASCII)  # the stored form: at most one decimal
+TIMING_HEAD = "| Stage | Seconds | Note |\n|---|---|---|\n"
 ID_RE = re.compile(r"^FO-L(\d{3,})$")
 RUN_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
 LIST_KEYS = ("tags", "runs", "contradicted_by")
@@ -476,6 +481,7 @@ def cmd_run_new(a):
                 "## Routing\n| Role | Model (exact id reached) | Why |\n|---|---|---|\n\n"
                 "## Rounds\n| Round | Reviewer | Verdict | Findings | Held | Refuted | Introduced / pre-existing | Fix design given |\n"
                 "|---|---|---|---|---|---|---|---|\n\n"
+                "## Timing\n" + TIMING_HEAD + "\n"
                 "## What converged it\n\n## What wasted rounds\n\n## What slipped past every reviewer\n\n"
                 "## Priors that were wrong\n\n## Lessons\n")
         atomic_write(p, render(meta, body))
@@ -492,6 +498,132 @@ def cmd_run_close(a):
         atomic_write(p, render(meta, body))
         log_entry(f"frontier-orchestration run {a.id} closed", [f"Run: {run_link(a.id)}"])
     print(a.id, "closed")
+    for line in timing_summary(body):
+        print(line)
+
+
+# ---------- timing ----------
+
+def parse_seconds(raw: str):
+    """A finite number >= 0 as the stored text (at most one decimal), or None.
+
+    Plain digits only: a sign, an exponent, nan, inf and every other text are refused."""
+    raw = (raw or "").strip()
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", raw, re.ASCII):
+        return None
+    v = round(float(raw), 1)
+    if not math.isfinite(v):
+        return None
+    return fmt_seconds(v)
+
+
+def fmt_seconds(v: float) -> str:
+    v = round(v, 1)
+    return str(int(v)) if v == int(v) else f"{v:.1f}"
+
+
+def section_span(body: str, heading: str):
+    """(start of the heading line, end of the section) or None. The section ends at the next '## '."""
+    m = re.search(rf"(?m)^## {re.escape(heading)}[ \t]*$", body)
+    if not m:
+        return None
+    nxt = re.search(r"(?m)^## ", body[m.end():])
+    return m.start(), (m.end() + nxt.start() if nxt else len(body))
+
+
+def add_timing_section(body: str) -> str:
+    """Give an old run note its Timing table: after the Rounds section, else at the end."""
+    block = "## Timing\n" + TIMING_HEAD
+    rounds = section_span(body, "Rounds")
+    if rounds and rounds[1] < len(body):  # another section follows Rounds: go between them
+        return body[:rounds[1]] + block + "\n" + body[rounds[1]:]
+    return body.rstrip("\n") + "\n\n" + block
+
+
+def append_timing_row(body: str, row: str) -> str:
+    """Put the row after the last table line of the Timing section, so text below the table
+    (a note by hand) never splits it."""
+    if not section_span(body, "Timing"):
+        body = add_timing_section(body)
+    start, end = section_span(body, "Timing")
+    lines = body[start:end].split("\n")
+    table = [i for i, line in enumerate(lines) if line.startswith("|")]
+    if table:
+        lines.insert(table[-1] + 1, row)
+    else:  # the heading is there but its table is gone: start the table again
+        lines[1:1] = TIMING_HEAD.rstrip("\n").split("\n") + [row]
+    return body[:start] + "\n".join(lines) + body[end:]
+
+
+def timing_rows(body: str):
+    """[(line number in the section, cells)] of every data row of the Timing table."""
+    span = section_span(body, "Timing")
+    if not span:
+        return []
+    out = []
+    for n, line in enumerate(body[span[0]:span[1]].split("\n")):
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells == ["Stage", "Seconds", "Note"] or all(re.fullmatch(r":?-+:?", c) for c in cells):
+            continue
+        out.append((n, cells))
+    return out
+
+
+def timing_problem(cells: list):
+    """Why a row is malformed, or None. Never quotes the row: its text came from a person."""
+    if len(cells) != 3:
+        return f"has {len(cells)} cells, not 3"
+    if cells[0] not in STAGES:
+        return f"stage is not one of {STAGES}"
+    if not SECONDS_RE.fullmatch(cells[1]):
+        return "seconds is not a number >= 0 with at most one decimal"
+    return None
+
+
+def timing_summary(body: str) -> list:
+    """Total, seconds per stage (high to low) and the slowest stage. [] when there are no rows."""
+    per, bad = {}, 0
+    for _, cells in timing_rows(body):
+        if timing_problem(cells):
+            bad += 1
+            continue
+        per[cells[0]] = per.get(cells[0], 0.0) + float(cells[1])
+    if not per and not bad:
+        return []
+    total = sum(per.values())
+    order = sorted(per, key=lambda s: (-per[s], STAGES.index(s)))  # ties: the stage order
+    out = [f"timing: {fmt_seconds(total)} s recorded"]
+    out += [f"  {s:<10} {fmt_seconds(per[s])} s" for s in order]
+    if bad:
+        out.append(f"  ({bad} malformed timing row(s) not counted; run lint)")
+    if total > 0:
+        top = order[0]
+        out.append(f"slowest stage: {top} ({fmt_seconds(per[top])} s, "
+                   f"{round(100 * per[top] / total)}% of the recorded time)")
+    elif per:
+        out.append("slowest stage: none (every recorded time is 0 s)")
+    return out
+
+
+def cmd_run_time(a):
+    if a.stage not in STAGES:
+        raise SystemExit(f"--stage must be one of {STAGES}")
+    secs = parse_seconds(a.seconds)
+    if secs is None:
+        raise SystemExit("--seconds must be a number >= 0, for example 90 or 12.5")
+    note = one_line(a.note).replace("|", "/")  # a pipe would add a cell and break the table
+    with FolderLock():
+        ensure_run(a.id)
+        p = os.path.join(RUNS, f"fo-run-{a.id}.md")
+        meta, body = read_note(p)
+        body = append_timing_row(body, f"| {a.stage} | {secs} | {note} |")
+        meta["updated"] = today()
+        atomic_write(p, render(meta, body))
+        log_entry(f"frontier-orchestration run {a.id} timing",
+                  [f"Run: {run_link(a.id)}", f"Stage: {a.stage}", f"Seconds: {secs}"])
+    print(a.id, a.stage, secs, "s")
 
 
 # ---------- init ----------
@@ -563,6 +695,24 @@ def similar(rule: str):
     return best
 
 
+def lint_timing(run_files) -> int:
+    """Check the Timing rows of every run note. A note with no Timing section is fine."""
+    problems = 0
+    for name in sorted(f for f in run_files if f.startswith("fo-run-") and f.endswith(".md")):
+        p = os.path.join(RUNS, name)
+        try:
+            with open(p, encoding="utf-8-sig") as f:
+                body = f.read()
+        except (OSError, UnicodeDecodeError) as e:
+            print(f"{p}: cannot read: {getattr(e, 'strerror', None) or type(e).__name__}"); problems += 1
+            continue
+        for n, cells in timing_rows(body):
+            why = timing_problem(cells)
+            if why:
+                print(f"{p}: timing row (line {n} of the Timing section) {why}"); problems += 1
+    return problems
+
+
 def cmd_lint(_a):
     errors = []
     ls = all_lessons(errors)
@@ -602,6 +752,7 @@ def cmd_lint(_a):
         for m2 in live[i + 1:]:
             if overlap(str(m1.get("rule", "")), str(m2.get("rule", ""))) >= 0.6:
                 print(f"near-duplicate rules: {m1['id']} / {m2['id']}"); problems += 1
+    problems += lint_timing(run_files)
     print(f"{len(ls)} lessons, {problems} problem(s)")
     return 1 if problems else 0
 
@@ -613,9 +764,27 @@ SUBCOMMANDS = {
     "contradict": "record a run that contradicts a lesson",
     "retire": "retire a lesson, with the reason",
     "run-new": "start a run note",
+    "run-time": "record the wall-clock seconds of one stage of a run",
     "run-close": "close a run note",
     "lint": "check every note in the ledger",
     "init": "set up the ledger folder",
+}
+
+
+DESCRIPTIONS = {
+    "run-time": """record the wall-clock seconds of one stage of a run
+
+Purpose: find the slowest stage before you change the process. Each call adds one row
+to the Timing table of the run note. run-close prints the total, the seconds per stage
+and the slowest stage.
+
+Stages: """ + ", ".join(STAGES) + """
+
+Example (a run with three stages):
+  fo.py lessons run-time 2026-11-20-demo-cache --stage write --seconds 540
+  fo.py lessons run-time 2026-11-20-demo-cache --stage review --seconds 1260 --note "2 rounds"
+  fo.py lessons run-time 2026-11-20-demo-cache --stage verify --seconds 300
+  fo.py lessons run-close 2026-11-20-demo-cache""",
 }
 
 
@@ -624,7 +793,9 @@ def parser() -> tuple:
     ap = argparse.ArgumentParser(prog="fo.py lessons", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    subs = {name: sub.add_parser(name, help=text, description=text) for name, text in SUBCOMMANDS.items()}
+    subs = {name: sub.add_parser(name, help=text, description=DESCRIPTIONS.get(name, text),
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+            for name, text in SUBCOMMANDS.items()}
     r = subs["recall"]; r.add_argument("--tags", help="comma list of tags or kinds; any match counts")
     r.add_argument("--kind", help="only lessons of this kind")
     r.add_argument("--all", action="store_true", help="also show candidate lessons (retired ones never show)")
@@ -641,6 +812,10 @@ def parser() -> tuple:
     rn = subs["run-new"]
     for k in ("id", "project", "artefact", "title"):
         rn.add_argument(f"--{k}", required=True)
+    tm = subs["run-time"]; tm.add_argument("id")
+    tm.add_argument("--stage", required=True, help="one of: " + ", ".join(STAGES))
+    tm.add_argument("--seconds", required=True, help="wall-clock seconds, a number >= 0 (one decimal kept)")
+    tm.add_argument("--note", default="", help="free text, folded to one line")
     subs["run-close"].add_argument("id")
     return ap, subs
 
@@ -666,6 +841,8 @@ def main(argv=None) -> int:
             cmd_retire(a)
         elif a.cmd == "run-new":
             cmd_run_new(a)
+        elif a.cmd == "run-time":
+            cmd_run_time(a)
         elif a.cmd == "run-close":
             cmd_run_close(a)
         elif a.cmd == "lint":
