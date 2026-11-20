@@ -40,6 +40,7 @@ CASES = {
     "providers": ["providers", "--json"],
     "ask": ["ask", "claude", "--prompt", "say hi"],
     "route": ["route", "--demo"],
+    "plan": ["plan", "tasks.json", "--json"],
     "eval": ["eval", "all"],
     "refresh": ["refresh", "--wait", "--upgrade"],
     "config": ["config", "set", "telemetry.enabled", "false"],
