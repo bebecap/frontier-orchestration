@@ -37,8 +37,8 @@ SCHEMA_VERSION = 5  # consent is recorded per schema version; ANY field change (
 LEGACY_FILES = ("telemetry-id.json", "telemetry-period-pending.json", "telemetry-ack-day", "telemetry-ack-month")
 LOG_KEEP = 500
 AUDIT_LOCK_WAIT_S = 0.5
-# The last setup values that the collector accepted. Only the detached sender writes this file,
-# and only after a 2xx answer. It is never sent.
+# The last setup values (not host or fo_version) that the collector accepted. Only the detached
+# sender writes this file, and only after a 2xx answer. It is never sent.
 SETUP_STATE = "telemetry-setup.json"
 
 # Exactly the collector's allowlist (collector/schema-v5.json): same keys, same order.
@@ -443,7 +443,8 @@ def record(event: str, props: dict, cfg: dict, mark: dict | None = None) -> str:
 
 
 def record_setup(props: dict, cfg: dict) -> str:
-    """Send fo_setup unless the collector already accepted the same values. Never raises.
+    """Send fo_setup unless the collector already accepted the same values (host and fo_version
+    are not compared). Never raises.
 
     Returns "unchanged" when nothing was sent, else what record() returned."""
     try:

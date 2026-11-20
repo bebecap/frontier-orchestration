@@ -114,8 +114,9 @@ class ManifestTests(unittest.TestCase):
         import fo_telemetry as t
         listed = read_json(os.path.join(ROOT, "collector", "versions.json"))["versions"]
         self.assertIn(fo_config.VERSION, listed)
-        for v in listed:
-            self.assertIn(v, t.RELEASES)
+        # Only this direction: release step 1 (a collector-only merge) lists the next version
+        # before the client adds it to RELEASES, and main must stay green between the two merges.
+        self.assertIn(fo_config.VERSION, t.RELEASES)
 
 
 # One set of rules for shipped files and for the history check: scripts/prepublish_check.py owns them.

@@ -42,7 +42,7 @@ nothing too.
 
 | Command | Event | Sent when |
 |---|---|---|
-| `fo.py setup`, `fo.py install` | `fo_setup` | after the config is saved, and only when the setup values differ from the last setup that the collector accepted (see "Setup is sent only when it changed") |
+| `fo.py setup`, `fo.py install` | `fo_setup` | after the config is saved, and only when the setup values other than `host` and `fo_version` differ from the last setup that the collector accepted (see "Setup is sent only when it changed") |
 | `fo.py doctor` | `fo_doctor` | after the checks; `ok` is false when a check found a problem |
 | `fo.py providers` | `fo_providers` | after the providers are shown; `ok` is always true |
 | `fo.py refresh` | `fo_refresh` | after the refresh; `ok` is false when it failed. The background worker (`--worker`) sends nothing |
@@ -261,14 +261,17 @@ any other event of that time is lost.
 
 ### Setup is sent only when it changed
 
-`fo_setup` is sent only when its values differ from the last setup that the collector accepted.
+`fo_setup` is sent only when its values other than `host` and `fo_version` differ from the last
+setup that the collector accepted. A new skill version or a new agent host alone sends no
+`fo_setup`.
 After a send, the sender writes `telemetry-setup.json` in the state folder (mode 0600), and only
 when the collector answers with success. If the send fails (no network, the 3 second limit, or the
 collector refuses it), the next `setup` or `install` sends the same values again. If the collector
 counts the event but its answer is an error or is lost, the same values can be counted two times.
 
-- The file holds only the `fo_setup` values that the collector accepted (they are also in the
-  audit log) and the schema number. It holds no path, and it is never sent.
+- The file holds only the `fo_setup` values other than `host` and `fo_version` that the
+  collector accepted (they are also in the audit log) and the schema number. It holds no path,
+  and it is never sent.
 - The state path and values go to the sender through a pipe, never on its command line.
 - Two setup events from one person can still carry the same values, for example A, then B, then
   A again.

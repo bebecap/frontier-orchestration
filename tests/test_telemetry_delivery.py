@@ -126,6 +126,21 @@ class SetupDelivery(unittest.TestCase):
             self.assertTrue(wait_for(lambda: count() >= 2, 8), "the same values were not sent again")
             self.assertEqual(logged_setups(iso.home), 2)
 
+    def test_new_host_alone_sends_no_setup(self):
+        """host and fo_version are not part of the compared values (PRIVACY.md, "Setup is sent only
+        when it changed"): a setup from another agent host with the same other values sends nothing."""
+        with Isolated() as iso, RawServer(204) as srv:
+            env = env_for(srv.url)
+            self.setup_run(iso.home, env)
+            self.assertTrue(wait_for(lambda: len(srv.bodies) == 1, 8), "the setup event never arrived")
+            self.assertTrue(wait_for(lambda: os.path.exists(state_file()), 8), "no state file after a 204")
+            last = json.loads(json.loads(read_text(state_file()))["last"])
+            self.assertFalse({"host", "fo_version"} & set(last), last)
+            self.setup_run(iso.home, dict(env, FO_HOST="codex"))
+            time.sleep(QUIET_S)
+            self.assertEqual(len(srv.bodies), 1, "a new host alone sent a setup")
+            self.assertEqual(logged_setups(iso.home), 1)
+
     def test_setup_resent_after_400(self):
         with RawServer(400) as srv:
             self.resend_case(srv.url, lambda: len(srv.bodies))

@@ -57,8 +57,9 @@ All notable changes to this project are listed here. The format follows
     accepts schema 4 until 2027-05-31.
   - The new schema turns telemetry off for everyone who opted in. Run `fo.py telemetry on` to opt
     in again.
-- Telemetry: `fo_setup` is sent only when its values differ from the last setup that the collector
-  accepted. The sender writes `telemetry-setup.json` in the state folder only after the collector
+- Telemetry: `fo_setup` is sent only when its values other than `host` and `fo_version` differ from
+  the last setup that the collector accepted. A new version or a new agent host alone sends no
+  `fo_setup`. The sender writes `telemetry-setup.json` in the state folder only after the collector
   answers with success, so a failed send is sent again by the next `setup` or `install`.
 - Telemetry: a command that stops on bad input sends nothing, for every command. `fo.py lessons`
   no longer sends an `ok=false` event when it refuses its input. `fo.py review` runs its reviewers

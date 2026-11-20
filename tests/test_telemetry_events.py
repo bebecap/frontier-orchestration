@@ -17,10 +17,11 @@ import signal
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
-from helpers import FO, ROOT, SCRIPTS, Isolated, read_json, read_text, run_fo
+from helpers import FO, ROOT, SCRIPTS, Isolated, Server, read_json, read_text, run_fo
 
 import fo_config
 import fo_graph
@@ -304,6 +305,26 @@ class ReviewEvents(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(fo_review.run(["--reviewers", "nope", "--prompt", "x"], FO, stats), 1)
             self.assertEqual(stats, {})
+
+    def test_review_children_send_nothing(self):
+        """Telemetry on, a real review with two reviewers: one fo_review in the audit log and at the
+        collector, and no fo_ask. Each reviewer runs fo.py ask, which would send if run() did not
+        pass child_env() (PRIVACY.md: one review is one event)."""
+        with Isolated() as iso, Server(lambda p, b, h: (204, {})) as srv:
+            env = dict(fake_codex(iso.home), FO_TELEMETRY_ENDPOINT=srv.url + "/api/e", FO_TELEMETRY_KEY="phc_test",
+                       FO_JEV_BACKEND="off")
+            self.assertEqual(run_fo(iso.home, "telemetry", "on", env_extra=env).returncode, 0)
+            p = run_fo(iso.home, "review", "--reviewers", "codex,gemini", "--prompt", "x", "--out-dir",
+                       os.path.join(iso.home, "answers"), env_extra=env)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertTrue(os.path.exists(os.path.join(iso.home, "codex.ran")))
+            self.assertTrue(os.path.exists(os.path.join(iso.home, "agy.ran")))
+            self.assertEqual([e["event"] for e in t.read_log()], ["fo_review"])
+            deadline = time.time() + 8
+            while not srv.requests and time.time() < deadline:
+                time.sleep(0.05)  # the sender is detached
+            time.sleep(1.0)  # a child's sender, if any, has time to arrive
+            self.assertEqual([r["body"]["event"] for r in srv.requests], ["fo_review"])
 
     def test_child_env(self):
         with mock.patch.dict(os.environ, {"FO_TELEMETRY_DEBUG": "1", "KEEP_ME": "yes"}):
@@ -689,8 +710,8 @@ class FieldRules(unittest.TestCase):
 
     def test_fo_version_closed(self):
         self.assertIn(fo_config.VERSION, t.RELEASES)
-        for v in versions():
-            self.assertIn(v, t.RELEASES)
+        # Not the reverse: release step 1 lists the next version in the collector before RELEASES has it.
+        self.assertIn(fo_config.VERSION, versions())
         with Isolated(FO_TELEMETRY_KEY="phc_x", FO_TELEMETRY_ENDPOINT="https://x.example/e"):
             for odd in ("7.3.2", "0.1.1+acme"):
                 with mock.patch.object(fo_config, "VERSION", odd):
@@ -698,6 +719,30 @@ class FieldRules(unittest.TestCase):
             self.assertEqual(t.build("route", {})["properties"]["fo_version"], fo_config.VERSION)
         self.assertEqual(t.clean("route", {"fo_version": "9.9.9"})[1], {"fo_version": "other"})
         self.assertEqual(t.clean("route", {"fo_version": 7})[1], {})
+
+    def test_bucket_edges(self):
+        """Each bucket at and next to its edges, as the design and PRIVACY.md define them."""
+        table = [
+            (t.duration_bucket, [(0, "lt1s"), (0.999, "lt1s"), (1, "1to10s"), (9.999, "1to10s"),
+                                 (10, "10to60s"), (59.9, "10to60s"), (60, "1to5m"), (299.9, "1to5m"),
+                                 (300, "5to15m"), (899.9, "5to15m"), (900, "gt15m"), (86400, "gt15m")]),
+            (t.size_bucket, [(-1, "0"), (0, "0"), (1, "1"), (2, "2-4"), (4, "2-4"), (5, "5-9"), (9, "5-9"),
+                             (10, "10plus"), (500, "10plus")]),
+            (t.recalled_bucket, [(0, "0"), (1, "1"), (2, "2-5"), (5, "2-5"), (6, "6plus"), (99, "6plus")]),
+            (t.c3_bucket, [(0, "0"), (1, "1"), (2, "2plus"), (9, "2plus")]),
+            (t.any_bucket, [(0, "0"), (1, "1plus"), (7, "1plus")]),
+            (t.reviewers_bucket, [(1, "1"), (2, "2"), (3, "3-4"), (4, "3-4")]),
+        ]
+        for fn, rows in table:
+            for n, want in rows:
+                with self.subTest(fn=fn.__name__, n=n):
+                    self.assertEqual(fn(n), want)
+        for total, want in [(0, "lt10m"), (599.9, "lt10m"), (600, "10to60m"), (3599.9, "10to60m"),
+                            (3600, "1to4h"), (14399.9, "1to4h"), (14400, "gt4h"), (10 ** 6, "gt4h")]:
+            with self.subTest(fn="recorded_time_bucket", total=total):
+                self.assertEqual(t.recorded_time_bucket(total, 1), want)
+        self.assertEqual(t.recorded_time_bucket(0, 0), "none")
+        self.assertEqual(t.recorded_time_bucket(5000, 0), "none")
 
     def test_python_and_platform_buckets_are_total(self):
         for minor in range(0, 21):

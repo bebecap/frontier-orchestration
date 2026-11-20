@@ -27,8 +27,9 @@ names, user names, exact counts or keys. `fo.py eval` sends no telemetry.
 no `fo_ask` events. A vendor CLI that a reviewer starts, and any `fo.py` run inside it, also sends
 nothing.
 
-`fo_setup` is sent only when the setup values changed since the last setup that the collector
-accepted. To know that, the sender writes the accepted values to `telemetry-setup.json` in the
+`fo_setup` is sent only when the setup values other than `host` and `fo_version` changed since the
+last setup that the collector accepted. A new version or a new agent host alone sends no
+`fo_setup`. To know that, the sender writes those accepted values to `telemetry-setup.json` in the
 state folder, after the collector answers with success. This file is never sent.
 
 ## Where it goes
