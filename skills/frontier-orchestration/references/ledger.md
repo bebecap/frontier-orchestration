@@ -11,7 +11,7 @@ Both must be full paths (they start with `/` or `~`); a relative path is a confi
     README.md                   hub
     reviewer-priors.md          measured hit rates per model x artefact kind (fill by hand)
     lessons/fo-L###-<slug>.md   one lesson: rule, why, how to apply, evidence, counter-evidence
-    runs/fo-run-<id>.md         one run: routing, rounds and timing tables, retro answers, lessons touched
+    runs/fo-run-<id>.md         one run: routing, rounds (with cause) and timing tables, retro answers, lessons touched
     log.md                      newest-first activity log
 ```
 
@@ -28,7 +28,10 @@ fo.py lessons reinforce FO-L007 --run RUN --evidence "what happened" [--source P
 fo.py lessons contradict FO-L007 --run RUN --evidence "what broke it" [--source PATH]
 fo.py lessons retire FO-L007 --reason "..."
 fo.py lessons run-time RUN --stage STAGE --seconds N [--note "..."]
+fo.py lessons run-round RUN --round N --reviewer ID --verdict approve|request_changes|no_verdict \
+                        --cause CAUSE [--findings N] [--held N] [--refuted N] [--note "..."]
 fo.py lessons run-close RUN
+fo.py lessons rounds [--since YYYY-MM-DD] [--json]
 fo.py lessons lint
 ```
 
@@ -71,6 +74,89 @@ timing: 2100 s recorded
   verify     300 s
 slowest stage: review (1260 s, 60% of the recorded time)
 ```
+
+## Round causes
+
+Purpose: count which review rounds were avoidable. A cause in free text cannot be counted, so
+each round row has one cause from a closed list.
+
+`run-round` adds one row to the Rounds table of a run note: the round number, the reviewer (the
+exact model id), the verdict, the cause, and optional findings, held, refuted and note. Call it
+once per reviewer, as the round ends. Several reviewers in one round are several rows with the
+same round number.
+
+| Cause | When |
+|---|---|
+| `first_review` | round 1 of a commit that was never reviewed |
+| `fix_regression` | the last fix made a new defect |
+| `original_defect` | a real defect in the original work, found late |
+| `same_class` | the same defect class at another place |
+| `old_debt` | a defect that was there before this change |
+| `reviewer_disagreement` | the reviewers disagreed |
+| `packet_error` | the coordinator sent a wrong or incomplete packet |
+| `no_verdict_rerun` | the last round gave no verdict |
+| `final_approve` | nothing left to fix (needs verdict `approve`) |
+| `other` | none of the above |
+
+Avoidable causes: `fix_regression`, `same_class`, `packet_error`, `no_verdict_rerun`. A round is
+avoidable when every row in it has an avoidable cause. One reviewer with `original_defect` makes
+the round not avoidable.
+
+A bad verdict, cause, round or count stops the command before it writes anything. A run note
+from before the Cause column keeps its hand rows as they are: `run-round` adds `Cause` and `Note`
+at the end of the table header and never changes, drops or moves a hand row. A hand row with no
+cause counts as `unrecorded`, and never as avoidable.
+
+`run-close` prints the rounds, the rows per cause, the avoidable rounds and the avoidable rows.
+`lint` reports a row with an unknown cause or a bad round number. A run with round rows and no
+cause gets a hint, not an error: old notes stay valid.
+
+```
+fo.py lessons run-round 2026-11-20-demo-cache --round 1 --reviewer codex:gpt-6.1-sol \
+    --verdict request_changes --cause first_review --findings 3 --held 2 --refuted 1
+fo.py lessons run-round 2026-11-20-demo-cache --round 2 --reviewer codex:gpt-6.1-sol \
+    --verdict request_changes --cause fix_regression --findings 1 --held 1
+fo.py lessons run-round 2026-11-20-demo-cache --round 3 --reviewer codex:gpt-6.1-sol \
+    --verdict approve --cause final_approve --findings 0
+fo.py lessons run-close 2026-11-20-demo-cache
+```
+
+```
+2026-11-20-demo-cache closed
+rounds: 3 (3 rows)
+  first_review           1
+  fix_regression         1
+  final_approve          1
+avoidable rounds: 1 of 3 (a round is avoidable when every row in it has cause fix_regression, same_class, packet_error or no_verdict_rerun)
+avoidable rows: 1 of 3
+```
+
+For the week review, `rounds` reads every run note (no lock, no write). `--since` keeps the runs
+whose id date is that day or later. `--json` prints the same counts as JSON.
+
+```
+fo.py lessons rounds --since 2026-11-13
+```
+
+```
+rounds since 2026-11-13: 2 run notes, 6 rounds, 9 rows
+rows per cause:
+  first_review           2
+  fix_regression         1
+  original_defect        1
+  same_class             1
+  final_approve          1
+  unrecorded             3
+avoidable rounds: 1 of 6 (17%) (a round is avoidable when every row in it has cause fix_regression, same_class, packet_error or no_verdict_rerun)
+avoidable rows: 2 of 9 (22%)
+rounds with no recorded cause: 2 (never counted as avoidable)
+runs with the most rounds:
+  4  2026-11-18-demo-new (1 avoidable)
+  2  2026-11-19-demo-old (0 avoidable)
+```
+
+Telemetry: schema 5 has no field for a round or a cause, and its `subcommand` list does not have
+`run-round` or `rounds`. Their `fo_lessons` event has no `subcommand`. Nothing about a round is sent.
 
 ## Status (computed; never hand-edit it)
 

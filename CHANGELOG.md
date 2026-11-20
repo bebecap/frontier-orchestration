@@ -8,6 +8,29 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- `fo.py lessons run-round RUN --round N --reviewer ID --verdict <approve|request_changes|no_verdict>
+  --cause CAUSE [--findings N] [--held N] [--refuted N] [--note TEXT]`: adds one row per reviewer
+  per round to the Rounds table of a run note, with the cause of the round from a closed list:
+  `first_review`, `fix_regression`, `original_defect`, `same_class`, `old_debt`,
+  `reviewer_disagreement`, `packet_error`, `no_verdict_rerun`, `final_approve`, `other`. A bad
+  value stops the command before it writes. New run notes have `Cause` and `Note` columns. In an
+  older note, `run-round` adds the two columns at the end of the header and keeps every hand row
+  as it is.
+- `fo.py lessons run-close` prints the rounds, the rows per cause and "avoidable rounds: N of M".
+  A round is avoidable when every row in it has cause `fix_regression`, `same_class`,
+  `packet_error` or `no_verdict_rerun`.
+- `fo.py lessons rounds [--since YYYY-MM-DD] [--json]`: read only. Counts the rows per cause, the
+  avoidable rounds and the runs with the most rounds over all run notes. Rows with no cause (old
+  notes, hand rows) count as `unrecorded`.
+- `fo.py lessons lint` reports a round row with an unknown cause or a bad round number. A run
+  with round rows and no cause gets a hint, not an error.
+- Docs: `SKILL.md` (ship-gate loop and learning loop: record every round with `run-round`; sweep
+  for the same defect class before a new round), `references/ledger.md` and
+  `references/pipeline.md`.
+- Telemetry: no new field. Schema 5 does not list `run-round` or `rounds`, so their `fo_lessons`
+  event has no `subcommand`. To count them, a later schema must add both to the `subcommand`
+  list.
+
 - `fo.py plan <tasks.json> [--json]`: checks a task graph with no network and prints waves. The
   tasks in one wave can run at the same time, and a wave has at most one `heavy` task. New
   optional task fields: `kind` (`produce`, `validate`, `review`, `integrate`), `depends_on`,

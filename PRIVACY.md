@@ -165,6 +165,9 @@ for an answer path that cannot be used.
 | `recorded_time` | `run-close` only, the sum of the recorded stage times: `none` (no valid row), `lt10m`, `10to60m`, `1to4h`, `gt4h` |
 | `n_recalled` | `recall` only, the number of lessons shown: `0`, `1`, `2-5`, `6plus` |
 
+`run-round` and `rounds` are not in the schema 5 `subcommand` list. Their `fo_lessons` event has
+`ok` and no `subcommand`. No round number, verdict, cause, count or note is sent.
+
 **`fo_ask`**
 
 | Field | Values |

@@ -20,7 +20,8 @@
     fo.py review       --reviewers LIST [--prompt-file F | --prompt TEXT] [--cwd DIR] [--effort E]
                        [--timeout S] [--out-dir DIR] [--json]
                                           1 to 4 blind read-only reviewers at the same time
-    fo.py lessons      <init|recall|add|reinforce|contradict|retire|run-new|run-time|run-close|lint> ...
+    fo.py lessons      <init|recall|add|reinforce|contradict|retire|run-new|run-time|run-round|run-close|
+                        rounds|lint> ...
     fo.py config       <show|path|get KEY|set KEY VALUE>
     fo.py telemetry    <status|on|off|log>
     fo.py version
@@ -191,8 +192,14 @@ print the last model snapshot; start one background refresh when it is stale
   retire     ID --reason R [--run RUN]
   run-new    --id YYYY-MM-DD-project-slug-name --project SLUG --artefact KIND --title T
   run-time   RUN --stage STAGE --seconds N [--note TEXT]
+  run-round  RUN --round N --reviewer ID --verdict approve|request_changes|no_verdict
+             --cause CAUSE [--findings N] [--held N] [--refuted N] [--note TEXT]
   run-close  RUN
+  rounds     [--since YYYY-MM-DD] [--json]   rounds per cause over all runs (read only)
   lint                      check every note in the ledger
+  causes: first_review, fix_regression, original_defect, same_class, old_debt,
+          reviewer_disagreement, packet_error, no_verdict_rerun, final_approve, other
+  `fo.py lessons <command> --help` shows one command, with its rules and an example
   -h, --help                show this help and exit""",
     "telemetry": """usage: fo.py telemetry <status|on|off|log [N]>
   status                    print whether telemetry is on, and why (default)

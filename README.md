@@ -182,7 +182,8 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo>`
    in place of several asks. Only status `ok` is a verdict.
 6. Record the run: `FO lessons run-new ...`, `FO lessons run-time RUN --stage <stage> --seconds N`
-   per stage, then `run-close` and `lint`.
+   per stage, `FO lessons run-round RUN --round N --reviewer <id> --verdict <verdict> --cause <cause>`
+   per reviewer per round, then `run-close` and `lint`. Over a week: `FO lessons rounds --since <date>`.
 
 Exit codes: 0 ok; 1 failure (also a `plan` refusal); 2 `route` REJECT (or an `eval` error); 3
 `setup` needs answers (or `ask` cannot use its `--out` path; no CLI starts). `review` exits 0 only when every reviewer has status `ok`.

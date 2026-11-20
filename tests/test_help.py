@@ -47,6 +47,9 @@ CASES = {
     "config": ["config", "set", "telemetry.enabled", "false"],
     "jev": ["jev", "ping"],
     "lessons": ["lessons", "init"],
+    "lessons run-round": ["lessons", "run-round", "2026-11-20-demo-cache", "--round", "1", "--reviewer", "codex",
+                          "--verdict", "approve", "--cause", "first_review"],
+    "lessons rounds": ["lessons", "rounds", "--json"],
     "telemetry": ["telemetry", "off"],
     "version": ["version"],
 }

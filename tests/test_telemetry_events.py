@@ -870,7 +870,8 @@ class FieldRules(unittest.TestCase):
     def test_stage_enum_equals_lessons_stages(self):
         self.assertEqual(t.ENUMS["stage"], tuple(fo_lessons.STAGES))
         self.assertEqual(t.ENUMS["slowest_stage"], tuple(fo_lessons.STAGES) + ("none",))
-        self.assertEqual(set(t.ENUMS["subcommand"]), set(fo_lessons.SUBCOMMANDS))
+        # Schema 5 is pinned: the subcommands added after it are named in NOT_IN_SCHEMA.
+        self.assertEqual(set(t.ENUMS["subcommand"]), set(fo_lessons.SUBCOMMANDS) - set(fo_lessons.NOT_IN_SCHEMA))
 
     def test_review_status_map_covers_statuses(self):
         for s in fo_review.STATUSES:

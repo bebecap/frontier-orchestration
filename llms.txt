@@ -32,7 +32,7 @@ Start with SKILL.md for the agent rules. Then run `fo.py --help` for the command
 
 - [references/providers.md](skills/frontier-orchestration/references/providers.md): transports, `fo.py ask` flags, notes per CLI, failure signs
 - [references/pipeline.md](skills/frontier-orchestration/references/pipeline.md): the estimate pipeline, the code ship-gate loop and the parallel feature graph
-- [references/ledger.md](skills/frontier-orchestration/references/ledger.md): every `fo.py lessons` command and the status rule
+- [references/ledger.md](skills/frontier-orchestration/references/ledger.md): every `fo.py lessons` command, the round causes and the status rule
 - [references/evidence.md](skills/frontier-orchestration/references/evidence.md): the measured runs behind the routing and review rules
 - [references/rules.md](skills/frontier-orchestration/references/rules.md): confirmed orchestration rules from the maintainer's ledger
 - [references/privacy.md](skills/frontier-orchestration/references/privacy.md): the privacy notice shipped inside the skill (a copy of PRIVACY.md)

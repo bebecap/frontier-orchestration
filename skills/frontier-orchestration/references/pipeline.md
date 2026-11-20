@@ -37,8 +37,11 @@ RECALL -> budget rounds by change kind
   -> per round: blind cross-vendor review of ONE frozen commit;
      every finding labelled INTRODUCED or PRE-EXISTING
      (block only on introduced high or medium; send pre-existing items to the owner as decisions)
+  -> record each reviewer's row as the round ends: fo.py lessons run-round RUN --round N
+     --reviewer <exact id> --verdict <approve|request_changes|no_verdict> --cause <cause>
   -> the driver opens each cited line; a prescribed fix is a hypothesis until reproduced
   -> a failing test per accepted finding, then the fix
+  -> before the next round: sweep the code for the same defect class at other places
   -> the driver states the fix design; prefer removing a mechanism, or matching the baseline,
      over adding a queue, wrapper or cache late in a release
   -> when case-by-case patches keep finding new edges, stop: write one invariant and review
@@ -73,7 +76,8 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
   -> per finding: verifier agents in parallel (one refuter, one confirmer); the driver decides
      and opens the cited file for every finding it accepts
   -> fix: a failing test first, then the fix; re-review the new frozen commit
--> RETRO      stage times (fo.py lessons run-time), then run-close shows the slowest stage
+-> RETRO      stage times (fo.py lessons run-time) and round causes (fo.py lessons run-round);
+             run-close shows the slowest stage and the avoidable rounds
 ```
 
 Research behind the shape (links only; no number from them is used here):
@@ -103,3 +107,8 @@ Research behind the shape (links only; no number from them is used here):
 - `fo.py review` gives a verdict only when every reviewer has status `ok`. Run it again on any
   other status; never count it as approve or block.
 - Record stage times. Make the slowest stage faster first. No speed gain is measured yet.
+- Record every review round with its cause (`run-round`), one row per reviewer, as it happens.
+  A cause in free text cannot be counted. `fo.py lessons rounds --since <date>` counts the
+  avoidable rounds over a week.
+- Before a new round, sweep for the same defect class at other places. A round that only finds
+  the same class again (`same_class`) is avoidable.
