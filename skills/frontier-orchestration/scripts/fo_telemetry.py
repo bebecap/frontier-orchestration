@@ -9,9 +9,10 @@ Off unless ALL of these hold:
     - this build has a collector configured (data/telemetry.json)
 
 What is sent: at most one event per command run, with only the keys in EVENT_PROPS below. Every
-value is a closed list: an enum value, a bucket label or a boolean. There is no free text, no path
-and no exact count. Never prompts, task text, file paths, repository names, model output, error
-text, hostnames, user names or keys. A command that stops on bad input sends nothing.
+value is a closed list: an enum value, a bucket label or a boolean. There is no free text and no
+path. A count of 0, 1 or 2 may be sent as it is; a larger count only as a range. Never prompts,
+task text, file paths, repository names, model output, error text, hostnames, user names or keys.
+A command that stops on bad input sends nothing.
 There is no install id: each event carries a new random UUID (the PostHog format needs one) that
 is never stored or reused, so two events cannot be linked.
 Every event is written to a local audit log first: `fo.py telemetry log` shows it.
@@ -105,7 +106,7 @@ PROPS = tuple(dict.fromkeys(k for keys in EVENT_PROPS.values() for k in keys))
 # longer lines). It names every field category of EVENT_PROPS; a test keeps it equal to PRIVACY.md.
 CONSENT_LINES = (
     "Sends: command name, skill version, agent host, outcome.",
-    "Times and numbers only as ranges, never exact counts.",
+    "Times as ranges. Counts of 0, 1 or 2 may be exact, larger as ranges.",
     "Setup also: OS and CPU type, Python range, decision engine,",
     "enabled providers. Ask and review also: the providers used.",
     "Ask also: the model tier. Lessons also: subcommand and work stage.",
@@ -256,7 +257,10 @@ def ask_tier_value(vendor: str, model: str | None) -> str:
         for mid, entry in models.items():
             if not isinstance(entry, dict) or entry.get("vendor") != vendor:
                 continue
+            # The roster key, its aliases and its exact id (the full name that the vendor CLI takes).
             names = [mid] + [a for a in (entry.get("aliases") or []) if isinstance(a, str)]
+            if isinstance(entry.get("exact"), str):
+                names.append(entry["exact"])
             if want in (n.lower() for n in names):
                 return entry.get("tier") if entry.get("tier") in TIERS else "other"
     except (OSError, ValueError, KeyError, TypeError, AttributeError):

@@ -89,9 +89,14 @@ def http_message(base_url: str, code: int) -> str:
 
 
 class JevError(Exception):
-    def __init__(self, message: str, status: int = 0):
+    """`status` is the HTTP status (0: none). `kind` names the cause for telemetry: "config" (a
+    local setting refused the request, nothing was sent), "reply" (the server answered, but not as
+    Jev does), or "network" (no answer: unreachable, timeout, a reply that cannot be read)."""
+
+    def __init__(self, message: str, status: int = 0, kind: str = "network"):
         super().__init__(message)
         self.status = status
+        self.kind = kind
 
 
 def api_key(settings: dict, required: bool | None = None) -> str:
@@ -118,19 +123,21 @@ def api_key(settings: dict, required: bool | None = None) -> str:
         try:
             mode = os.stat(path).st_mode
         except OSError as e:
-            raise JevError(f"api_key_file {path}: {e}") from e
+            raise JevError(f"api_key_file {path}: {e}", kind="config") from e
         if mode & (stat.S_IRWXG | stat.S_IRWXO):
-            raise JevError(f"api_key_file {path} is readable by others; run: chmod 600 {path}")
+            raise JevError(f"api_key_file {path} is readable by others; run: chmod 600 {path}", kind="config")
         try:
             with open(path, encoding="utf-8") as f:
                 key = f.read().strip()
         except OSError as e:  # for example owned by another user
-            raise JevError(f"api_key_file {path} cannot be read: {e.strerror or type(e).__name__}") from None
+            raise JevError(f"api_key_file {path} cannot be read: {e.strerror or type(e).__name__}",
+                           kind="config") from None
         if key:
             return key
     if required:
         raise JevError(f"no API key for Jev backend {settings.get('backend')!r}. Store it once in one of "
-                       "these ways (never paste it into a chat):\n" + "\n".join("  - " + r for r in key_routes(settings)))
+                       "these ways (never paste it into a chat):\n"
+                       + "\n".join("  - " + r for r in key_routes(settings)), kind="config")
     return ""
 
 
@@ -166,22 +173,22 @@ def check_transport(settings: dict) -> None:
         u.port  # noqa: B018 - raises ValueError for a port that is not a number from 0 to 65535
     except ValueError:
         raise JevError("refusing to send the request: the URL cannot be read (check the brackets "
-                       "and the port)") from None
+                       "and the port)", kind="config") from None
     if u.username is not None or u.password is not None:
         raise JevError("refusing to send the request: the URL holds a user name or password "
-                       "(put the key in jev.api_key_env, the Keychain or jev.api_key_file instead)")
+                       "(put the key in jev.api_key_env, the Keychain or jev.api_key_file instead)", kind="config")
     if u.scheme == "https" and u.hostname:
         return
     if u.scheme == "http" and u.hostname and (u.hostname in LOOPBACK or settings.get("allow_insecure_http")):
         return
     raise JevError(f"refusing to send the request to {u.scheme or '?'}://{u.hostname or '?'}: use https, "
                    "or http only to 127.0.0.1/localhost, or set jev.allow_insecure_http true for a "
-                   "trusted private network (the key and task attributes then travel in plaintext)")
+                   "trusted private network (the key and task attributes then travel in plaintext)", kind="config")
 
 
 def ask(settings: dict, state, questions: dict, key: str | None = None) -> dict:
     if settings.get("backend") == "off" or not settings.get("base_url"):
-        raise JevError("Jev is off (jev.backend = off); use the heuristic router")
+        raise JevError("Jev is off (jev.backend = off); use the heuristic router", kind="config")
     check_transport(settings)
     key = api_key(settings) if key is None else key
     body = json.dumps({"state": state, "model": settings.get("model") or "jev-latest",
@@ -198,7 +205,7 @@ def ask(settings: dict, state, questions: dict, key: str | None = None) -> dict:
         if not 0 < timeout <= 3600:
             raise ValueError
     except (TypeError, ValueError):
-        raise JevError("jev.timeout_s must be a number of seconds between 0 and 3600") from None
+        raise JevError("jev.timeout_s must be a number of seconds between 0 and 3600", kind="config") from None
     result: dict = {}
 
     def transfer() -> None:
@@ -212,7 +219,7 @@ def ask(settings: dict, state, questions: dict, key: str | None = None) -> dict:
                     size += len(chunk)
                     if size > MAX_REPLY_BYTES:
                         raise JevError(f"the reply from {settings['base_url']} is larger than "
-                                       f"{MAX_REPLY_BYTES} bytes")
+                                       f"{MAX_REPLY_BYTES} bytes", kind="reply")
                     chunks.append(chunk)
             result["body"] = b"".join(chunks)
         except BaseException as e:  # handed to the caller's thread below
@@ -239,7 +246,7 @@ def ask(settings: dict, state, questions: dict, key: str | None = None) -> dict:
         raise JevError(redact(f"cannot reach {settings['base_url']} or read its reply "
                               f"({type(e).__name__})", key)) from None
     if not isinstance(data, dict) or "answers" not in data:
-        raise JevError(f"unexpected reply from {settings['base_url']}: no 'answers' field")
+        raise JevError(f"unexpected reply from {settings['base_url']}: no 'answers' field", kind="reply")
     return data
 
 
@@ -250,7 +257,7 @@ def ping(settings: dict) -> dict:
     ans = data["answers"].get("ok") if isinstance(data["answers"], dict) else None
     p = ans.get("noul") if isinstance(ans, dict) else None
     if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1 or not math.isfinite(p):
-        raise JevError("the backend answered, but not with a probability: check the model id")
+        raise JevError("the backend answered, but not with a probability: check the model id", kind="reply")
     # The model shown is the one configured here. Server text is never printed: a backend could
     # reflect the key in any field, and a character check cannot prove where text came from.
     model = settings.get("model")

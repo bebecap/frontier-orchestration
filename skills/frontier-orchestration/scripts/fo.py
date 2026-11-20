@@ -433,7 +433,9 @@ def classify(e: Exception) -> str:
     if isinstance(e, fo_jev.JevError):
         if e.status in (401, 403):
             return "jev_auth"
-        if e.status == 0:
+        if e.kind == "config":  # a local setting refused the request (Jev off, a bad URL, no key)
+            return "config"
+        if e.status == 0 and e.kind == "network":
             return "jev_network"
         return "jev_other"
     if isinstance(e, fo_route.RouteError):

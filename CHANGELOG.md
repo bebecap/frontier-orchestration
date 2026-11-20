@@ -43,7 +43,7 @@ All notable changes to this project are listed here. The format follows
 ### Changed
 
 - Telemetry schema 5 (was 4). Every sent property is now a closed list: a name from a fixed list, a
-  range or true or false. No exact count is sent.
+  range or true or false. A count of 0, 1 or 2 may be sent as it is; a larger count only as a range.
   - Removed: `os`, `arch`, `mode`, `judge`, `via_claude`, `via_codex`, `via_gemini`, `tasks`,
     `acted`, `escalated`, `rejected`, `vendors_reachable`, `independent_review_possible` and
     `lessons_shown`. The events `fo_config` and `fo_telemetry` are no longer on the allowlist.
@@ -67,6 +67,19 @@ All notable changes to this project are listed here. The format follows
 - `fo.py ask` refuses an `--out` path that cannot be used before the CLI starts, and exits 3 (was
   status `failed`, exit 1). `fo.py review` refuses an `--out-dir` that you cannot write or that
   cannot be made (was a crash or a `failed` reviewer). Neither sends a telemetry event.
+
+### Fixed
+
+- Telemetry: `ask_tier` also matches the full model id of a roster entry (`exact`, for example
+  `claude-opus-5-5`), for that vendor only. Before, such a model was sent as `other`.
+- Telemetry: `error_kind` is `config` when a local setting stops a Jev request before it is sent
+  (Jev is off, a URL that is refused, no key, a key file that cannot be used, a bad timeout). Before,
+  it was `jev_network`. A reply that is not a Jev reply is `jev_other`.
+- Collector: a week counter is deleted only when the last day of its week is 365 days old, so it
+  is kept up to 371 days and no event in it is deleted before it is 365 days old. `/api/stats`
+  with `days=365` never covers a deleted week.
+- Dashboard: the weekly "By command" section shows when the day window has no event but the
+  weekly counters have rows. The "Fields" heading is hidden when it has no field to show.
 
 ## [0.1.1] - 2026-11-17
 

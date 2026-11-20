@@ -256,6 +256,28 @@ class AskEvents(unittest.TestCase):
             self.assertEqual(props, {"fo_version": props["fo_version"], "host": "unknown", "ok": False,
                                      "ask_vendor": "claude", "ask_status": "refused", "ask_tier": "top"})
 
+    def test_ask_tier_matches_the_exact_model_id(self):
+        # The full model id that a vendor CLI takes ("exact" in the roster) has the tier of its
+        # entry, for that vendor only.
+        cases = [("claude", "claude-fable-5-2", "top"), ("claude", "claude-opus-5-5", "frontier"),
+                 ("claude", "claude-sonnet-5-5", "mid"), ("claude", "claude-haiku-5-5", "small"),
+                 ("claude", "CLAUDE-OPUS-5-5", "frontier"), ("codex", "claude-opus-5-5", "other"),
+                 ("gemini", "claude-haiku-5-5", "other"), ("claude", "claude-opus-5", "other")]
+        for vendor, model, want in cases:
+            with self.subTest(vendor=vendor, model=model):
+                self.assertEqual(t.ask_tier_value(vendor, model), want)
+        with open(os.path.join(fo_config.DATA_DIR, "roster.json"), encoding="utf-8") as f:
+            models = json.load(f)["models"]
+        with_exact = {mid: e for mid, e in models.items() if isinstance(e, dict) and e.get("exact")}
+        self.assertGreaterEqual(len(with_exact), 4, "the shipped roster lists exact ids")
+        vendors = ("claude", "codex", "gemini")
+        for mid, entry in with_exact.items():
+            want = entry["tier"] if entry["tier"] in t.TIERS else "other"
+            for vendor in vendors:
+                with self.subTest(model=mid, vendor=vendor):
+                    self.assertEqual(t.ask_tier_value(vendor, entry["exact"]),
+                                     want if vendor == entry["vendor"] else "other")
+
     def test_ask_failed_status_still_counted(self):
         with Isolated() as iso:
             env = fake_codex(iso.home, exit_code=1)
@@ -276,6 +298,74 @@ class AskEvents(unittest.TestCase):
             self.assertEqual(p.returncode, 1, p.stderr)
             props = content(one_event(self, p, "fo_ask"))
             self.assertEqual((props["ask_status"], props["ok"]), ("failed", False))
+
+
+class JevErrorKinds(unittest.TestCase):
+    """error_kind names the cause: a config state is "config", never "jev_network"."""
+
+    def test_jev_ping_with_jev_off_is_a_config_error(self):
+        with Isolated() as iso:
+            p = run_dbg(iso.home, "jev", "ping")  # run_dbg sets FO_JEV_BACKEND=off
+            self.assertEqual(p.returncode, 1, p.stderr)
+            self.assertIn("Jev is off", p.stderr)
+            props = content(one_event(self, p, "fo_jev_ping"))
+            self.assertEqual(props, {"fo_version": props["fo_version"], "host": "unknown", "ok": False,
+                                     "error_kind": "config"})
+            self.assertIn(props["error_kind"], t.ENUMS["error_kind"])
+
+    def test_every_local_refusal_is_config_and_a_bad_reply_is_jev_other(self):
+        import fo
+        import fo_jev
+        # key_source "env" with no such variable: no Keychain read, no key file.
+        base = {"backend": "custom", "base_url": "https://jev.invalid", "key_source": "env",
+                "api_key_env": "FO_TEST_NO_SUCH_KEY", "keychain_service": None}
+        cases = [
+            ({**base, "backend": "off"}, None),
+            ({**base, "base_url": ""}, None),
+            ({**base, "base_url": "http://example.invalid"}, None),        # plain http to a remote host
+            ({**base, "base_url": "https://u:p@example.invalid"}, None),       # a user name in the URL
+            ({**base, "base_url": "https://[::1"}, None),                  # a URL that cannot be read
+            ({**base, "timeout_s": -1}, ""),                               # a bad timeout
+            ({**base, "timeout_s": "x"}, ""),
+        ]
+        with mock.patch.dict(os.environ, {"FO_TEST_NO_SUCH_KEY": ""}):
+            for settings, key in cases:
+                with self.subTest(settings=settings):
+                    with self.assertRaises(fo_jev.JevError) as cm:
+                        fo_jev.ask(settings, "s", {}, key=key)
+                    self.assertEqual(fo.classify(cm.exception), "config")
+            with self.assertRaises(fo_jev.JevError) as cm:
+                fo_jev.api_key(base, required=True)
+            self.assertEqual(fo.classify(cm.exception), "config")
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "key")
+                with open(path, "w") as f:
+                    f.write("k")
+                os.chmod(path, 0o644)
+                for settings in ({**base, "key_source": "file", "api_key_file": path},
+                                 {**base, "key_source": "file", "api_key_file": os.path.join(d, "missing")}):
+                    with self.subTest(settings=settings), self.assertRaises(fo_jev.JevError) as cm:
+                        fo_jev.api_key(settings, required=True)
+                    self.assertEqual(fo.classify(cm.exception), "config")
+        # A server that answers, but not as Jev: jev_other. One that cannot be reached: jev_network.
+        local = {**base, "base_url": None}
+        with Server(lambda path, body, headers: (200, {"no": "answers"})) as srv:
+            with self.assertRaises(fo_jev.JevError) as cm:
+                fo_jev.ask({**local, "base_url": srv.url}, "s", {}, key="")
+            self.assertEqual(fo.classify(cm.exception), "jev_other")
+        with Server(lambda path, body, headers: (200, {"answers": {"ok": {"noul": "yes"}}})) as srv:
+            with self.assertRaises(fo_jev.JevError) as cm:
+                fo_jev.ping({**local, "base_url": srv.url, "api_key_env": "", "key_source": "env"})
+            self.assertEqual(fo.classify(cm.exception), "jev_other")
+        with Server(lambda path, body, headers: (401, {})) as srv:
+            with self.assertRaises(fo_jev.JevError) as cm:
+                fo_jev.ask({**local, "base_url": srv.url}, "s", {}, key="")
+            self.assertEqual(fo.classify(cm.exception), "jev_auth")
+        with Server(lambda path, body, headers: (200, {})) as srv:
+            url = srv.url
+        with self.assertRaises(fo_jev.JevError) as cm:
+            fo_jev.ask({**local, "base_url": url, "timeout_s": 5}, "s", {}, key="")  # the server is gone
+        self.assertEqual(fo.classify(cm.exception), "jev_network")
 
 
 class ReviewEvents(unittest.TestCase):
@@ -870,11 +960,33 @@ class ConsentText(unittest.TestCase):
             if consent != "ranges":
                 self.assertIn(consent, text, field)
         self.assertIn("command name", text)
-        self.assertIn("only as ranges, never exact counts", text)
-        self.assertIn("no exact count", privacy)
+        self.assertIn("Times as ranges.", text)
         for word in self.NEVER:
             self.assertIn(word, text.split("Never:")[1])
             self.assertIn(word, privacy.split("## What is never sent")[1].split("## ")[0].lower())
+
+    def test_small_counts_are_named_and_no_text_claims_never_exact(self):
+        # Some count buckets are the number itself ("0", "1", "2"). The consent text and the
+        # docs must say so, and must not claim that no exact count is sent.
+        exact = sorted({v for vals in t.ENUMS.values() for v in vals if v.isdigit()}, key=int)
+        self.assertEqual(exact, ["0", "1", "2"])
+        line = [ln for ln in t.CONSENT_LINES if "may be exact" in ln]
+        self.assertEqual(len(line), 1, "one consent line names the counts that may be exact")
+        self.assertIn("Counts of " + ", ".join(exact[:-1]) + " or " + exact[-1] + " may be exact", line[0])
+        self.assertIn("larger as ranges", line[0])
+        privacy = " ".join(read_text(os.path.join(ROOT, "PRIVACY.md")).split())
+        self.assertIn("A count of 0, 1 or 2 may be sent as it is; a larger count only as a range.", privacy)
+        never = re.compile(r"never exact|no exact count|exact counts?\b(?! above)", re.I)
+        texts = {"consent": self.consent(), "module": t.__doc__ or ""}
+        for rel in ("PRIVACY.md", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "llms.txt", "docs/telemetry.md",
+                    "skills/frontier-orchestration/SKILL.md", "skills/frontier-orchestration/references/privacy.md"):
+            texts[rel] = " ".join(read_text(os.path.join(ROOT, rel)).split())
+        for name, body in texts.items():
+            # "an exact count of real use" (the counters are not authenticated) is about the
+            # collector's totals, not about a sent value.
+            body = body.replace("not an exact count of real use", "")
+            with self.subTest(name=name):
+                self.assertIsNone(never.search(body), name)
 
     def test_setup_only_fields_follow_setup_also(self):
         only_setup = {k for k in t.EVENT_PROPS["setup"] if all(k not in v for e, v in t.EVENT_PROPS.items()

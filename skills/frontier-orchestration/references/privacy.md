@@ -11,9 +11,10 @@
   starts its work, and a run with an answer path (`--out`, `--out-dir`) that cannot be used send
   nothing.
 - Every property of an event holds a value from a closed list: a name from a fixed list, a range
-  (bucket) or true or false. No free text, no path, no exact count and no id that stays with one
-  install. The only other values are a new random id per event, the UTC day, and the public
-  project key, which is the same for every user.
+  (bucket) or true or false. No free text, no path and no id that stays with one install. A count
+  of 0, 1 or 2 may be sent as it is; a larger count only as a range. The only other values are a
+  new random id per event, the UTC day, and the public project key, which is the same for every
+  user.
 - `DO_NOT_TRACK=1` always wins.
 
 ## When telemetry is off
@@ -190,8 +191,8 @@ so two events cannot be linked.
 
 Prompts, task text, task ids, model ids you route or ask for, model output, file paths,
 repository names or remotes, user names, hostnames, IP-derived location, environment variables,
-error messages, stack traces, the text of a flag or a word you typed, API keys, exact counts, any
-persistent identifier, or any hash of these.
+error messages, stack traces, the text of a flag or a word you typed, API keys, exact counts above
+2, any persistent identifier, or any hash of these.
 
 ## Where it goes
 
@@ -218,8 +219,9 @@ full source is in `collector/` of this repository. It runs as Vercel Functions i
 - Each field keeps at most 100 distinct values per period, plus one `(overflow)` row; a new value
   after that is counted under `(overflow)` instead of its own name. This holds for concurrent
   events too: the collector counts the values under a lock for that period and field.
-- Kept: the counters (365 days) and a global count of admitted events per hour (about two days,
-  for the write budget).
+- Kept: the counters and a global count of admitted events per hour (about two days, for the
+  write budget). A day counter is kept 365 days. A week counter is kept until the last day of its
+  week is 365 days old, so up to 371 days after the Monday that starts the week.
 - Week periods protect the stored counters and the stats API. They do not protect the history
   of the database: PostgreSQL internals (row metadata) can show which counters one event changed
   until those rows are next updated, and Neon keeps a history of the database for point-in-time
@@ -235,7 +237,10 @@ full source is in `collector/` of this repository. It runs as Vercel Functions i
   internally, for example to lock it.) If the connection fails after the database committed, the
   collector cannot know and answers 503 although the counters changed. The command that sent the
   event is never affected.
-- A daily job deletes counters older than 365 days and budget rows older than two days.
+- A daily job deletes day counters that are 365 days old or older, week counters whose last day is
+  365 days old or older, and budget rows older than two days. `/api/stats` shows at most the last
+  365 days, and its weekly counts start on the Monday of the first of those days, so it never asks
+  for a week that was deleted.
 - The maintainer sees only the aggregate counts and the global per-hour budget use
   (`/api/stats`, token protected).
 - The counters are not authenticated: the client's project key is public, so anyone can send

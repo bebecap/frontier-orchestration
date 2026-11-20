@@ -21,7 +21,8 @@ status (`ask_status` = `timeout`). The platform, the Python version range, the e
 enabled providers go only on `fo_setup`. There is no install id, so events cannot be linked.
 
 It never sends prompts, task text, file paths, repository names, model output, error text, host
-names, user names, exact counts or keys. `fo.py eval` sends no telemetry.
+names, user names or keys. A count of 0, 1 or 2 may be sent as it is; a larger count only as a
+range. `fo.py eval` sends no telemetry.
 
 `fo.py review` runs its reviewers with telemetry off, so one review sends one `fo_review` event and
 no `fo_ask` events. A vendor CLI that a reviewer starts, and any `fo.py` run inside it, also sends
@@ -36,8 +37,9 @@ state folder, after the collector answers with success. This file is never sent.
 
 Events go to the project's own collector. The collector keeps only daily and weekly counters:
 the count of each event per day, and the count of each field value per week. It stores no event,
-no id and no IP address. Counters older than 365 days are deleted. The collector source is in
-[`collector/`](../collector/).
+no id and no IP address. A day counter is deleted when it is 365 days old. A week counter is
+deleted when the last day of its week is 365 days old, so it is kept up to 371 days. The collector
+source is in [`collector/`](../collector/).
 
 The maintainer reads the counters on a dashboard at <https://fo-telemetry.vercel.app/>. It needs
 a stats token.

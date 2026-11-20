@@ -17,7 +17,7 @@ Thanks for helping. Keep changes small and evidence-backed.
 - Never add a telemetry field without updating `PRIVACY.md`, the allowlist test, the schema
   version and `CHANGELOG.md`, and a new `collector/schema-v<N>.json`, merged and deployed first.
   Every sent value must come from a closed list (a fixed name, a range or true or false): no free
-  text, no path, no exact count and no value that stays with one install.
+  text, no path, no count above 2 except as a range and no value that stays with one install.
 
 ## Check before a PR
 
