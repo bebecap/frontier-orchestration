@@ -21,7 +21,8 @@ import fo_telemetry
 class AuditLockNeverStalls(unittest.TestCase):
     def test_busy_log_skips_the_event_quickly(self):
         with Isolated(FO_TELEMETRY_ENDPOINT="https://x.example/e", FO_TELEMETRY_KEY="phc_x"):
-            cfg = fo_config.deep_merge(fo_config.load(), {"telemetry": {"enabled": True, "schema": 4}})
+            cfg = fo_config.deep_merge(fo_config.load(), {"telemetry": {"enabled": True,
+                                                                         "schema": fo_telemetry.SCHEMA_VERSION}})
             path = os.path.join(fo_config.state_dir(), "telemetry-log.jsonl")
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path + ".lock", "w") as holder:

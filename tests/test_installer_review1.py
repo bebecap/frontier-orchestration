@@ -476,11 +476,11 @@ class Round6(unittest.TestCase):
             holder = os.open(out, os.O_RDWR)  # the other run, still working: it holds the path
             fcntl.flock(holder, fcntl.LOCK_EX)
             try:
-                r = fo_providers.run(fo_config.load(), "codex", "x", out_file=out, cwd=iso.home, host="unknown")
+                with self.assertRaises(fo_providers.AnswerPathError) as cm:
+                    fo_providers.run(fo_config.load(), "codex", "x", out_file=out, cwd=iso.home, host="unknown")
             finally:
                 os.close(holder)
-            self.assertEqual(r["status"], "failed")
-            self.assertIn("another run", r["stderr_tail"])
+            self.assertIn("another run", str(cm.exception))
             self.assertEqual(read_text(out), "THE OTHER RUN'S ANSWER")
             self.assertEqual(signal.pthread_sigmask(signal.SIG_BLOCK, set()), set())
             # once the other run ends, a new run replaces the stale answer with its own
@@ -659,9 +659,9 @@ class Round8(unittest.TestCase):
             with open(out, "w") as f:
                 f.write("ARCHIVED VERDICT")
             os.link(out, archive)
-            r = fo_providers.run(fo_config.load(), "codex", "x", out_file=out, cwd=iso.home, host="unknown")
-            self.assertEqual(r["status"], "failed")
-            self.assertIn("hard links", r["stderr_tail"])
+            with self.assertRaises(fo_providers.AnswerPathError) as cm:
+                fo_providers.run(fo_config.load(), "codex", "x", out_file=out, cwd=iso.home, host="unknown")
+            self.assertIn("hard links", str(cm.exception))
             self.assertEqual(read_text(archive), "ARCHIVED VERDICT")
 
     def test_env_engine_cannot_hide_a_bad_stored_engine(self):

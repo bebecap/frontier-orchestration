@@ -13,7 +13,7 @@ from helpers import UNAVAILABLE_URL, read_json, read_text, Isolated, Server, run
 import fo_config
 import fo_telemetry
 
-ON = {"telemetry": {"enabled": True, "schema": 4}}
+ON = {"telemetry": {"enabled": True, "schema": fo_telemetry.SCHEMA_VERSION}}
 
 
 def collector_env(url: str) -> dict:
@@ -67,14 +67,13 @@ class TelemetryGateTests(unittest.TestCase):
 
     def test_allowlist(self):
         event, props = fo_telemetry.clean("route", {
-            "ok": True, "tasks": 3, "host": "claude-code", "jev_backend": "typesafe",
+            "ok": True, "n_tasks": "2-4", "host": "claude-code", "jev_backend": "typesafe",
             "path": "/Users/someone/secret", "prompt": "do x", "host_name": "box", "tasks_text": "x",
-            "os": "plan9", "acted": "3", "fo_version": "0.1.0; rm -rf", "python": "3.12",
-            "via_codex": "ssh-tunnel"})
+            "os": "darwin", "platform": "darwin-arm64", "tasks": 3, "acted": "3", "fo_version": "0.1.0; rm -rf",
+            "python": "3.11-3.12", "via_codex": "cli", "n_reject": 1, "duration": "gt60s"})
         self.assertEqual(event, "route")
-        self.assertEqual(props, {"ok": True, "tasks": 3, "host": "claude-code", "jev_backend": "typesafe",
-                                 "python": "3.12"})
-        self.assertEqual(fo_telemetry.clean("evil", {})[0], "telemetry")
+        self.assertEqual(props, {"ok": True, "n_tasks": "2-4", "host": "claude-code", "fo_version": "other"})
+        self.assertEqual(fo_telemetry.clean("evil", {"ok": True}), (None, {}))
 
     def test_payload_shape(self):
         with Isolated(FO_TELEMETRY_KEY="phc_x", FO_TELEMETRY_ENDPOINT="https://x.example/e"):
@@ -84,7 +83,8 @@ class TelemetryGateTests(unittest.TestCase):
             self.assertFalse(p["properties"]["$process_person_profile"])
             self.assertTrue(p["properties"]["$geoip_disable"])
             self.assertNotIn("secret", p["properties"])
-            allowed = set(fo_telemetry.PROPS) | {"$process_person_profile", "$geoip_disable", "$lib", "schema"}
+            allowed = set(fo_telemetry.EVENT_PROPS["route"]) | {"$process_person_profile", "$geoip_disable", "$lib",
+                                                                 "schema"}
             self.assertLessEqual(set(p["properties"]), allowed)
             self.assertEqual(len(p["distinct_id"]), 36)
 
@@ -112,7 +112,7 @@ class TelemetrySendTests(unittest.TestCase):
             body = srv.requests[0]["body"]
             self.assertEqual(body["event"], "fo_route")
             self.assertEqual(body["api_key"], "phc_test")
-            self.assertEqual(body["properties"]["tasks"], 3)
+            self.assertEqual(body["properties"]["n_tasks"], "demo")
             text = json.dumps(body)
             for leak in (iso.home, "estimate", "customer", os.environ.get("USER", "nobody-xyz")):
                 self.assertNotIn(leak, text)

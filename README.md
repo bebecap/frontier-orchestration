@@ -185,7 +185,7 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    per stage, then `run-close` and `lint`.
 
 Exit codes: 0 ok; 1 failure (also a `plan` refusal); 2 `route` REJECT (or an `eval` error); 3
-`setup` needs answers. `review` exits 0 only when every reviewer has status `ok`.
+`setup` needs answers (or `ask` cannot use its `--out` path; no CLI starts). `review` exits 0 only when every reviewer has status `ok`.
 Full rules: [SKILL.md](skills/frontier-orchestration/SKILL.md). Repository map: [llms.txt](llms.txt).
 
 ## Update and uninstall
@@ -206,9 +206,11 @@ and fixes: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Privacy and telemetry
 
-Telemetry is off unless you opt in. When on, each command sends one anonymous event, and the
-collector keeps only daily counters. It never sends prompts, paths or output. `DO_NOT_TRACK=1`
-turns it off. See [docs/telemetry.md](docs/telemetry.md) and [PRIVACY.md](PRIVACY.md). Keys are
+Telemetry is off unless you opt in. When on, the commands that do work (install, setup, doctor,
+providers, refresh, route, plan, review, jev ping, lessons, ask) send one anonymous event per run, and every
+value in it comes from a closed list. A command that stops on bad input sends nothing. The
+collector keeps only daily and weekly counters. It never sends prompts, paths, exact counts or
+output. `DO_NOT_TRACK=1` turns it off. See [docs/telemetry.md](docs/telemetry.md) and [PRIVACY.md](PRIVACY.md). Keys are
 never written to the config. Report a security problem privately: [SECURITY.md](SECURITY.md).
 
 ## Contributing

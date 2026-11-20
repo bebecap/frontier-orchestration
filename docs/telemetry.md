@@ -8,18 +8,35 @@ Telemetry is **opt-in**. Nothing is sent until you say yes in setup, or run
 
 ## What it sends
 
-When telemetry is on, each command sends one anonymous event. The event holds only fields from
-a fixed allowlist: for example the command, the skill version, the OS, the Python version, the
-engine kind, small counts and the outcome. There is no install id, so events cannot be linked.
+When telemetry is on, these commands send at most one anonymous event per run: `install` and
+`setup` (as `fo_setup`), `doctor`, `providers`, `refresh`, `route`, `plan`, `review`, `jev ping`,
+`lessons` and `ask`. A command that stops on bad input before it starts its work sends nothing.
+This includes an `--out` or `--out-dir` path that cannot be used. The full rule is in
+[PRIVACY.md](../PRIVACY.md#bad-input-sends-nothing).
+
+Each event holds only fields from a fixed allowlist, and every value comes from a closed list. For
+example: the command, the skill version (a listed release or `other`), the agent host, the outcome
+(`ok`), a range for the time (`1to10s`), a range for the number of tasks (`2-4`), and a closed
+status (`ask_status` = `timeout`). The platform, the Python version range, the engine kind and the
+enabled providers go only on `fo_setup`. There is no install id, so events cannot be linked.
 
 It never sends prompts, task text, file paths, repository names, model output, error text, host
-names, user names or keys. `fo.py eval` sends no telemetry.
+names, user names, exact counts or keys. `fo.py eval` sends no telemetry.
+
+`fo.py review` runs its reviewers with telemetry off, so one review sends one `fo_review` event and
+no `fo_ask` events. A vendor CLI that a reviewer starts, and any `fo.py` run inside it, also sends
+nothing.
+
+`fo_setup` is sent only when the setup values changed since the last setup that the collector
+accepted. To know that, the sender writes the accepted values to `telemetry-setup.json` in the
+state folder, after the collector answers with success. This file is never sent.
 
 ## Where it goes
 
-Events go to the project's own collector. The collector keeps only daily counters. It stores no
-event, no id and no IP address. Counters older than 365 days are deleted. The collector source
-is in [`collector/`](../collector/).
+Events go to the project's own collector. The collector keeps only daily and weekly counters:
+the count of each event per day, and the count of each field value per week. It stores no event,
+no id and no IP address. Counters older than 365 days are deleted. The collector source is in
+[`collector/`](../collector/).
 
 The maintainer reads the counters on a dashboard at <https://fo-telemetry.vercel.app/>. It needs
 a stats token.

@@ -34,6 +34,38 @@ All notable changes to this project are listed here. The format follows
 - Docs: a new `SKILL.md` section, "Throughput: more tasks in less time" (§9; the learning loop is
   now §10). A third pipeline in `references/pipeline.md`, the parallel feature graph, with its
   rules. The new commands in `README.md`, `llms.txt` and `docs/`. No speed gain is measured yet.
+- Telemetry: two new events, `fo_plan` (`plan_refusal`, `n_tasks`, `n_waves`, `n_widest`) and
+  `fo_review` (`duration`, `n_reviewers`, `n_no_verdict`, `review_claude`, `review_codex`,
+  `review_gemini`). New closed fields on `fo_route` (`n_tasks`, `n_escalate`, `n_reject`,
+  `n_review_tests`, `n_review_one`, `n_review_two`), `fo_lessons` (`stage`, `slowest_stage`,
+  `recorded_time`, `n_recalled`) and `fo_ask` (`ask_tier`). PRIVACY.md lists every field and value.
+
+### Changed
+
+- Telemetry schema 5 (was 4). Every sent property is now a closed list: a name from a fixed list, a
+  range or true or false. No exact count is sent.
+  - Removed: `os`, `arch`, `mode`, `judge`, `via_claude`, `via_codex`, `via_gemini`, `tasks`,
+    `acted`, `escalated`, `rejected`, `vendors_reachable`, `independent_review_possible` and
+    `lessons_shown`. The events `fo_config` and `fo_telemetry` are no longer on the allowlist.
+  - `fo_setup` alone has `platform` (operating system and processor in one value), `python` (three
+    ranges) and `jev_backend`, and a new `vendors` field. `fo_doctor`, `fo_providers` and
+    `fo_refresh` send only `fo_version`, `host` and `ok`.
+  - `fo_version` is a release that the build lists, or `other`. `host` is on every event. The
+    `timestamp` is cut to the start of the UTC day. `duration` has `1to5m`, `5to15m` and `gt15m`
+    in place of `gt60s`. The lessons `subcommand` has `run-time` and no longer has `none`.
+  - The collector keeps schema 5 field values per UTC ISO week (the event count stays per day). It
+    accepts schema 4 until 2027-05-31.
+  - The new schema turns telemetry off for everyone who opted in. Run `fo.py telemetry on` to opt
+    in again.
+- Telemetry: `fo_setup` is sent only when its values differ from the last setup that the collector
+  accepted. The sender writes `telemetry-setup.json` in the state folder only after the collector
+  answers with success, so a failed send is sent again by the next `setup` or `install`.
+- Telemetry: a command that stops on bad input sends nothing, for every command. `fo.py lessons`
+  no longer sends an `ok=false` event when it refuses its input. `fo.py review` runs its reviewers
+  with telemetry off, so one review is one `fo_review` event and no `fo_ask` events.
+- `fo.py ask` refuses an `--out` path that cannot be used before the CLI starts, and exits 3 (was
+  status `failed`, exit 1). `fo.py review` refuses an `--out-dir` that you cannot write or that
+  cannot be made (was a crash or a `failed` reviewer). Neither sends a telemetry event.
 
 ## [0.1.1] - 2026-11-17
 

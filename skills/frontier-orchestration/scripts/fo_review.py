@@ -3,9 +3,10 @@
     fo.py review --reviewers codex:gpt-6.1-sol,gemini --prompt-file packet.md --cwd /path/to/repo
 
 Each reviewer is one child process that runs `fo.py ask <vendor>` unchanged: the same refusals,
-read-only command lines, timeouts, answer files and telemetry. This module only starts the
-children, waits for them and adds up the result. It never calls fo_providers.run itself, because
-that function owns signal handlers and one process group per call.
+read-only command lines, timeouts and answer files. The children send no telemetry; the parent
+sends one `fo_review` event. This module only starts the children, waits for them and adds up the
+result. It never calls fo_providers.run itself, because that function owns signal handlers and one
+process group per call.
 
 Every reviewer gets the same prompt, through one private temp file (mode 0600) that is removed at
 the end. No reviewer sees another's answer. A reviewer of the producer's own vendor does not count
@@ -128,8 +129,12 @@ def check(opts: dict) -> dict:
         raise Refused("--timeout must be a whole number of seconds above 0")
     plan["timeout"] = timeout
     out_dir = opts.get("--out-dir")
-    if out_dir is not None and os.path.lexists(out_dir) and not os.path.isdir(out_dir):
-        raise Refused(f"--out-dir {out_dir} is not a folder")
+    if out_dir is not None:
+        if os.path.lexists(out_dir) and not os.path.isdir(out_dir):
+            raise Refused(f"--out-dir {out_dir} is not a folder")
+        why = fo_providers.answer_dir_problem(out_dir)  # read-only: it makes nothing
+        if why:
+            raise Refused(f"--out-dir {out_dir} {why}")
     plan["out_dir"] = out_dir
     plan["prompt"] = read_prompt(opts)
     return plan
@@ -172,7 +177,16 @@ def child_argv(entry: str, plan: dict, vendor: str, model: str | None, prompt_fi
     return a
 
 
-def start(argv: list, kids: list) -> None:
+def child_env() -> dict:
+    """The environment of each reviewer: telemetry off, so one review is one event (the parent's).
+
+    It also reaches the vendor CLI and any fo.py that it starts: that nested use sends nothing."""
+    env = dict(os.environ, FO_TELEMETRY_DISABLED="1")
+    env.pop("FO_TELEMETRY_DEBUG", None)
+    return env
+
+
+def start(argv: list, kids: list, env: dict | None = None) -> None:
     """Start one child and add it to kids, the list that the cleanup stops."""
     out, errf = tempfile.TemporaryFile(), tempfile.TemporaryFile()  # no name on disk: nothing left behind
     stops = {signal.SIGINT, signal.SIGTERM}
@@ -181,7 +195,7 @@ def start(argv: list, kids: list) -> None:
     old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, stops)
     try:
         try:
-            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=errf,
+            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=errf, env=env,
                                     start_new_session=True, preexec_fn=fo_providers._child_signals)
         except BaseException:
             out.close()
@@ -258,14 +272,20 @@ def result(k: dict, vendor: str, model: str | None, planned_out: str) -> tuple[d
     return row, (tail or "").strip()[-400:]
 
 
-def run(args: list, entry: str) -> int:
+def run(args: list, entry: str, stats: dict | None = None) -> int:
+    """Run the review. When every reviewer ended, put rows and wall into stats (for the parent's
+    telemetry). A refusal, a stop, or a reviewer that refused its answer path leaves stats empty."""
     try:
         opts = parse_args(args)
         plan = check(opts)
     except Refused as e:
         err(f"review refused: {e}")
         return 1
-    folder = answers_dir(plan["out_dir"])
+    try:
+        folder = answers_dir(plan["out_dir"])
+    except OSError as e:  # a race after check(), or a broken state folder
+        err(f"review refused: cannot use the answers folder: {e.strerror or type(e).__name__}")
+        return 1
     stamp = time.strftime("%Y%m%d-%H%M%S")
     tag = f"{os.getpid()}-{secrets.token_hex(4)}"
     outs = [os.path.join(folder, f"{stamp}-review-{tag}-{i}-{v}-{m or 'default'}.md")
@@ -280,7 +300,7 @@ def run(args: list, entry: str) -> int:
     try:
         prompt_file = write_prompt(plan["prompt"])
         for (vendor, model), out in zip(plan["reviewers"], outs):
-            start(child_argv(entry, plan, vendor, model, prompt_file, out), kids)
+            start(child_argv(entry, plan, vendor, model, prompt_file, out), kids, env=child_env())
         wait_all(kids, time.monotonic() + plan["timeout"] + PARENT_MARGIN_S)
     except BaseException:
         # Stopping: a second Ctrl-C or SIGTERM must not cut the cleanup short.
@@ -296,6 +316,7 @@ def run(args: list, entry: str) -> int:
                 pass
     signal.signal(signal.SIGTERM, old_term)
     wall = round(time.monotonic() - t0, 1)
+    path_refused = any(k["proc"].returncode == fo_providers.ANSWER_PATH_EXIT for k in kids)
 
     rows = []
     for k, (vendor, model), out in zip(kids, plan["reviewers"], outs):
@@ -317,4 +338,6 @@ def run(args: list, entry: str) -> int:
         if not all_ok:
             missing = ", ".join(name(r["vendor"], r["model"]) for r in rows if r["status"] != "ok")
             print(f"no verdict from: {missing}. Run them again; a missing review is not an approval.")
+    if stats is not None and not path_refused:  # a reviewer refused its answer path: bad input, no event
+        stats.update(rows=rows, wall=wall)
     return 0 if all_ok else 1

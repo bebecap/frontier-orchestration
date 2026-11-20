@@ -712,9 +712,6 @@ def run_installer() -> int:
                       f"Telemetry: {'on' if telemetry else 'off'}",
                       f"Ledger: {ui.short_path(root)}"])
     resolved = fo_providers.resolve(cfg)
-    fo_telemetry.record("setup", {"ok": True, "mode": "interactive", "jev_backend": js["backend"],
-                                  "host": fo_providers.detect_host(),
-                                  **{f"via_{v}": (r["via"] or "none") if r["enabled"] else "none"
-                                     for v, r in resolved.items()}}, cfg)
+    fo_telemetry.record_setup(fo_telemetry.setup_props(cfg, resolved), cfg)  # only when the values changed
     ui.outro("Done. Next: " + ui.cyan(f"{fo_config.cli()} doctor --live"))
     return 0

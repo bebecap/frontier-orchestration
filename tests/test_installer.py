@@ -15,6 +15,7 @@ from helpers import FO, Isolated, Server, clean_env, jev_reply, read_json, read_
 
 import fo_config
 import fo_providers
+import fo_telemetry
 import fo_tui
 
 
@@ -205,7 +206,7 @@ class InstallerFlow(unittest.TestCase):
             cfg = read_json(os.path.join(iso.home, ".config", "frontier-orchestration", "config.json"))
             self.assertEqual(cfg["jev"]["backend"], "typesafe")
             self.assertNotIn("fake-key-123456", json.dumps(cfg), "a key must never reach the config")
-            self.assertEqual(cfg["telemetry"], {"enabled": True, "schema": 4})
+            self.assertEqual(cfg["telemetry"], {"enabled": True, "schema": fo_telemetry.SCHEMA_VERSION})
 
     def test_openjev_at_an_address(self):
         with Isolated() as iso:

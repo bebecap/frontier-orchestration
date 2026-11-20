@@ -179,21 +179,21 @@ def _good_writes(attrs: dict) -> list:
     return [e for e in w if not _bad_write(e)] if isinstance(w, list) else []
 
 
-def check(spec: dict) -> list:
-    """No-network check of the graph fields. Returns a list of problems ([] for a spec without them)."""
+def _check(spec: dict) -> list:
+    """Every problem as (kind, text). The kind is a closed name for telemetry; the text is for people."""
     tasks = _tasks(spec)
     ids = set(tasks)
     problems = []
     for tid, attrs in tasks.items():
         if not isinstance(attrs, dict):
-            problems.append(f"{_safe(tid)}: the task must be an object")
+            problems.append(("field", f"{_safe(tid)}: the task must be an object"))
             continue
-        problems += _field_problems(tid, attrs, ids)
+        problems += [("field", p) for p in _field_problems(tid, attrs, ids)]
     tasks = {t: a for t, a in tasks.items() if isinstance(a, dict)}
     edges = _edges(tasks)
     anc = _ancestors(edges)
     for group in _cycles(edges, anc):
-        problems.append("depends_on has a cycle: " + ", ".join(_safe(t) for t in group))
+        problems.append(("cycle", "depends_on has a cycle: " + ", ".join(_safe(t) for t in group)))
     order = list(tasks)
     for i, a in enumerate(order):
         for b in order[i + 1:]:
@@ -201,24 +201,41 @@ def check(spec: dict) -> list:
                 continue  # ordered tasks never run at the same time
             hit = next(((x, y) for x in _good_writes(tasks[a]) for y in _good_writes(tasks[b]) if overlaps(x, y)), None)
             if hit:
-                problems.append(f"{_safe(a)} and {_safe(b)}: writes overlap ('{_safe(hit[0], 60)}' and "
-                                f"'{_safe(hit[1], 60)}') and neither task depends on the other; "
-                                "add depends_on or split the paths")
+                problems.append(("write_overlap",
+                                 f"{_safe(a)} and {_safe(b)}: writes overlap ('{_safe(hit[0], 60)}' and "
+                                 f"'{_safe(hit[1], 60)}') and neither task depends on the other; "
+                                 "add depends_on or split the paths"))
     for tid, attrs in tasks.items():
         kind = attrs.get("kind")
         verify = attrs.get("verify")
         if kind == "produce" and _good_writes(attrs) and not (isinstance(verify, str) and verify.strip()):
-            problems.append(f"{_safe(tid)}: a produce task with writes needs a verify command")
+            problems.append(("verify_missing", f"{_safe(tid)}: a produce task with writes needs a verify command"))
         if kind == "review" and not attrs.get("depends_on"):
-            problems.append(f"{_safe(tid)}: a review task needs depends_on (the work it reviews)")
+            problems.append(("review_no_deps", f"{_safe(tid)}: a review task needs depends_on (the work it reviews)"))
     producers = [t for t, a in tasks.items() if a.get("kind") == "produce" and _good_writes(a)]
     if len(producers) >= 2:
         merged = any(a.get("kind") == "integrate" and set(producers) <= anc[t] for t, a in tasks.items())
         if not merged:
-            problems.append(f"produce tasks {', '.join(_safe(t) for t in producers)} write files, but no "
-                            "integrate task depends on all of them: add one integrate task, so the merged "
-                            "result is tested and reviewed once")
+            problems.append(("integrate_missing",
+                             f"produce tasks {', '.join(_safe(t) for t in producers)} write files, but no "
+                             "integrate task depends on all of them: add one integrate task, so the merged "
+                             "result is tested and reviewed once"))
     return problems
+
+
+def check(spec: dict) -> list:
+    """No-network check of the graph fields. Returns a list of problems ([] for a spec without them)."""
+    return [text for _, text in _check(spec)]
+
+
+def kinds(spec: dict) -> list:
+    """The distinct problem kinds of check(), sorted. [] when the graph has no problem."""
+    return sorted({kind for kind, _ in _check(spec)})
+
+
+def task_count(spec) -> int:
+    """The number of tasks. Never raises: a spec or tasks that is not an object has 0."""
+    return len(_tasks(spec))
 
 
 # ---------- plan ----------

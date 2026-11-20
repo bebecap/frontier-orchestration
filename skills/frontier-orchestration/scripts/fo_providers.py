@@ -204,6 +204,47 @@ class AskError(Exception):
     pass
 
 
+ANSWER_PATH_EXIT = 3  # `fo.py ask` exit code when the answer path cannot be used
+
+
+class AnswerPathError(Exception):
+    """The answer path cannot be used. Raised before any vendor CLI starts; nothing was changed.
+
+    Not a subclass of AskError: AskError is a config or host result and is counted as
+    ask_status=refused. This one is bad input and sends no telemetry event."""
+
+
+def answer_dir_problem(path: str) -> str | None:
+    """Why `path` cannot be (or become) a folder for answer files, or None. Read-only: it makes nothing."""
+    p = os.path.abspath(path)
+    while not os.path.lexists(p):  # the nearest part of the path that exists
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    if not os.path.isdir(p):
+        return "is a file, not a folder" if p == os.path.abspath(path) else "cannot be made (a part of it is a file)"
+    if not os.access(p, os.W_OK | os.X_OK):
+        return "is not writable" if p == os.path.abspath(path) else "cannot be made (no write access)"
+    return None
+
+
+def answer_path_problem(path: str) -> str | None:
+    """Why `path` cannot be an answer file, or None. Read-only. The same rules as _claim, checked early."""
+    p = os.path.abspath(path)
+    if os.path.lexists(p):
+        if os.path.islink(p):
+            return "is a symbolic link"
+        if not os.path.isfile(p):
+            return "is not a regular file"
+        if os.stat(p).st_nlink > 1:
+            return "has other hard links"
+        if not os.access(p, os.W_OK):
+            return "is not writable"
+    why = answer_dir_problem(os.path.dirname(p))
+    return f"cannot be used: its folder {why}" if why else None
+
+
 def argv(vendor: str, via: str, *, model: str | None, effort: str | None, cwd: str, out_file: str,
          prompt: str) -> tuple[list, str | None, bool]:
     """(argv, stdin text or None, output_is_stdout). Read-only flags are always present: there is no
@@ -254,7 +295,9 @@ def describe(vendor: str, via: str, model: str | None) -> str:
 
 def run(cfg: dict, vendor: str, prompt: str, *, model: str | None = None, effort: str | None = None,
         cwd: str | None = None, out_file: str, timeout: int = ASK_TIMEOUT_S, host: str | None = None) -> dict:
-    """Run one read-only ask. Writes the answer to out_file. Never raises on a CLI failure."""
+    """Run one read-only ask. Writes the answer to out_file. Never raises on a CLI failure.
+
+    Raises AnswerPathError when the answer path cannot be used (before any CLI starts)."""
     res = resolve(cfg, host).get(vendor)
     if not res:
         raise AskError(f"unknown vendor {vendor!r}: use claude, codex or gemini")
@@ -267,7 +310,11 @@ def run(cfg: dict, vendor: str, prompt: str, *, model: str | None = None, effort
     out_file = os.path.abspath(out_file)
     cmd, stdin_text, from_stdout = argv(vendor, via, model=model, effort=effort, cwd=cwd,
                                         out_file=out_file, prompt=prompt)
-    os.makedirs(os.path.dirname(out_file), mode=0o700, exist_ok=True)
+    try:
+        os.makedirs(os.path.dirname(out_file), mode=0o700, exist_ok=True)
+    except OSError as e:
+        raise AnswerPathError(f"cannot make the answer folder: {e.strerror or type(e).__name__}; "
+                              "nothing was changed (use another --out)") from None
     t0 = time.monotonic()
 
     def failed(why: str) -> dict:
@@ -277,7 +324,7 @@ def run(cfg: dict, vendor: str, prompt: str, *, model: str | None = None, effort
 
     fd, why = _claim(out_file)  # this run owns the answer path until it returns; nobody else may touch it
     if fd is None:
-        return failed(why)
+        raise AnswerPathError(why)  # bad input, not a CLI result: before the signal mask and Popen
     try:
         env = dict(os.environ, PATH=os.pathsep.join([os.environ.get("PATH", "")] + path_extra()))
         # Hold Ctrl-C and SIGTERM while the child is being created, so an interruption cannot land

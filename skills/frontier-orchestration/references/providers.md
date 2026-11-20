@@ -22,8 +22,10 @@ fo.py ask claude --prompt-file packet.md            # from a Codex or agy host
   (Claude, Codex, gemini CLI) or as one argument (agy).
 - The answer is written to `--out` (default `~/.local/state/frontier-orchestration/asks/`, one new
   private file per run). The run locks that path until it ends: an old answer there is emptied
-  first, so a failed run never leaves a stale verdict, and a path another run still holds is
-  refused (status `failed`) and left as it is.
+  first, so a failed run never leaves a stale verdict. A path that cannot be used (a folder, a
+  symbolic link, a file with other hard links, a file you cannot write, a file another run still
+  holds, or a file in a folder you cannot write) is refused before the CLI starts
+  (`ask refused: ...`, exit 3, no status) and left as it is.
 - Status: `ok`, `failed` (non-zero exit), `timeout` (default 30 minutes; the whole process group
   is stopped), `empty` (exit 0 but no answer). Only `ok` is a verdict.
 - No model given: the CLI's own default model is used. Pick a model only when a route says so.
@@ -52,8 +54,9 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   time and the sum of the reviewer times. When a reviewer has no `ok` status, a last line names
   it: run it again, because a missing review is not an approval. `--json` prints
   `{"reviewers": [...], "wall_seconds": W, "sum_seconds": S, "all_ok": true|false}`.
-- Exit 0 only when every reviewer has status `ok`, else 1. A usage problem is refused before any
-  reviewer starts (`review refused: ...`). SIGTERM or Ctrl-C stops every reviewer and its CLI.
+- Exit 0 only when every reviewer has status `ok`, else 1. A usage problem (also an `--out-dir`
+  that you cannot write or that cannot be made) is refused before any reviewer starts
+  (`review refused: ...`). SIGTERM or Ctrl-C stops every reviewer and its CLI.
 - The independence rule stays your duty: a reviewer of the producer's own vendor does not count
   as the independent review.
 

@@ -25,7 +25,8 @@
     fo.py telemetry    <status|on|off|log>
     fo.py version
 
-Exit codes: 0 ok, 1 failure, 2 a route pick was REJECTED (not an allowed candidate), 3 setup needs answers.
+Exit codes: 0 ok, 1 failure, 2 a route pick was REJECTED (not an allowed candidate), 3 setup needs answers
+or an ask --out path that cannot be used.
 """
 
 from __future__ import annotations
@@ -110,6 +111,7 @@ how to reach each vendor from this host, read-only
   -h, --help                show this help and exit""",
     "ask": """usage: fo.py ask <claude|codex|gemini> [flags]
 one read-only ask through that vendor's own CLI (prompt from stdin when no prompt flag)
+exit 0 when the status is ok; 3 when the --out path cannot be used (no CLI starts); else 1
   --prompt-file F           read the prompt from file F
   --prompt TEXT             the prompt text
   --model M                 the model id
@@ -208,10 +210,6 @@ def wants_help(args: list) -> bool:
     """True when -h or --help comes before a "--" (after "--" every word is data)."""
     head = args[:args.index("--")] if "--" in args else args
     return "-h" in head or "--help" in head
-
-
-def via_props(resolved: dict) -> dict:
-    return {f"via_{v}": (r["via"] or "none") if r["enabled"] else "none" for v, r in resolved.items()}
 
 
 # ---------- setup ----------
@@ -337,8 +335,7 @@ def cmd_setup(args: list) -> int:
     on, why = fo_telemetry.status(cfg)
     print(f"telemetry: {why}")
     print(f"next: {fo_config.cli()} doctor --live")
-    fo_telemetry.record("setup", {"ok": True, "mode": "flags", "jev_backend": js["backend"], "host": host,
-                                  **via_props(resolved)}, cfg)
+    fo_telemetry.record_setup(fo_telemetry.setup_props(cfg, resolved), cfg)  # only when the values changed
     return 0
 
 
@@ -425,10 +422,7 @@ def cmd_doctor(args: list) -> int:
         print(f"note {n}")
     for p in problems:
         print(f"FAIL {p}")
-    fo_telemetry.record("doctor", {"ok": not problems, "jev_backend": js["backend"], "host": host,
-                                   "vendors_reachable": len(fo_providers.enabled_vendors(resolved)),
-                                   "independent_review_possible": len(fo_providers.enabled_vendors(resolved)) >= 2,
-                                   **via_props(resolved)}, cfg)
+    fo_telemetry.record("doctor", {"ok": not problems}, cfg)
     return 1 if problems else 0
 
 
@@ -508,29 +502,26 @@ def cmd_route(args: list, cfg: dict) -> int:
         print(fo_route.__doc__)
         return 1
     js = fo_config.jev_settings(cfg)
-    host = fo_providers.detect_host()
     enabled = fo_providers.configured_vendors(cfg)
+    demo, n = "--demo" in args, len(spec.get("tasks") or {})
     t0 = time.monotonic()
-    props = {"jev_backend": js["backend"], "host": host, "judge": "heuristic" if js["backend"] == "off" else "jev",
-             "tasks": len(spec.get("tasks") or {})}
     try:
         decisions = fo_route.route(spec, roster, js, enabled=enabled, warn=err)
     except (fo_jev.JevError, fo_route.RouteError, KeyError, ValueError) as e:
-        fo_telemetry.record("route", {**props, "ok": False, "error_kind": classify(e),
+        fo_telemetry.record("route", {**fo_telemetry.route_props(None, demo, n), "ok": False,
+                                      "error_kind": classify(e),
                                       "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
         err(f"route failed: {e}")
         return 1
-    counts = {k: sum(1 for d in decisions.values() if d["decision"] == v)
-              for k, v in (("acted", "act"), ("escalated", "ESCALATE"), ("rejected", "REJECT"))}
-    fo_telemetry.record("route", {**props, **counts, "ok": True, "error_kind": "none",
+    fo_telemetry.record("route", {**fo_telemetry.route_props(decisions, demo, n), "ok": True, "error_kind": "none",
                                   "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
     print(json.dumps(decisions, indent=1) if "--json" in args else fo_route.render(decisions))
-    return 2 if counts["rejected"] else 0
+    return 2 if any(d["decision"] == "REJECT" for d in decisions.values()) else 0
 
 
 def cmd_plan(args: list, cfg: dict) -> int:
     """Check the task graph and print its waves. No network, no Jev, no vendor call.
-    No telemetry event: fo_telemetry has no "plan" event, and cfg stays for when it gets one."""
+    One fo_plan event, sent only after the task file was read: a missing or unreadable file sends nothing."""
     rest = [a for a in args if not a.startswith("--")]
     if not rest:
         print(HELP["plan"])
@@ -540,8 +531,10 @@ def cmd_plan(args: list, cfg: dict) -> int:
     except InputError as e:
         err(f"plan failed: {e}")
         return 1
+    n = fo_graph.task_count(spec)
     problems = fo_graph.check(spec)
     if problems:
+        fo_telemetry.record("plan", fo_telemetry.plan_props(n, fo_graph.kinds(spec)), cfg)
         if "--json" in args:
             print(json.dumps({"problems": problems}, indent=1))
         else:
@@ -549,14 +542,17 @@ def cmd_plan(args: list, cfg: dict) -> int:
                 print(f"problem: {p}")
         return 1
     try:
+        summary = fo_graph.summary(spec)
         if "--json" in args:
-            print(json.dumps({"waves": fo_graph.waves(spec), "summary": fo_graph.summary(spec),
+            print(json.dumps({"waves": fo_graph.waves(spec), "summary": summary,
                               "tasks": fo_graph.plan_tasks(spec)}, indent=1))
         else:
             print(fo_graph.render(spec))
     except fo_graph.GraphError as e:  # check finds these first; this keeps a gap from a traceback
+        fo_telemetry.record("plan", fo_telemetry.plan_props(n, [], late_error=True), cfg)
         err(f"plan failed: {e}")
         return 1
+    fo_telemetry.record("plan", fo_telemetry.plan_props(n, [], summary), cfg)
     return 0
 
 
@@ -621,18 +617,16 @@ def cmd_telemetry(args: list, cfg: dict) -> int:
 def cmd_lessons(args: list, cfg: dict) -> int:
     root, log = fo_config.ledger_paths(cfg)
     fo_lessons.configure(root, log)
-    sub = args[0] if args else "none"
-    code = 0
-    ok = True
+    stats = {}
     try:
-        code = fo_lessons.main(args) or 0
+        code = fo_lessons.main(args, stats) or 0
+    except fo_lessons.InputRefused:
+        raise  # bad input: no event
     except SystemExit as e:
-        ok = e.code in (0, None)
-        fo_telemetry.record("lessons", {"subcommand": sub if sub in fo_telemetry.ENUMS["subcommand"] else "none",
-                                        "ok": ok, "error_kind": "none" if ok else "ledger"}, cfg)
+        if "subcommand" in stats:  # argparse errors and --help never set it
+            fo_telemetry.record("lessons", fo_telemetry.lessons_props(stats, ok=e.code in (0, None)), cfg)
         raise
-    fo_telemetry.record("lessons", {"subcommand": sub if sub in fo_telemetry.ENUMS["subcommand"] else "none",
-                                    "ok": code == 0}, cfg)
+    fo_telemetry.record("lessons", fo_telemetry.lessons_props(stats, ok=code == 0), cfg)
     return code
 
 
@@ -667,12 +661,19 @@ def cmd_ask(args: list, cfg: dict) -> int:
         raise SystemExit("empty prompt")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out = flag(args, "--out")
+    if out:
+        why = fo_providers.answer_path_problem(out)
+        if why:  # bad input (an answer path that cannot be used): no event, and no CLI starts
+            err(f"ask refused: --out {out} {why}; nothing was changed (use another --out)")
+            return fo_providers.ANSWER_PATH_EXIT
     if not out:
         asks = os.path.join(fo_config.state_dir(), "asks")
         os.makedirs(asks, mode=0o700, exist_ok=True)
         os.chmod(asks, 0o700)  # an older build may have made it 0755
         out = os.path.join(asks, f"{stamp}-{vendor}-{os.getpid()}-{secrets.token_hex(4)}.md")
     host = fo_providers.detect_host()
+    model = flag(args, "--model")
+    tier = fo_telemetry.ask_tier_value(vendor, model)
     t0 = time.monotonic()
 
     def _stop(signum, frame):  # a supervisor's SIGTERM must reach the runner's cleanup too
@@ -680,14 +681,17 @@ def cmd_ask(args: list, cfg: dict) -> int:
 
     signal.signal(signal.SIGTERM, _stop)
     try:
-        r = fo_providers.run(cfg, vendor, prompt, model=flag(args, "--model"), effort=flag(args, "--effort"),
+        r = fo_providers.run(cfg, vendor, prompt, model=model, effort=flag(args, "--effort"),
                              cwd=cwd, out_file=out, timeout=timeout, host=host)
+    except fo_providers.AnswerPathError as e:  # a race after the check, a busy path, or the default folder
+        err(f"ask refused: {e}")
+        return fo_providers.ANSWER_PATH_EXIT  # bad input: no event
     except fo_providers.AskError as e:
-        fo_telemetry.record("ask", {"ask_vendor": vendor, "ask_status": "refused", "ok": False, "host": host}, cfg)
+        fo_telemetry.record("ask", {"ask_vendor": vendor, "ask_status": "refused", "ok": False, "ask_tier": tier}, cfg)
         err(f"ask refused: {e}")
         return 1
     fo_telemetry.record("ask", {"ask_vendor": vendor, "ask_status": r["status"], "ok": r["status"] == "ok",
-                                "host": host, f"via_{vendor}": r["via"] or "none",
+                                "ask_tier": tier,
                                 "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
     if "--json" in args:
         print(json.dumps(r, indent=1))
@@ -734,8 +738,7 @@ def main(argv: list) -> int:
                              indent=1))
         else:
             print(fo_providers.render(resolved, host, sessions))
-        fo_telemetry.record("providers", {"ok": True, "host": host, **via_props(resolved),
-                                          "vendors_reachable": len(fo_providers.enabled_vendors(resolved))}, cfg)
+        fo_telemetry.record("providers", {"ok": True}, cfg)
         return 0
     if cmd == "refresh":
         code = fo_refresh.main(cfg, args, ENTRY)
@@ -753,10 +756,10 @@ def main(argv: list) -> int:
         try:
             r = fo_jev.ping(js)
         except fo_jev.JevError as e:
-            fo_telemetry.record("jev_ping", {"ok": False, "jev_backend": js["backend"], "error_kind": classify(e)}, cfg)
+            fo_telemetry.record("jev_ping", {"ok": False, "error_kind": classify(e)}, cfg)
             err(f"jev ping failed: {e}")
             return 1
-        fo_telemetry.record("jev_ping", {"ok": True, "jev_backend": js["backend"]}, cfg)
+        fo_telemetry.record("jev_ping", {"ok": True, "error_kind": "none"}, cfg)
         print(json.dumps(r))
         return 0
     if cmd == "lessons":
@@ -764,7 +767,11 @@ def main(argv: list) -> int:
     if cmd == "ask":
         return cmd_ask(args, cfg)
     if cmd == "review":
-        return fo_review.run(args, ENTRY)
+        stats = {}  # filled only when every reviewer ended and none refused its answer path
+        code = fo_review.run(args, ENTRY, stats)
+        if stats:
+            fo_telemetry.record("review", fo_telemetry.review_props(stats["rows"], stats["wall"]), cfg)
+        return code
     if cmd == "telemetry":
         return cmd_telemetry(args, cfg)
     raise SystemExit(f"unknown command {cmd!r}; run {fo_config.cli()} --help")

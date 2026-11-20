@@ -68,7 +68,9 @@ The contract:
 - **Read-only.** The command lines above are fixed. The config cannot replace them.
 - **No shell.** The command is an argument list.
 - **One answer file.** The default is a new private file in
-  `~/.local/state/frontier-orchestration/asks/`.
+  `~/.local/state/frontier-orchestration/asks/`. An `--out` that is a folder, a symbolic link, a
+  file with other hard links, a file you cannot write, a file that another run is using, or a file
+  in a folder you cannot write is refused before the CLI starts (`ask refused: ...`).
 - **A status.** `ok`, `failed`, `timeout` or `empty`. Only `ok` is a verdict. Never count another
   status as approve or block.
 - **The model.** `fo.py ask` uses the `--model` flag first. Without the flag, it uses
@@ -89,7 +91,8 @@ The contract:
 - **Route exit codes.** `fo.py route` exits 1 when the route fails (no candidate is left, the
   spec is not correct, or Jev gives an error). It exits 2 when it returns at least one REJECT
   decision (the judge picked a model that is not an allowed candidate). Else it exits 0.
-- **Exit code.** 0 when the status is `ok`, else 1.
+- **Exit code.** 0 when the status is `ok`; 3 when the `--out` path cannot be used (no CLI starts
+  and nothing is changed); else 1.
 
 Prompts and repository content go to the vendor you call, under that vendor's terms.
 
@@ -105,7 +108,8 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
 Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--json`. It prints one line per reviewer
 with its status, then the wall-clock seconds and the sum of the reviewer times. It exits 0 only
 when every reviewer has status `ok`. Any other status is no verdict: run it again, and never
-count it as approve or block.
+count it as approve or block. An `--out-dir` that is not a folder, that you cannot write, or that
+cannot be made is refused before any reviewer starts.
 
 ## Before a workflow
 

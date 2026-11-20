@@ -74,6 +74,12 @@ class NoteError(Exception):
     pass
 
 
+class InputRefused(SystemExit):
+    """Bad input on the command line (rule "bad input sends nothing"): a typed value or a ledger
+    reference that does not resolve. It keeps the message and exit code 1 of a plain SystemExit.
+    A ledger that cannot be used stays a plain SystemExit, and fo.py counts it as ok=false."""
+
+
 def today() -> str:
     return dt.date.today().isoformat()
 
@@ -278,7 +284,7 @@ def find(lesson_id: str):
     lesson_id = lesson_id.upper()
     hits = [(p, m, b) for p, m, b in all_lessons() if m["id"] == lesson_id]
     if not hits:
-        raise SystemExit(f"unknown lesson {lesson_id}")
+        raise InputRefused(f"unknown lesson {lesson_id}")
     if len(hits) > 1:
         raise SystemExit(f"{lesson_id} is in {len(hits)} files (sync conflict copy?): "
                          + ", ".join(os.path.basename(h[0]) for h in hits) + ". Fix that first.")
@@ -322,10 +328,10 @@ def insert_under(body: str, heading: str, line: str) -> str:
 
 def ensure_run(run: str) -> None:
     if not RUN_RE.fullmatch(run):
-        raise SystemExit(f"bad run id {run!r}: use lower-case YYYY-MM-DD-project-slug-name")
+        raise InputRefused(f"bad run id {run!r}: use lower-case YYYY-MM-DD-project-slug-name")
     name = f"fo-run-{run}.md"
     if not os.path.isdir(RUNS) or name not in os.listdir(RUNS):
-        raise SystemExit(f"run note {name} does not exist (exact name); create it first with run-new")
+        raise InputRefused(f"run note {name} does not exist (exact name); create it first with run-new")
 
 
 def make_slug(s: str) -> str:
@@ -335,16 +341,16 @@ def make_slug(s: str) -> str:
 
 def cmd_add(a):
     if a.kind not in KINDS:
-        raise SystemExit(f"--kind must be one of {KINDS}")
+        raise InputRefused(f"--kind must be one of {KINDS}")
     rule = one_line(a.rule)
     if not rule:
-        raise SystemExit("--rule is empty")
+        raise InputRefused("--rule is empty")
     slug = make_slug(a.slug) if make_slug(a.slug) != "lesson" else make_slug(rule)
     with FolderLock():
         ensure_run(a.run)
         dup = similar(rule)
         if dup and not a.force:
-            raise SystemExit(f"rule looks like {dup[0]} ({dup[1]:.2f} overlap): reinforce it, or pass --force")
+            raise InputRefused(f"rule looks like {dup[0]} ({dup[1]:.2f} overlap): reinforce it, or pass --force")
         nums = [int(ID_RE.match(m["id"]).group(1)) for _, m, _ in all_lessons() if ID_RE.match(m["id"])]
         lid = f"FO-L{(max(nums) + 1 if nums else 1):03d}"
         tags = [t.strip() for t in a.tags.split(",") if t.strip()]
@@ -368,7 +374,7 @@ def bump(a, contra: bool):
         p, meta, body = find(a.id)
         if meta.get("status") == "retired":
             if not a.unretire:
-                raise SystemExit(f"{meta['id']} is retired; pass --unretire to revive it with this evidence")
+                raise InputRefused(f"{meta['id']} is retired; pass --unretire to revive it with this evidence")
             meta["status"] = "candidate"
         before = status_of(meta)
         runs, contra_runs = list(meta.get("runs", [])), list(meta.get("contradicted_by", []))
@@ -413,7 +419,7 @@ def cmd_retire(a):
     print(meta["id"], "retired")
 
 
-def cmd_recall(a):
+def cmd_recall(a, stats=None):
     want = {t.strip() for t in (a.tags or "").split(",") if t.strip()}
     rows, seen = [], {}
     for p, meta, _ in all_lessons():
@@ -435,6 +441,8 @@ def cmd_recall(a):
         rows.append((rank, -len(confirming(meta)), meta["id"], st, p, meta))
     rows.sort(key=lambda r: r[:5])
     shown = rows if not a.limit else rows[: a.limit]
+    if stats is not None:
+        stats["n_recalled"] = len(shown)
     for _, negn, lid, st, _, meta in shown:
         flag = " ⚠ re-check" if st == "disputed" else ""
         print(f"{lid} [{st} ×{-negn}] ({meta.get('kind')}) {one_line(str(meta.get('rule')))}{flag}")
@@ -466,13 +474,13 @@ def lesson_file_stem(lid: str) -> str:
 
 def cmd_run_new(a):
     if not RUN_RE.fullmatch(a.id):
-        raise SystemExit("--id must look like YYYY-MM-DD-project-slug-name (lower-case ASCII)")
+        raise InputRefused("--id must look like YYYY-MM-DD-project-slug-name (lower-case ASCII)")
     if a.artefact not in ARTEFACTS:
-        raise SystemExit(f"--artefact must be one of {ARTEFACTS}")
+        raise InputRefused(f"--artefact must be one of {ARTEFACTS}")
     p = os.path.join(RUNS, f"fo-run-{a.id}.md")
     with FolderLock():
         if os.path.exists(p):
-            raise SystemExit(f"exists: {p}")
+            raise InputRefused(f"exists: {p}")
         title, project = one_line(a.title), make_slug(a.project)
         meta = {"type": "run", "id": a.id, "title": title, "project": project, "artefact": a.artefact,
                 "status": "open", "tags": ["frontier-orchestration", "run", project],
@@ -489,7 +497,7 @@ def cmd_run_new(a):
     print(p)
 
 
-def cmd_run_close(a):
+def cmd_run_close(a, stats=None):
     with FolderLock():
         ensure_run(a.id)
         p = os.path.join(RUNS, f"fo-run-{a.id}.md")
@@ -497,6 +505,8 @@ def cmd_run_close(a):
         meta["status"], meta["updated"] = "closed", today()
         atomic_write(p, render(meta, body))
         log_entry(f"frontier-orchestration run {a.id} closed", [f"Run: {run_link(a.id)}"])
+    if stats is not None:
+        stats["timing"] = timing_totals(body)
     print(a.id, "closed")
     for line in timing_summary(body):
         print(line)
@@ -582,14 +592,20 @@ def timing_problem(cells: list):
     return None
 
 
-def timing_summary(body: str) -> list:
-    """Total, seconds per stage (high to low) and the slowest stage. [] when there are no rows."""
+def timing_totals(body: str) -> tuple:
+    """(seconds per stage of the valid rows, number of malformed rows)."""
     per, bad = {}, 0
     for _, cells in timing_rows(body):
         if timing_problem(cells):
             bad += 1
             continue
         per[cells[0]] = per.get(cells[0], 0.0) + float(cells[1])
+    return per, bad
+
+
+def timing_summary(body: str) -> list:
+    """Total, seconds per stage (high to low) and the slowest stage. [] when there are no rows."""
+    per, bad = timing_totals(body)
     if not per and not bad:
         return []
     total = sum(per.values())
@@ -607,12 +623,12 @@ def timing_summary(body: str) -> list:
     return out
 
 
-def cmd_run_time(a):
+def cmd_run_time(a, stats=None):
     if a.stage not in STAGES:
-        raise SystemExit(f"--stage must be one of {STAGES}")
+        raise InputRefused(f"--stage must be one of {STAGES}")
     secs = parse_seconds(a.seconds)
     if secs is None:
-        raise SystemExit("--seconds must be a number >= 0, for example 90 or 12.5")
+        raise InputRefused("--seconds must be a number >= 0, for example 90 or 12.5")
     note = one_line(a.note).replace("|", "/")  # a pipe would add a cell and break the table
     with FolderLock():
         ensure_run(a.id)
@@ -623,6 +639,8 @@ def cmd_run_time(a):
         atomic_write(p, render(meta, body))
         log_entry(f"frontier-orchestration run {a.id} timing",
                   [f"Run: {run_link(a.id)}", f"Stage: {a.stage}", f"Seconds: {secs}"])
+    if stats is not None:
+        stats["stage"] = a.stage  # only after the row and the log entry are written
     print(a.id, a.stage, secs, "s")
 
 
@@ -825,12 +843,16 @@ def help_text(name: str) -> str:
     return parser()[1][name].format_help().rstrip()
 
 
-def main(argv=None) -> int:
+def main(argv=None, stats=None) -> int:
+    """Run one lessons command. stats (for fo.py telemetry) gets "subcommand" only after the
+    command line parsed, and the detail keys only after the work that they describe."""
+    stats = {} if stats is None else stats
     ap, _ = parser()
     a = ap.parse_args(argv)
+    stats["subcommand"] = a.cmd
     try:
         if a.cmd == "recall":
-            cmd_recall(a)
+            cmd_recall(a, stats)
         elif a.cmd == "add":
             cmd_add(a)
         elif a.cmd == "reinforce":
@@ -842,9 +864,9 @@ def main(argv=None) -> int:
         elif a.cmd == "run-new":
             cmd_run_new(a)
         elif a.cmd == "run-time":
-            cmd_run_time(a)
+            cmd_run_time(a, stats)
         elif a.cmd == "run-close":
-            cmd_run_close(a)
+            cmd_run_close(a, stats)
         elif a.cmd == "lint":
             return cmd_lint(a)
         elif a.cmd == "init":

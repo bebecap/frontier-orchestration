@@ -86,18 +86,36 @@ class ManifestTests(unittest.TestCase):
         self.assertTrue(c["project_key"] == "" or c["project_key"].startswith(("phc_", "fo_pub_")))
 
     def test_collector_schema_matches_client_allowlist(self):
-        """The server re-applies the same allowlist: collector/schema.json must equal the client's."""
+        """The server re-applies the same allowlist: the pinned collector schema file for the client's
+        SCHEMA_VERSION must equal the client's lists. The client must match the file, never the reverse."""
+        import hashlib
         import fo_telemetry as t
-        s = read_json(os.path.join(ROOT, "collector", "schema.json"))
-        self.assertEqual(s["schema"], t.SCHEMA_VERSION)
+        from test_collector_schema import PINS
+        n = t.SCHEMA_VERSION
+        name = "schema.json" if n == 4 else f"schema-v{n}.json"
+        s = read_json(os.path.join(ROOT, "collector", name))
+        self.assertEqual(PINS[n][0], name)
+        digest = hashlib.sha256(json.dumps(s, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        self.assertEqual(digest, PINS[n][1], "the collector schema file is not the pinned (deployed) one")
+        self.assertEqual(s["schema"], n)
         self.assertEqual(s["events"], list(t.EVENTS))
         self.assertEqual(s["enums"], {k: list(v) for k, v in t.ENUMS.items()})
-        self.assertEqual((s["ints"], s["bools"], s["via_keys"], s["via"]),
-                         (list(t.INTS), list(t.BOOLS), list(t.VENDOR_KEYS), list(t.VIA)))
-        self.assertEqual(s["strings"], {k: "^" + v + "$" for k, v in t.STRINGS.items()})
-        for bad in ("", "vér", "٣.١", "1" * 21):
-            self.assertNotIn("fo_version", t.clean("route", {"fo_version": bad})[1])
-        self.assertNotIn("tasks", t.clean("route", {"tasks": 10001})[1])
+        self.assertEqual(list(s["enums"]), list(t.ENUMS), "key order is part of the file")
+        self.assertEqual((s["ints"], s["bools"], s["via_keys"], s["via"], s["strings"]),
+                         (list(t.INTS), list(t.BOOLS), list(t.VENDOR_KEYS), list(t.VIA), dict(t.STRINGS)))
+        self.assertEqual((s["releases"], s["unscoped"]), (list(t.RELEASE_KEYS), list(t.UNSCOPED)))
+        self.assertEqual(s["event_props"], {k: list(v) for k, v in t.EVENT_PROPS.items()})
+        for bad in ("", "vér", "٣.١", "1" * 21, "0.1.1+acme"):
+            self.assertEqual(t.clean("route", {"fo_version": bad})[1], {"fo_version": "other"})
+        self.assertEqual(t.clean("route", {"fo_version": 1})[1], {})
+
+    def test_release_version_listed_by_collector(self):
+        """Release step: the collector lists a version before a client of that version ships."""
+        import fo_telemetry as t
+        listed = read_json(os.path.join(ROOT, "collector", "versions.json"))["versions"]
+        self.assertIn(fo_config.VERSION, listed)
+        for v in listed:
+            self.assertIn(v, t.RELEASES)
 
 
 # One set of rules for shipped files and for the history check: scripts/prepublish_check.py owns them.
