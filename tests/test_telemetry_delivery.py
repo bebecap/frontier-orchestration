@@ -183,9 +183,9 @@ class SetupDelivery(unittest.TestCase):
 
 
 class SenderMark(unittest.TestCase):
-    def send(self, url: str, stdin: bytes, mark: bool = True) -> subprocess.CompletedProcess:
+    def send(self, url: str, stdin: bytes, mark: bool = True, cwd: str | None = None) -> subprocess.CompletedProcess:
         argv = [sys.executable, "-I", SENDER, url] + (["--mark"] if mark else [])
-        return subprocess.run(argv, input=stdin, capture_output=True, timeout=20)
+        return subprocess.run(argv, input=stdin, capture_output=True, timeout=20, cwd=cwd)
 
     def envelope(self, path: str, text: str = '{"last": "x", "schema": 5}', body: bytes = b'{"event": "fo_setup"}'):
         return json.dumps({"body": body.decode("ascii"), "mark": {"path": path, "text": text}}).encode()
@@ -210,6 +210,13 @@ class SenderMark(unittest.TestCase):
                 self.send(srv.url, self.envelope("telemetry-setup.json"))
                 self.send(srv.url, self.envelope(good, text="x" * 4097))
                 self.assertEqual(os.listdir(d), [])
+                # a relative path whose folder exists from the sender's working folder: only the
+                # os.path.isabs check refuses it (the bare name above fails on its empty folder)
+                os.mkdir(os.path.join(d, "sub"))
+                p = self.send(srv.url, self.envelope(os.path.join("sub", "telemetry-setup.json")), cwd=d)
+                self.assertEqual(p.returncode, 0)
+                self.assertEqual(os.listdir(os.path.join(d, "sub")), [], "a relative mark path was written")
+                os.rmdir(os.path.join(d, "sub"))
                 # an envelope that is not JSON: nothing posted, exit 0
                 before = len(srv.bodies)
                 p = self.send(srv.url, b"not json")

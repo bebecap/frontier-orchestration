@@ -149,7 +149,7 @@ are on `fo_setup` and on no other event.
 | `duration` | the wall-clock time: `lt1s`, `1to10s`, `10to60s`, `1to5m`, `5to15m`, `gt15m` |
 | `n_reviewers` | `1`, `2`, `3-4` |
 | `n_no_verdict` | the reviewers with a status other than `ok`: `0`, `1`, `2plus` |
-| `review_claude`, `review_codex`, `review_gemini` | per vendor: `unused` (no reviewer of that vendor), `ok`, `timeout`, `failed` (also an empty answer). With two reviewers of one vendor, the worse status is sent |
+| `review_claude`, `review_codex`, `review_gemini` | per vendor: `unused` (no reviewer of that vendor), `ok`, `timeout`, `failed` (also an empty answer, and a reviewer that the provider layer refused, for example no transport or the vendor is off in the config). With two reviewers of one vendor, the worse status is sent |
 
 A review in which a reviewer could not use its answer file sends nothing, so `failed` never stands
 for an answer path that cannot be used.

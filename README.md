@@ -207,7 +207,7 @@ and fixes: [docs/troubleshooting.md](docs/troubleshooting.md).
 ## Privacy and telemetry
 
 Telemetry is off unless you opt in. When on, the commands that do work (install, setup, doctor,
-providers, refresh, route, plan, review, jev ping, lessons, ask) send one anonymous event per run, and every
+providers, refresh, route, plan, review, jev ping, lessons, ask) send at most one anonymous event per run, and every
 value in it comes from a closed list. A command that stops on bad input sends nothing. The
 collector keeps only daily and weekly counters. It never sends prompts, paths, exact counts or
 output. `DO_NOT_TRACK=1` turns it off. See [docs/telemetry.md](docs/telemetry.md) and [PRIVACY.md](PRIVACY.md). Keys are

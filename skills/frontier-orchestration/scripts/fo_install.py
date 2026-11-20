@@ -666,8 +666,7 @@ def run_installer() -> int:
                 continue
         providers = choose_providers(answers)
         ui.note("Anonymous usage counts", [
-            "Sends: command name, skill version, OS, outcome, counts.",
-            "Never: prompts, code, file paths, model output, keys, any persistent id.",
+            *fo_telemetry.CONSENT_LINES,
             f"Details: references/privacy.md. Turn off any time: {fo_config.cli()} telemetry off"])
         telemetry = ui.confirm("Share anonymous usage counts?", default=False)
         default_ledger = fo_config.ledger_paths(fo_config.load())[0]

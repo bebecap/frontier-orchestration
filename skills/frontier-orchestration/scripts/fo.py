@@ -223,7 +223,8 @@ SETUP_QUESTIONS = [
     {"key": "--providers", "question": "Which providers' models may this skill use (Claude, Codex, Antigravity)?",
      "options": {"claude,codex,gemini": "all three (recommended when installed)",
                  "claude,codex": "Claude and Codex only", "claude": "Claude only (no independent review)"}},
-    {"key": "--telemetry", "question": "Send anonymous usage counts (command, version, OS, outcome; never prompts, paths or output)?",
+    {"key": "--telemetry", "question": "Send anonymous usage counts? " + " ".join(fo_telemetry.CONSENT_LINES)
+     + " Details: PRIVACY.md (references/privacy.md in the skill folder).",
      "options": {"yes": f"help improve the skill; turn off any time with `{fo_config.cli()} telemetry off`",
                  "no": "send nothing"}},
 ]

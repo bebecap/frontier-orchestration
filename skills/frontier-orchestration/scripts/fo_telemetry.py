@@ -101,7 +101,19 @@ EVENT_PROPS = {
     "ask": ("fo_version", "host", "ok", "ask_vendor", "ask_status", "ask_tier", "duration"),
 }
 PROPS = tuple(dict.fromkeys(k for keys in EVENT_PROPS.values() for k in keys))
+# The consent text that setup and the installer show, one short line each (the installer box cuts
+# longer lines). It names every field category of EVENT_PROPS; a test keeps it equal to PRIVACY.md.
+CONSENT_LINES = (
+    "Sends: command name, skill version, agent host, outcome.",
+    "Times and numbers only as ranges, never exact counts.",
+    "Setup also: OS and CPU type, Python range, decision engine,",
+    "enabled providers. Ask and review also: the providers used.",
+    "Ask also: the model tier. Lessons also: subcommand and work stage.",
+    "Never: prompts, code, file paths, model output, keys, any persistent id.",
+)
 # fo_review statuses to the review_<vendor> enum. "empty" has no verdict, so it counts as failed.
+# A reviewer that the provider layer refused (no transport, vendor disabled) prints no JSON
+# status, so fo_review counts it as "failed" too.
 REVIEW_STATUS_MAP = {"ok": "ok", "timeout": "timeout", "failed": "failed", "empty": "failed"}
 TIERS = ("top", "frontier", "mid", "small")
 

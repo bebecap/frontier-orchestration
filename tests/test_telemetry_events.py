@@ -817,6 +817,92 @@ class FieldRules(unittest.TestCase):
         self.assertEqual(setup_calls, 2, "fo.py setup and fo.py install each call record_setup once")
 
 
+class ConsentText(unittest.TestCase):
+    """The consent text that setup and the installer show names every field category, in the
+    words that PRIVACY.md uses. Schema 5 asks users to opt in again, so this text must be true."""
+
+    # field -> (words in the consent text, words in PRIVACY.md for that field)
+    CATEGORY = {
+        "fo_version": ("skill version", "the skill version"),
+        "host": ("agent host", "the agent host that runs the command"),
+        "ok": ("outcome", "| `ok` | true or false |"),
+        "error_kind": ("outcome", "`none` when the ping worked"),
+        "plan_refusal": ("outcome", "`none` when the plan passes"),
+        "ask_status": ("outcome", "the provider layer refused the ask"),
+        "n_no_verdict": ("ranges", "the reviewers with a status other than `ok`"),
+        "platform": ("OS and CPU type", "the operating system and the processor"),
+        "python": ("Python range", "the Python version in three ranges"),
+        "jev_backend": ("decision engine", "the decision engine you chose"),
+        "vendors": ("enabled providers", "the providers that are on"),
+        "duration": ("ranges", "`lt1s` (below 1 second)"),
+        "n_tasks": ("ranges", "the number of tasks in a range"),
+        "n_escalate": ("ranges", "whether a decision is ESCALATE"),
+        "n_reject": ("ranges", "whether a decision is REJECT"),
+        "n_review_tests": ("ranges", "whether a decision has the review tier"),
+        "n_review_one": ("ranges", "whether a decision has the review tier"),
+        "n_review_two": ("ranges", "whether a decision has the review tier"),
+        "n_waves": ("ranges", "the number of waves"),
+        "n_widest": ("ranges", "the number of tasks in the widest wave"),
+        "n_reviewers": ("ranges", "`n_reviewers`"),
+        "review_claude": ("the providers used", "per vendor: `unused`"),
+        "review_codex": ("the providers used", "per vendor: `unused`"),
+        "review_gemini": ("the providers used", "per vendor: `unused`"),
+        "ask_vendor": ("the providers used", "`ask_vendor`"),
+        "ask_tier": ("model tier", "the tier of the `--model` you gave"),
+        "subcommand": ("subcommand", "`subcommand`"),
+        "stage": ("work stage", "`run-time` only"),
+        "slowest_stage": ("work stage", "one of the eight stages"),
+        "recorded_time": ("ranges", "the sum of the recorded stage times"),
+        "n_recalled": ("ranges", "the number of lessons shown"),
+    }
+    NEVER = ("prompts", "file paths", "model output", "keys", "persistent id")
+
+    def consent(self) -> str:
+        return " ".join(t.CONSENT_LINES)
+
+    def test_every_field_has_a_category_in_privacy_and_consent(self):
+        privacy = " ".join(read_text(os.path.join(ROOT, "PRIVACY.md")).split())
+        self.assertEqual(set(self.CATEGORY), set(t.PROPS), "a new field needs a consent category")
+        text = self.consent()
+        for field, (consent, doc) in self.CATEGORY.items():
+            self.assertIn(f"`{field}`", privacy, field)
+            self.assertIn(doc, privacy, field)
+            if consent != "ranges":
+                self.assertIn(consent, text, field)
+        self.assertIn("command name", text)
+        self.assertIn("only as ranges, never exact counts", text)
+        self.assertIn("no exact count", privacy)
+        for word in self.NEVER:
+            self.assertIn(word, text.split("Never:")[1])
+            self.assertIn(word, privacy.split("## What is never sent")[1].split("## ")[0].lower())
+
+    def test_setup_only_fields_follow_setup_also(self):
+        only_setup = {k for k in t.EVENT_PROPS["setup"] if all(k not in v for e, v in t.EVENT_PROPS.items()
+                                                               if e != "setup")}
+        self.assertEqual(only_setup, {"platform", "python", "jev_backend", "vendors"})
+        text = self.consent()
+        start, end = text.index("Setup also:"), text.index("Ask and review also:")
+        for field in only_setup:
+            self.assertTrue(start < text.index(self.CATEGORY[field][0]) < end, field)
+
+    def test_lines_fit_the_installer_box(self):
+        for line in t.CONSENT_LINES:
+            self.assertLessEqual(len(line), 72, line)
+
+    def test_both_prompts_show_the_text(self):
+        with Isolated() as iso:
+            p = run_fo(iso.home, "setup", "--jev", "off", "--providers", "claude", "--non-interactive")
+        self.assertEqual(p.returncode, 3, p.stderr)
+        shown = " ".join(p.stdout.split())
+        self.assertIn(self.consent(), shown)
+        self.assertIn("PRIVACY.md", shown)
+        self.assertNotIn("OS, outcome, counts", shown)
+        installer = read_text(os.path.join(SCRIPTS, "fo_install.py"))
+        self.assertIn("*fo_telemetry.CONSENT_LINES,", installer)
+        self.assertIn("references/privacy.md", installer)
+        self.assertNotIn("OS, outcome, counts", installer)
+
+
 class CombinationCap(unittest.TestCase):
     """Section 3.11: each event has at most 20,000 combinations, the stable part included."""
 

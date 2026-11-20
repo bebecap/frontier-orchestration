@@ -318,8 +318,10 @@ class Round3(unittest.TestCase):
             self.assertEqual(read_text(path).strip(), "new-key-123456")
 
     def test_consent_text_says_persistent(self):
+        # The installer shows the shared consent lines from fo_telemetry.
         src = read_text(fo_install.__file__)
-        self.assertIn("any persistent id", src)
+        self.assertIn("*fo_telemetry.CONSENT_LINES,", src)
+        self.assertIn("any persistent id", " ".join(fo_install.fo_telemetry.CONSENT_LINES))
 
 
 class Round4(unittest.TestCase):
