@@ -110,10 +110,12 @@ which model should review it." The agent runs `fo.py route` and returns one deci
 | Part | What it does | When to use it |
 |---|---|---|
 | [`SKILL.md`](skills/frontier-orchestration/SKILL.md) | the rules an agent follows: discovery, routing, the gate, review, the learning loop | loaded by the host when a task is high-stakes or spans many files |
-| `fo.py route` | picks a model for each task and gates the pick | before you give tasks in a pipeline to models |
+| `fo.py route` | picks a model for each task and gates the pick; gives each decision a review tier and an effort level | before you give tasks in a pipeline to models |
+| `fo.py plan` | checks a task graph with no network and prints the waves of tasks that can run at the same time | before you run several writer tasks in parallel |
 | `fo.py ask` | one read-only ask through another vendor's own CLI ([providers](docs/providers.md)) | a second opinion or an adversarial review |
+| `fo.py review` | 1 to 4 blind read-only reviewers on the same prompt, all at the same time | a ship gate that needs two or more reviewers |
 | `fo.py eval` | measures a decision engine on fixed datasets | before you trust a new engine, model id or OpenJev build |
-| `fo.py lessons` | a learning ledger of lessons and runs | recall before a run; record after it |
+| `fo.py lessons` | a learning ledger of lessons, runs and the time per stage | recall before a run; record after it |
 | `fo.py doctor`, `refresh` | checks config, keys and sign-in; lists the models each CLI offers today | first use, and after a CLI update |
 | `/frontier-orchestration:setup` | asks the setup questions in Claude Code | first use in Claude Code |
 
@@ -171,11 +173,19 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
 1. `FO doctor`. If there is no config: `FO setup --non-interactive`. Exit 3 prints questions.
    Ask the user each one. Never answer for the user, above all the telemetry question.
 2. `FO doctor --live`, then `FO refresh`, then `FO lessons recall --tags <kind>,<project>`.
-3. `FO route --check tasks.json`, then `FO route tasks.json --json`. Act, escalate or stop.
-4. `FO ask codex --prompt-file packet.md --cwd <repo>`. Only status `ok` is a verdict.
-5. Record the run: `FO lessons run-new ...`, then `run-close` and `lint`.
+3. For several tasks with `depends_on` and `writes`: `FO plan tasks.json`. Run one wave at a
+   time, one worktree per writer task.
+4. `FO route --check tasks.json`, then `FO route tasks.json --json`. Act, escalate or stop.
+   Follow the `review` and `effort` fields of each decision.
+5. `FO ask codex --prompt-file packet.md --cwd <repo>`. When the `review` field is `two` (here a
+   Claude producer), use
+   `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo>`
+   in place of several asks. Only status `ok` is a verdict.
+6. Record the run: `FO lessons run-new ...`, `FO lessons run-time RUN --stage <stage> --seconds N`
+   per stage, then `run-close` and `lint`.
 
-Exit codes: 0 ok; 1 failure; 2 `route` REJECT (or an `eval` error); 3 `setup` needs answers.
+Exit codes: 0 ok; 1 failure (also a `plan` refusal); 2 `route` REJECT (or an `eval` error); 3
+`setup` needs answers. `review` exits 0 only when every reviewer has status `ok`.
 Full rules: [SKILL.md](skills/frontier-orchestration/SKILL.md). Repository map: [llms.txt](llms.txt).
 
 ## Update and uninstall

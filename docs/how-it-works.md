@@ -153,6 +153,18 @@ arithmetic_audit  haiku                -      0.10  act
 - `ESCALATE`: ask head-to-head Nouls over the same candidates, or run both and reconcile.
 - `REJECT`: stop. `fo.py route` exits 2.
 
+Each decision also has two fields. `review`: `tests` (stakes below 0.50 and `verifiable_by_code`
+is FULLY: a code check, no model review), `one` (stakes below 0.50 otherwise: one
+different-vendor reviewer) or `two` (stakes 0.50 or above: two blind different-vendor
+reviewers). `effort`: `low` when stakes are below 0.50, else `high`. Both are null on a REJECT.
+The 0.50 threshold reuses the gate's stakes floor and is not measured.
+
 `fo.py route tasks.json --json` prints the decisions as JSON for code.
+
+To run several tasks in parallel, give them `kind`, `depends_on`, `writes`, `verify` and `heavy`,
+then run `fo.py plan tasks.json` (no network). It prints waves of tasks that can run at the same
+time, or refuses the graph with `problem:` lines and exit 1. `fo.py route --check tasks.json`
+runs the same graph checks. A spec without these fields works as before. See
+[pipeline.md](../skills/frontier-orchestration/references/pipeline.md#parallel-feature-graph).
 
 Next: [cost.md](cost.md).

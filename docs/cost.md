@@ -85,7 +85,8 @@ With engine `off`, routing makes no network call.
 6. **Check, then measure.**
 
    ```bash
-   fo.py route --check tasks.json      # no network: roster ids and the independence rule
+   fo.py route --check tasks.json      # no network: roster ids, the independence rule, the task graph
+   fo.py plan tasks.json               # no network: waves of tasks that can run in parallel
    fo.py route tasks.json              # the decisions
    fo.py eval routing                  # the engine on the labeled dataset
    ```
