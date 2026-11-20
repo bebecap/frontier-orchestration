@@ -193,12 +193,13 @@ print the last model snapshot; start one background refresh when it is stale
   run-new    --id YYYY-MM-DD-project-slug-name --project SLUG --artefact KIND --title T
   run-time   RUN --stage STAGE --seconds N [--note TEXT]
   run-round  RUN --round N --reviewer ID --verdict approve|request_changes|no_verdict
-             --cause CAUSE [--findings N] [--held N] [--refuted N] [--note TEXT]
+             --cause CAUSE [--findings N] [--held N] [--refuted N]
+             [--introduced N --preexisting N] [--fix-design yes|no] [--note TEXT] [--replace]
   run-close  RUN
-  rounds     [--since YYYY-MM-DD] [--json]   rounds per cause over all runs (read only)
+  rounds     [--since YYYY-MM-DD] [--json]   rounds per cause, verdicts and reviewers (read only)
   lint                      check every note in the ledger
-  causes: first_review, fix_regression, original_defect, same_class, old_debt,
-          reviewer_disagreement, packet_error, no_verdict_rerun, final_approve, other
+  causes: first_review, fix_regression, incomplete_fix, same_class, original_defect, old_debt,
+          refuted_only, reviewer_disagreement, packet_error, no_verdict, final_approve, other
   `fo.py lessons <command> --help` shows one command, with its rules and an example
   -h, --help                show this help and exit""",
     "telemetry": """usage: fo.py telemetry <status|on|off|log [N]>

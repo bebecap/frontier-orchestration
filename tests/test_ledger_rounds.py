@@ -3,6 +3,7 @@ rows, the `lessons rounds` week review, and the telemetry of the new subcommands
 
 from __future__ import annotations
 
+import datetime as dt
 import fcntl
 import json
 import os
@@ -19,19 +20,20 @@ import fo_lessons
 import fo_telemetry
 
 RUN = "2026-11-20-demo-cache"
-CAUSES = ["first_review", "fix_regression", "original_defect", "same_class", "old_debt",
-          "reviewer_disagreement", "packet_error", "no_verdict_rerun", "final_approve", "other"]
-AVOIDABLE = ["fix_regression", "same_class", "packet_error", "no_verdict_rerun"]
+TODAY = dt.date.today().isoformat()
+CAUSES = ["first_review", "fix_regression", "incomplete_fix", "same_class", "original_defect", "old_debt",
+          "refuted_only", "reviewer_disagreement", "packet_error", "no_verdict", "final_approve", "other"]
+AVOIDABLE = ["fix_regression", "incomplete_fix", "same_class", "packet_error", "no_verdict"]
 VERDICTS = ["approve", "request_changes", "no_verdict"]
-RULE = ("a round is avoidable when every row in it has cause "
-        "fix_regression, same_class, packet_error or no_verdict_rerun")
+RULE = ("a round is avoidable when its cause is "
+        "fix_regression, incomplete_fix, same_class, packet_error or no_verdict")
 
 NEW_HEAD = ("| Round | Reviewer | Verdict | Cause | Findings | Held | Refuted | Introduced / pre-existing "
-            "| Fix design given | Note |\n|---|---|---|---|---|---|---|---|---|---|\n")
+            "| Fix design given | Date | Note |\n|---|---|---|---|---|---|---|---|---|---|---|\n")
 OLD_HEAD = ("| Round | Reviewer | Verdict | Findings | Held | Refuted | Introduced / pre-existing "
             "| Fix design given |\n|---|---|---|---|---|---|---|---|\n")
 MIGRATED_HEAD = ("| Round | Reviewer | Verdict | Findings | Held | Refuted | Introduced / pre-existing "
-                 "| Fix design given | Cause | Note |\n|---|---|---|---|---|---|---|---|---|---|\n")
+                 "| Fix design given | Cause | Date | Note |\n|---|---|---|---|---|---|---|---|---|---|---|\n")
 HAND_ROWS = ("| 1 | codex m | request changes | 3 | 2 | 1 | introduced | yes, a lock |\n"
              "| 1 | gemini \\| pro | pass | 0 | 0 | 0 | - | - |\n")
 
@@ -135,7 +137,7 @@ class RunRoundWrites(Base):
             self.assertEqual(p.stdout, f"{RUN} round 1 request_changes first_review\n")
             text = read_text(note_path(iso.home))
             self.assertEqual(data_rows(text),
-                             ["| 1 | codex:gpt-6.1-sol | request_changes | first_review | 3 | 2 | 1 |  |  | two held |"])
+                             [f"| 1 | codex:gpt-6.1-sol | request_changes | first_review | 3 | 2 | 1 |  |  | {TODAY} | two held |"])
             self.assertIn("## Timing", text.split("two held |")[1])
             log = read_text(log_path(iso.home))
             self.assertIn(f"run {RUN} round 1", log)
@@ -154,7 +156,7 @@ class RunRoundWrites(Base):
                              [[" 1 ", " codex "], [" 1 ", " gemini "], [" 2 ", " codex "], [" 2 ", " gemini "]])
             out = self.fo(iso.home, "run-close", RUN).stdout
             self.assertIn("rounds: 2 (4 rows)\n", out)
-            self.assertIn("avoidable rounds: 0 of 2", out)
+            self.assertIn("avoidable rounds: 0 of 2 recorded (0%)\n", out)
 
     def test_pipe_and_newline_in_text_cannot_break_the_table(self):
         with Isolated() as iso:
@@ -164,7 +166,7 @@ class RunRoundWrites(Base):
             self.assertNotIn("\n## Evil", text)
             rows = data_rows(text)
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0].count("|"), 11, rows[0])
+            self.assertEqual(rows[0].count("|"), 12, rows[0])
             self.assertEqual(self.fo(iso.home, "lint").returncode, 0)
 
     def test_closed_run_accepts_rows(self):
@@ -184,16 +186,16 @@ class OldNoteMigration(Base):
             text = read_text(note_path(iso.home))
             # Only the header grows; every hand row stays byte for byte, in its place.
             self.assertIn("## Rounds\n" + MIGRATED_HEAD + HAND_ROWS
-                          + "| 2 | gemini-3 | approve | 0 |  |  |  |  | final_approve |  |\n"
+                          + f"| 2 | gemini-3 | approve | 0 |  |  |  |  | final_approve | {TODAY} |  |\n"
                           + "\nRound 1 was slow: a hand note.\n\n## Timing\n", text)
             self.assertEqual(re.findall(r"(?m)^## (.+)$", text),
                              ["Routing", "Rounds", "Timing", "What converged it", "Lessons"])
             # Nothing else in the note changed (frontmatter "updated" aside).
             strip = lambda s: re.sub(r'updated: "[^"]*"', "", s).replace(OLD_HEAD, "").replace(  # noqa: E731
-                MIGRATED_HEAD, "").replace("| 2 | gemini-3 | approve | 0 |  |  |  |  | final_approve |  |\n", "")
+                MIGRATED_HEAD, "").replace(f"| 2 | gemini-3 | approve | 0 |  |  |  |  | final_approve | {TODAY} |  |\n", "")
             self.assertEqual(strip(text), strip(before))
             # A second row goes to the same table, and the header is not grown again.
-            self.round(iso.home, 3, "codex", "approve", "final_approve")
+            self.round(iso.home, 2, "codex", "approve", "final_approve")
             text = read_text(note_path(iso.home))
             self.assertEqual(text.count("| Cause |"), 1)
             self.assertEqual(len(data_rows(text)), 4)
@@ -208,7 +210,7 @@ class OldNoteMigration(Base):
             text = read_text(note_path(iso.home))
             header = rounds_section(text).splitlines()[0]
             cells = [c.strip() for c in header.strip().strip("|").split("|")]
-            self.assertEqual(cells[8:], ["", "Cause", "Note"], header)  # the extra cell is not read as a cause
+            self.assertEqual(cells[8:], ["", "Cause", "Date", "Note"], header)  # the extra cell is not read as a cause
             self.assertIn("| 1 | m | pass | 0 | 0 | 0 | - | - | an extra cell |\n", text)
             out = self.fo(iso.home, "run-close", RUN).stdout
             self.assertIn("unrecorded", out)
@@ -259,7 +261,7 @@ class RunRoundRefusals(Base):
                 ({"--refuted": "1e3"}, "--refuted must be a whole number of 0 or more"),
                 ({"--findings": "1", "--held": "1", "--refuted": "1"}, "--held plus --refuted is more than --findings"),
                 ({"--verdict": "request_changes", "--cause": "final_approve"}, "--cause final_approve needs --verdict approve"),
-                ({"--verdict": "no_verdict", "--cause": "final_approve"}, "--cause final_approve needs --verdict approve"),
+                ({"--verdict": "no_verdict", "--cause": "final_approve"}, "--verdict no_verdict needs --cause no_verdict"),
             ]
             for change, message in cases:
                 flags = dict(good, **change)
@@ -293,10 +295,10 @@ class RunRoundRefusals(Base):
 class RunCloseSummary(Base):
     def fill(self, home):
         for args in ((1, "codex", "request_changes", "first_review"), (1, "gemini", "request_changes", "first_review"),
-                     (2, "codex", "request_changes", "fix_regression"), (2, "gemini", "request_changes", "original_defect"),
-                     (3, "codex", "request_changes", "same_class"), (3, "gemini", "request_changes", "packet_error"),
-                     (4, "codex", "no_verdict", "other"),
-                     (5, "codex", "approve", "no_verdict_rerun"),
+                     (2, "codex", "request_changes", "original_defect"), (2, "gemini", "approve", "original_defect"),
+                     (3, "codex", "request_changes", "same_class"), (3, "gemini", "request_changes", "same_class"),
+                     (4, "codex", "no_verdict", "no_verdict"), (4, "codex", "request_changes", "packet_error"),
+                     (5, "codex", "request_changes", "incomplete_fix"),
                      (6, "codex", "approve", "final_approve"), (6, "gemini", "approve", "final_approve")):
             self.round(home, *args)
 
@@ -308,17 +310,16 @@ class RunCloseSummary(Base):
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual(p.stdout.splitlines(), [
                 f"{RUN} closed",
-                "rounds: 6 (10 rows)",
-                "  first_review           2",
-                "  fix_regression         1",
-                "  original_defect        1",
+                "rounds: 6 (11 rows)",
+                "  first_review           1",
+                "  incomplete_fix         1",
                 "  same_class             1",
+                "  original_defect        1",
                 "  packet_error           1",
-                "  no_verdict_rerun       1",
-                "  final_approve          2",
-                "  other                  1",
-                f"avoidable rounds: 2 of 6 ({RULE})",
-                "avoidable rows: 4 of 10",
+                "  final_approve          1",
+                "avoidable rounds: 3 of 6 recorded (50%)",
+                "avoidable rows: 5 of 11 recorded (45%)",
+                f"rule: {RULE}",
             ])
 
     def test_timing_and_rounds_together(self):
@@ -329,7 +330,8 @@ class RunCloseSummary(Base):
             lines = self.fo(iso.home, "run-close", RUN).stdout.splitlines()
             self.assertEqual(lines[1], "timing: 60 s recorded")
             self.assertEqual(lines[4:], ["rounds: 1 (1 row)", "  first_review           1",
-                                         f"avoidable rounds: 0 of 1 ({RULE})", "avoidable rows: 0 of 1"])
+                                         "avoidable rounds: 0 of 1 recorded (0%)",
+                                         "avoidable rows: 0 of 1 recorded (0%)", f"rule: {RULE}"])
 
     def test_old_note_rows_are_unrecorded(self):
         with Isolated() as iso:
@@ -337,8 +339,9 @@ class RunCloseSummary(Base):
             self.round(iso.home, 2, "codex", "request_changes", "fix_regression")
             out = self.fo(iso.home, "run-close", RUN).stdout
             self.assertIn("rounds: 2 (3 rows)\n", out)
-            self.assertIn("  unrecorded             2\n", out)
-            self.assertIn(f"avoidable rounds: 1 of 2 ({RULE})\n", out)
+            self.assertIn("  unrecorded             1\n", out)
+            self.assertIn("avoidable rounds: 1 of 1 recorded (100%); 1 round with no cause not counted\n", out)
+            self.assertIn("avoidable rows: 1 of 1 recorded (100%); 2 rows with no cause not counted\n", out)
 
     def test_malformed_rows_are_not_counted(self):
         with Isolated() as iso:
@@ -346,9 +349,9 @@ class RunCloseSummary(Base):
             self.round(iso.home, 1, "codex", "approve", "first_review")
             path = note_path(iso.home)
             write(path, read_text(path).replace(
-                "| 1 | codex | approve | first_review |  |  |  |  |  |  |\n",
-                "| 1 | codex | approve | first_review |  |  |  |  |  |  |\n"
-                "| 2 | x | approve | lazy |  |  |  |  |  |  |\n| two | y | approve | other |  |  |  |  |  |  |\n"))
+                f"| 1 | codex | approve | first_review |  |  |  |  |  | {TODAY} |  |\n",
+                f"| 1 | codex | approve | first_review |  |  |  |  |  | {TODAY} |  |\n"
+                "| 2 | x | approve | lazy |  |  |  |  |  |  |  |\n| two | y | approve | other |  |  |  |  |  |  |  |\n"))
             out = self.fo(iso.home, "run-close", RUN).stdout
             self.assertIn("rounds: 1 (1 row)\n", out)
             self.assertIn("  (2 malformed round row(s) not counted; run lint)\n", out)
@@ -367,16 +370,21 @@ class AvoidableRule(unittest.TestCase):
         self.assertEqual(list(fo_lessons.AVOIDABLE), AVOIDABLE)
         self.assertIn(RULE, fo_lessons.AVOIDABLE_RULE)
 
-    def test_round_is_avoidable_only_when_every_row_is(self):
+    def test_round_is_avoidable_when_its_cause_is(self):
         def avoidable(*causes):
             body = "## Rounds\n" + NEW_HEAD + "".join(
-                f"| 1 | r{i} | approve | {c} |  |  |  |  |  |  |\n" for i, c in enumerate(causes))
+                f"| 2 | r{i} | {'no_verdict' if c == 'no_verdict' else 'approve'} | {c} |  |  |  |  |  |  |  |\n"
+                for i, c in enumerate(causes))
             return fo_lessons.round_summary([body])["avoidable_rounds"]
         for c in CAUSES:
             self.assertEqual(avoidable(c), int(c in AVOIDABLE), c)
+        # A hand-edited round with two causes (lint reports it) is avoidable only when both are.
         self.assertEqual(avoidable("fix_regression", "same_class"), 1)
         self.assertEqual(avoidable("fix_regression", "original_defect"), 0)
         self.assertEqual(avoidable("packet_error", "final_approve"), 0)
+        # A no_verdict row does not change the cause of the round.
+        self.assertEqual(avoidable("no_verdict", "original_defect"), 0)
+        self.assertEqual(avoidable("no_verdict", "same_class"), 1)
 
 
 class Lint(Base):
@@ -386,10 +394,10 @@ class Lint(Base):
             self.round(iso.home, 1, "codex", "approve", "first_review")
             path = note_path(iso.home)
             write(path, read_text(path) .replace(
-                "| 1 | codex | approve | first_review |  |  |  |  |  |  |\n",
-                "| 1 | codex | approve | first_review |  |  |  |  |  |  |\n"
-                "| 2 | x | approve | lazy |  |  |  |  |  |  |\n| two | y | approve | other |  |  |  |  |  |  |\n"
-                "| 0 | z | approve | other |  |  |  |  |  |  |\n"))
+                f"| 1 | codex | approve | first_review |  |  |  |  |  | {TODAY} |  |\n",
+                f"| 1 | codex | approve | first_review |  |  |  |  |  | {TODAY} |  |\n"
+                "| 2 | x | approve | lazy |  |  |  |  |  |  |  |\n| two | y | approve | other |  |  |  |  |  |  |  |\n"
+                "| 0 | z | approve | other |  |  |  |  |  |  |  |\n"))
             p = self.fo(iso.home, "lint")
             self.assertEqual(p.returncode, 1)
             self.assertIn("0 lessons, 3 problem(s)", p.stdout)
@@ -426,14 +434,18 @@ class RoundsCommand(Base):
     def make_ledger(self, home):
         self.new_run(home, "2026-11-18-demo-new")
         for args in ((1, "codex", "request_changes", "first_review"), (1, "gemini", "approve", "first_review"),
-                     (2, "codex", "request_changes", "fix_regression"), (3, "codex", "request_changes", "same_class"),
+                     (2, "codex", "request_changes", "fix_regression"), (3, "codex", "request_changes", "original_defect"),
                      (3, "gemini", "request_changes", "original_defect"), (4, "codex", "approve", "final_approve")):
             self.round(home, *args, run="2026-11-18-demo-new")
         self.old_note(home, run="2026-11-19-demo-old",
                       text=OLD_NOTE.replace(HAND_ROWS, HAND_ROWS + "| 2 | codex m | pass | 0 | 0 | 0 | - | - |\n"))
         self.new_run(home, "2026-11-01-demo-early")
         for n in (1, 2, 3, 4, 5, 6, 7):
-            self.round(home, n, "codex", "request_changes", "packet_error", run="2026-11-01-demo-early")
+            self.round(home, n, "codex", "request_changes", "first_review" if n == 1 else "packet_error",
+                       run="2026-11-01-demo-early")
+        # Date the early rounds before the window: a round counts by the newest Date of its rows.
+        path = note_path(home, "2026-11-01-demo-early")
+        write(path, read_text(path).replace(f"| {TODAY} |", "| 2026-11-02 |"))
 
     def test_text_with_since(self):
         with Isolated() as iso:
@@ -442,16 +454,19 @@ class RoundsCommand(Base):
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual(p.stdout.splitlines(), [
                 "rounds since 2026-11-13: 2 run notes, 6 rounds, 9 rows",
-                "rows per cause:",
-                "  first_review           2",
+                "rounds per cause:",
+                "  first_review           1",
                 "  fix_regression         1",
                 "  original_defect        1",
-                "  same_class             1",
                 "  final_approve          1",
-                "  unrecorded             3",
-                f"avoidable rounds: 1 of 6 (17%) ({RULE})",
-                "avoidable rows: 2 of 9 (22%)",
-                "rounds with no recorded cause: 2 (never counted as avoidable)",
+                "  unrecorded             2",
+                "avoidable rounds: 1 of 4 recorded (25%); 2 rounds with no cause not counted",
+                "avoidable rows: 1 of 6 recorded (17%); 3 rows with no cause not counted",
+                f"rule: {RULE}",
+                "verdicts (recorded rows): approve 2, request_changes 4, no_verdict 0",
+                "per reviewer (recorded rows):",
+                "  codex: 4 rows (1 avoidable); findings 0, held 0, refuted 0; approve 1, request_changes 3, no_verdict 0",
+                "  gemini: 2 rows (0 avoidable); findings 0, held 0, refuted 0; approve 1, request_changes 1, no_verdict 0",
                 "runs with the most rounds:",
                 "  4  2026-11-18-demo-new (1 avoidable)",
                 "  2  2026-11-19-demo-old (0 avoidable)",
@@ -466,26 +481,29 @@ class RoundsCommand(Base):
             self.assertEqual(d["since"], None)
             self.assertEqual((d["run_notes"], d["rounds"], d["rows"]), (3, 13, 16))
             self.assertEqual(list(d["rows_per_cause"]), CAUSES + ["unrecorded"])
-            self.assertEqual(d["rows_per_cause"]["packet_error"], 7)
+            self.assertEqual(list(d["rounds_per_cause"]), CAUSES + ["mixed", "unrecorded"])
+            self.assertEqual(d["rows_per_cause"]["packet_error"], 6)
             self.assertEqual(d["rows_per_cause"]["old_debt"], 0)
             self.assertEqual(d["rows_per_cause"]["unrecorded"], 3)
             self.assertEqual(d["avoidable_causes"], AVOIDABLE)
-            self.assertEqual((d["avoidable_rounds"], d["avoidable_rows"]), (8, 9))
-            self.assertEqual(d["avoidable_round_share"], round(8 / 13, 3))
+            self.assertEqual((d["avoidable_rounds"], d["avoidable_rows"]), (7, 7))
+            self.assertEqual((d["recorded_rounds"], d["recorded_rows"]), (11, 13))
+            self.assertEqual(d["avoidable_round_share"], round(7 / 11, 3))
+            self.assertEqual(d["avoidable_row_share"], round(7 / 13, 3))
             self.assertEqual(d["unrecorded_rounds"], 2)
             self.assertEqual(d["malformed_rows"], 0)
-            self.assertEqual(d["top_runs"][0], {"run": "2026-11-01-demo-early", "rounds": 7, "avoidable_rounds": 7})
+            self.assertEqual(d["top_runs"][0], {"run": "2026-11-01-demo-early", "rounds": 7, "avoidable_rounds": 6})
             self.assertEqual([r["run"] for r in d["top_runs"]],
                              ["2026-11-01-demo-early", "2026-11-18-demo-new", "2026-11-19-demo-old"])
-            d2 = json.loads(self.fo(iso.home, "rounds", "--since", "2026-11-19", "--json").stdout)
-            self.assertEqual((d2["run_notes"], d2["rounds"], d2["avoidable_rounds"]), (1, 2, 0))
+            d2 = json.loads(self.fo(iso.home, "rounds", "--since", TODAY, "--json").stdout)
+            self.assertEqual((d2["run_notes"], d2["rounds"], d2["avoidable_rounds"]), (1, 4, 1))
 
     def test_empty_ledger_and_bad_since(self):
         with Isolated() as iso:
             p = self.fo(iso.home, "rounds")
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual(p.stdout.splitlines()[0], "rounds in all run notes: 0 run notes, 0 rounds, 0 rows")
-            self.assertIn("avoidable rounds: 0 of 0", p.stdout)
+            self.assertIn("avoidable rounds: 0 of 0 recorded\n", p.stdout)
             for bad in ("2026-13-01", "yesterday", "2026-1-1", "20261101", ""):
                 p = self.fo(iso.home, "rounds", f"--since={bad}")
                 self.assertEqual(p.returncode, 1, bad)
@@ -534,7 +552,7 @@ class Locking(Base):
                 start.wait()
                 for i in range(5):
                     p = self.fo(iso.home, "run-round", RUN, "--round", str(i + 1), "--reviewer", tag,
-                                "--verdict", "request_changes", "--cause", "fix_regression")
+                                "--verdict", "request_changes", "--cause", "first_review" if i == 0 else "fix_regression")
                     if p.returncode != 0:
                         errors.append(p.stderr)
 
@@ -580,7 +598,8 @@ class Telemetry(Base):
         with Isolated() as iso:
             self.new_run(iso.home)
             for argv in (["run-round", RUN, "--round", "1", "--reviewer", "codex:secret-model", "--verdict",
-                          "request_changes", "--cause", "fix_regression", "--note", "private words"],
+                          "request_changes", "--cause", "first_review", "--note", "private words",
+                          "--introduced", "1", "--preexisting", "0", "--fix-design", "yes"],
                          ["rounds"], ["rounds", "--json", "--since", "2026-11-01"], ["run-close", RUN]):
                 p = self.dbg(iso.home, *argv)
                 self.assertEqual(p.returncode, 0, p.stderr)

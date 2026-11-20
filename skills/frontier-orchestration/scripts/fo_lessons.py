@@ -28,7 +28,8 @@ Usage: fo.py lessons <command> (stdlib only)
     run-new    --id YYYY-MM-DD-project-slug-name --project SLUG --artefact KIND --title "..."
     run-time   RUN --stage STAGE --seconds N [--note "..."]
     run-round  RUN --round N --reviewer ID --verdict VERDICT --cause CAUSE
-               [--findings N] [--held N] [--refuted N] [--note "..."]
+               [--findings N] [--held N] [--refuted N] [--introduced N --preexisting N]
+               [--fix-design yes|no] [--note "..."] [--replace]
     run-close  RUN
     rounds     [--since YYYY-MM-DD] [--json]                (read only)
     lint
@@ -68,30 +69,47 @@ ARTEFACTS = ["estimate-raw", "estimate-verified", "code", "schedule", "content",
 STAGES = ["write", "check", "review", "verify", "fix", "integrate", "wait", "other"]
 SECONDS_RE = re.compile(r"[0-9]+(?:\.[0-9])?", re.ASCII)  # the stored form: at most one decimal
 TIMING_HEAD = "| Stage | Seconds | Note |\n|---|---|---|\n"
-# Why a review round happened, one closed value per reviewer row. Order is the print order.
-CAUSES = ("first_review", "fix_regression", "original_defect", "same_class", "old_debt",
-          "reviewer_disagreement", "packet_error", "no_verdict_rerun", "final_approve", "other")
+# What a review round found, one closed value. The cause belongs to the round: every row of a
+# round (one row per reviewer) has the same cause. Order is the print order.
+CAUSES = ("first_review", "fix_regression", "incomplete_fix", "same_class", "original_defect", "old_debt",
+          "refuted_only", "reviewer_disagreement", "packet_error", "no_verdict", "final_approve", "other")
 CAUSE_HELP = {
-    "first_review": "round 1 of a commit that was never reviewed",
-    "fix_regression": "the last fix made a new defect",
-    "original_defect": "a real defect in the original work, found late",
-    "same_class": "the same defect class at another place",
-    "old_debt": "a defect that was there before this change",
-    "reviewer_disagreement": "the reviewers disagreed",
-    "packet_error": "the coordinator sent a wrong or incomplete packet",
-    "no_verdict_rerun": "the last round gave no verdict",
-    "final_approve": "nothing left to fix",
+    "first_review": "round 1 of the run, even when it approves",
+    "fix_regression": "it found a new defect that the last fix made",
+    "incomplete_fix": "it found the same defect at the same place: the last fix was not complete",
+    "same_class": "it found the same defect class as an earlier round, at another place",
+    "original_defect": "it found a real defect in the original work that was missed before",
+    "old_debt": "it found a defect that was there before this change",
+    "refuted_only": "it found nothing real: every finding was refuted (0 held)",
+    "reviewer_disagreement": "an extra round only to settle a disagreement between reviewers",
+    "packet_error": "it found that the coordinator sent a wrong or incomplete packet",
+    "no_verdict": "this reviewer gave no verdict (failed, timeout, empty); verdict no_verdict only",
+    "final_approve": "every reviewer approved and no fix followed: the last round",
     "other": "none of the above",
 }
-# The causes that a better process could have prevented. One place: run-close, rounds and the
-# docs all use it. A round is avoidable only when EVERY row of the round has one of these.
-AVOIDABLE = ("fix_regression", "same_class", "packet_error", "no_verdict_rerun")
-AVOIDABLE_RULE = ("a round is avoidable when every row in it has cause "
+# The causes that a better process could have prevented. One place: run-round, run-close,
+# rounds and the docs all use it.
+AVOIDABLE = ("fix_regression", "incomplete_fix", "same_class", "packet_error", "no_verdict")
+AVOIDABLE_RULE = ("a round is avoidable when its cause is "
                   + ", ".join(AVOIDABLE[:-1]) + " or " + AVOIDABLE[-1])
+# How to pick the cause. The help of run-round prints these lines; references/ledger.md says the same.
+CAUSE_RULES = (
+    "The cause belongs to the round: what the round found. Every row of a round has the same",
+    "cause, also the row of a reviewer that approves in a round that is not the last.",
+    "When a round found more than one kind of defect, and one kind is not avoidable, use that one.",
+    "Round 1 is always first_review, and first_review is only for round 1.",
+    "A reviewer that gives no verdict gets a row with verdict no_verdict and cause no_verdict.",
+    "Run it again on the same commit with the SAME round number; that row gets the round cause.",
+    "Every other new review is a new round.",
+    "final_approve: every row of the round approves and no round follows it. When an approve",
+    "round finds defects that you then fix, use the cause of those defects.",
+    "refuted_only: no row of the round has a held finding.",
+)
 UNRECORDED = "unrecorded"  # a round row with no cause: a hand row, or a note from before the column
+MIXED = "mixed"  # a round whose rows have more than one cause (only from a hand edit; lint reports it)
 VERDICTS = ("approve", "request_changes", "no_verdict")
 ROUND_COLS = ("Round", "Reviewer", "Verdict", "Cause", "Findings", "Held", "Refuted",
-              "Introduced / pre-existing", "Fix design given", "Note")
+              "Introduced / pre-existing", "Fix design given", "Date", "Note")
 ROUNDS_HEAD = "| " + " | ".join(ROUND_COLS) + " |\n" + "|---" * len(ROUND_COLS) + "|\n"
 MAX_ROUND = 9999
 ID_RE = re.compile(r"^FO-L(\d{3,})$")
@@ -738,63 +756,214 @@ def round_rows(body: str) -> tuple:
     return split_cells(lines[first]), rows
 
 
-def classify_row(header: list, cells: list, n: int) -> tuple:
-    """(round key, cause) of one row, or (None, why) when the row is malformed.
-
-    A row with a cause must have a valid cause and a round of 1 or more. A row with no cause is
-    unrecorded; its round cell is read as well as it can be (an empty one is a round of its own).
-    The reason never quotes the row: its text came from a person."""
-    def cell(name, default_index=None):
-        i = header.index(name) if name in header else default_index
-        return cells[i] if i is not None and i < len(cells) else ""
-    cause = cell("Cause")
-    raw = cell("Round", 0)
-    n_round = parse_round(raw)
-    if cause:
-        if cause not in CAUSES:
-            return None, f"cause is not one of {list(CAUSES)}"
-        if n_round is None:
-            return None, "round is not a whole number of 1 or more"
-        return n_round, cause
-    if n_round is not None:
-        return n_round, UNRECORDED
-    return (raw.lower() if raw else ("row", n)), UNRECORDED
+def valid_day(raw: str):
+    """The day as YYYY-MM-DD when raw is a real date in that form, else None."""
+    if not DATE_RE.fullmatch(raw or ""):
+        return None
+    try:
+        return dt.date.fromisoformat(raw).isoformat()
+    except ValueError:
+        return None
 
 
-def run_rounds(body: str) -> tuple:
-    """({round key: [cause of each row]}, number of malformed rows) of one run note."""
+def norm_verdict(raw: str) -> str:
+    """A verdict cell in the closed form where possible: 'No verdict' and 'NO_VERDICT' read as no_verdict."""
+    return "_".join(raw.lower().split())
+
+
+def rule_problem(n, verdict: str, cause: str, held, dash: str = ""):
+    """Why one row breaks a cause rule, or None. dash="--" words it for the command line.
+
+    One place for the row rules: run-round refuses with it before it writes, and lint reports it."""
+    if verdict == "no_verdict" and cause != "no_verdict":
+        return f"{dash}verdict no_verdict needs {dash}cause no_verdict"
+    if cause == "no_verdict" and verdict != "no_verdict":
+        return f"{dash}cause no_verdict needs {dash}verdict no_verdict"
+    if cause == "final_approve" and verdict != "approve":
+        return f"{dash}cause final_approve needs {dash}verdict approve"
+    if cause == "first_review" and n != 1:
+        return f"{dash}cause first_review is only for {dash}round 1"
+    if n == 1 and cause not in ("first_review", "no_verdict"):
+        return f"{dash}round 1 needs {dash}cause first_review (or no_verdict, with {dash}verdict no_verdict)"
+    if cause == "refuted_only" and held:
+        return f"{dash}cause refuted_only needs {dash}held 0"
+    return None
+
+
+def parse_rows(body: str) -> tuple:
+    """(header cells or None, [row]) of the Rounds table. Each row is a dict:
+    n (line in the section), cells, round (int or None), key (the round key for grouping),
+    reviewer, verdict, cause ("" = unrecorded), date (a valid day or None), counts, and
+    bad (why the row cannot be counted, or None) and why (a rule it breaks, or None).
+    A reason never quotes the row: its text came from a person."""
     header, rows = round_rows(body)
-    rounds, malformed = {}, 0
+    out = []
     for n, cells in rows:
-        key, cause = classify_row(header, cells, n)
-        if key is None:
-            malformed += 1
-            continue
-        rounds.setdefault(key, []).append(cause)
+        def get(name, default_index=None):
+            i = header.index(name) if name in header else default_index
+            return cells[i] if i is not None and i < len(cells) else ""
+        raw = get("Round", 0)
+        r = {"n": n, "cells": cells, "round": parse_round(raw), "reviewer": get("Reviewer", 1),
+             "verdict": get("Verdict", 2), "cause": get("Cause"), "date": None, "bad": None, "why": None}
+        for k in ("Findings", "Held", "Refuted"):
+            r[k.lower()] = parse_whole(get(k), 0, 999999)
+        r["key"] = r["round"] if r["round"] is not None else (raw.lower() if raw else ("row", n))
+        if r["cause"]:
+            day = get("Date")
+            if r["cause"] not in CAUSES:
+                r["bad"] = f"cause is not one of {list(CAUSES)}"
+            elif r["round"] is None:
+                r["bad"] = "round is not a whole number of 1 or more"
+            elif r["verdict"] not in VERDICTS:
+                r["bad"] = f"verdict is not one of {list(VERDICTS)}"
+            elif day and not valid_day(day):
+                r["why"] = "date is not a day YYYY-MM-DD"
+            else:
+                r["why"] = rule_problem(r["round"], r["verdict"], r["cause"], r["held"])
+            r["date"] = valid_day(day)
+        out.append(r)
+    return header, out
+
+
+def same_reviewer(a: dict, b: dict) -> bool:
+    return a["key"] == b["key"] and a["reviewer"].casefold() == b["reviewer"].casefold()
+
+
+def duplicates(rows: list) -> list:
+    """The rows that repeat an earlier row of the same round and reviewer. Only pairs with a
+    recorded row count (old hand notes stay valid). A row after a no_verdict row of the same
+    reviewer is the rerun, not a repeat."""
+    dup = []
+    for i, r in enumerate(rows):
+        earlier = [e for e in rows[:i] if same_reviewer(e, r)]
+        if earlier and (r["cause"] or any(e["cause"] for e in earlier)) \
+                and norm_verdict(earlier[-1]["verdict"]) != "no_verdict":
+            dup.append(r)
+    return dup
+
+
+def round_cause(rows: list) -> str:
+    """The cause of one round: the cause of its rows with a verdict, else no_verdict when it has
+    only no_verdict rows, else unrecorded. MIXED when the rows have more than one cause."""
+    causes = {r["cause"] for r in rows if r["cause"] and r["cause"] != "no_verdict"}
+    if len(causes) > 1:
+        return MIXED
+    if causes:
+        return causes.pop()
+    return "no_verdict" if any(r["cause"] == "no_verdict" for r in rows) else UNRECORDED
+
+
+def table_problems(rows: list) -> list:
+    """[(line numbers, why)] for the recorded rows of one table. Hand rows only count in a repeat."""
+    out = []
+    for r in rows:
+        why = r["bad"] or r["why"]
+        if why:
+            out.append(([r["n"]], why))
+    good = [r for r in rows if not r["bad"]]
+    for r in duplicates(good):
+        lines = [e["n"] for e in good if same_reviewer(e, r)]
+        out.append((lines, f"round {r['key']} has more than one row for one reviewer;"
+                    " keep one, or use run-round --replace"))
+    by_round = {}
+    for r in good:
+        if r["round"] is not None:
+            by_round.setdefault(r["round"], []).append(r)
+    for n, rs in sorted(by_round.items()):
+        causes = sorted({r["cause"] for r in rs if r["cause"] and r["cause"] != "no_verdict"})
+        if len(causes) > 1:
+            out.append(([r["n"] for r in rs if r["cause"]],
+                        f"round {n} has more than one cause ({', '.join(causes)}); every row of a round has one cause"))
+    finals = [n for n, rs in by_round.items() if any(r["cause"] == "final_approve" for r in rs)]
+    if finals:
+        first = min(finals)
+        later = sorted(n for n in by_round if n > first)
+        if later:
+            out.append(([], f"round {first} has cause final_approve, so no round can follow it"
+                        f" (round {later[0]} does)"))
+    return out
+
+
+def counted_rounds(body: str, since=None, fallback_day=None) -> tuple:
+    """({round key: [counted rows]}, number of malformed rows) of one run note.
+
+    A hand row next to a recorded row of the same round and reviewer is not counted, and of two
+    recorded rows of one reviewer only the last counts (a no_verdict row before a rerun counts too).
+    With since, a round counts when its newest row Date (else fallback_day, the run id date) is
+    that day or later."""
+    _, rows = parse_rows(body)
+    malformed = sum(1 for r in rows if r["bad"])
+    good = [r for r in rows if not r["bad"]]
+    keep = []
+    for i, r in enumerate(good):
+        pair = [e for e in good if same_reviewer(e, r)]
+        if any(e["cause"] for e in pair):
+            if not r["cause"]:
+                continue  # a hand row that a recorded row of the same reviewer replaces
+            later = [e for e in good[i + 1:] if same_reviewer(e, r) and e["cause"] and e["cause"] != "no_verdict"]
+            if r["cause"] != "no_verdict" and later:
+                continue  # a repeat: only the last row counts
+        keep.append(r)
+    rounds = {}
+    for r in keep:
+        rounds.setdefault(r["key"], []).append(r)
+    if since is not None:
+        def day(rs):
+            days = [r["date"] for r in rs if r["date"]]
+            return max(days) if days else fallback_day
+        rounds = {k: rs for k, rs in rounds.items() if day(rs) is not None and day(rs) >= since}
     return rounds, malformed
 
 
-def round_summary(bodies: list, runs=None) -> dict:
-    """Counts over the Rounds tables of the given note texts. runs, when given, names each text."""
-    per_cause = {c: 0 for c in CAUSES + (UNRECORDED,)}
-    out = {"run_notes": len(bodies), "rounds": 0, "rows": 0, "avoidable_rounds": 0, "avoidable_rows": 0,
-           "unrecorded_rounds": 0, "malformed_rows": 0, "per_run": []}
+def round_summary(bodies: list, runs=None, since=None) -> dict:
+    """Counts over the Rounds tables of the given note texts. runs, when given, names each text
+    (and gives the fallback day for since: the date at the start of the run id)."""
+    keys = CAUSES + (MIXED, UNRECORDED)
+    out = {"run_notes": 0, "rounds": 0, "rows": 0, "recorded_rounds": 0, "recorded_rows": 0,
+           "unrecorded_rounds": 0, "unrecorded_rows": 0, "avoidable_rounds": 0, "avoidable_rows": 0,
+           "rounds_per_cause": {c: 0 for c in keys}, "rows_per_cause": {c: 0 for c in CAUSES + (UNRECORDED,)},
+           "verdicts": {v: 0 for v in VERDICTS}, "reviewers": {}, "malformed_rows": 0, "per_run": []}
     for i, body in enumerate(bodies):
-        rounds, bad = run_rounds(body)
+        fallback = valid_day(runs[i][:10]) if runs is not None else None
+        rounds, bad = counted_rounds(body, since, fallback)
         out["malformed_rows"] += bad
         avoidable = 0
-        for causes in rounds.values():
-            for c in causes:
-                per_cause[c] += 1
-            out["rows"] += len(causes)
-            out["avoidable_rows"] += sum(c in AVOIDABLE for c in causes)
-            avoidable += all(c in AVOIDABLE for c in causes)  # the rule: every row of the round
-            out["unrecorded_rounds"] += all(c == UNRECORDED for c in causes)
+        for rs in rounds.values():
+            cause = round_cause(rs)
+            out["rounds_per_cause"][cause] += 1
+            if cause == UNRECORDED:
+                out["unrecorded_rounds"] += 1
+            else:
+                out["recorded_rounds"] += 1
+                causes = {r["cause"] for r in rs if r["cause"] and r["cause"] != "no_verdict"} or {"no_verdict"}
+                avoidable += all(c in AVOIDABLE for c in causes)
+            for r in rs:
+                out["rows"] += 1
+                if not r["cause"]:
+                    out["unrecorded_rows"] += 1
+                    out["rows_per_cause"][UNRECORDED] += 1
+                    continue
+                out["recorded_rows"] += 1
+                out["rows_per_cause"][r["cause"]] += 1
+                out["avoidable_rows"] += r["cause"] in AVOIDABLE
+                out["verdicts"][r["verdict"]] += 1
+                who = out["reviewers"].setdefault(r["reviewer"], {
+                    "reviewer": r["reviewer"], "rows": 0, "avoidable_rows": 0, "findings": 0, "held": 0,
+                    "refuted": 0, "verdicts": {v: 0 for v in VERDICTS}})
+                who["rows"] += 1
+                who["avoidable_rows"] += r["cause"] in AVOIDABLE
+                who["verdicts"][r["verdict"]] += 1
+                for k in ("findings", "held", "refuted"):
+                    who[k] += r[k] or 0
         out["rounds"] += len(rounds)
         out["avoidable_rounds"] += avoidable
+        out["run_notes"] += bool(rounds)
         if runs is not None:
             out["per_run"].append({"run": runs[i], "rounds": len(rounds), "avoidable_rounds": avoidable})
-    out["rows_per_cause"] = per_cause
+    for who in out["reviewers"].values():
+        checked = who["held"] + who["refuted"]
+        who["refuted_share"] = round(who["refuted"] / checked, 3) if checked else None
+    out["reviewers"] = sorted(out["reviewers"].values(), key=lambda w: (-w["rows"], w["reviewer"]))
     return out
 
 
@@ -806,8 +975,26 @@ def share(part: int, whole: int) -> str:
     return f" ({round(100 * part / whole)}%)" if whole else ""
 
 
+def printable(s: str) -> str:
+    """Text from a note, safe to print: no control character can move the cursor or change colour."""
+    return "".join(c if c.isprintable() else "?" for c in s)
+
+
+def avoidable_lines(s: dict) -> list:
+    """The two share lines. A share counts recorded rounds and rows only: a round with no cause
+    could be avoidable or not, so it is left out of both sides."""
+    out = []
+    for part, whole, gap, word in ((s["avoidable_rounds"], s["recorded_rounds"], s["unrecorded_rounds"], "round"),
+                                   (s["avoidable_rows"], s["recorded_rows"], s["unrecorded_rows"], "row")):
+        line = f"avoidable {word}s: {part} of {whole} recorded{share(part, whole)}"
+        if gap:
+            line += f"; {plural(gap, word)} with no cause not counted"
+        out.append(line)
+    return out + [f"rule: {AVOIDABLE_RULE}"]
+
+
 def cause_lines(s: dict) -> list:
-    return [f"  {c:<22} {n}" for c, n in s["rows_per_cause"].items() if n]
+    return [f"  {c:<22} {n}" for c, n in s["rounds_per_cause"].items() if n]
 
 
 def rounds_lines(s: dict) -> list:
@@ -817,11 +1004,7 @@ def rounds_lines(s: dict) -> list:
     out = [f"rounds: {s['rounds']} ({plural(s['rows'], 'row')})"] + cause_lines(s)
     if s["malformed_rows"]:
         out.append(f"  ({s['malformed_rows']} malformed round row(s) not counted; run lint)")
-    out.append(f"avoidable rounds: {s['avoidable_rounds']} of {s['rounds']} ({AVOIDABLE_RULE})")
-    out.append(f"avoidable rows: {s['avoidable_rows']} of {s['rows']}")
-    if s["unrecorded_rounds"]:
-        out.append(f"rounds with no recorded cause: {s['unrecorded_rounds']} (never counted as avoidable)")
-    return out
+    return out + avoidable_lines(s)
 
 
 def close_line(line: str) -> str:
@@ -860,13 +1043,67 @@ def ensure_rounds_table(body: str) -> str:
     return body[:span[0]] + "\n".join(lines) + body[span[1]:]
 
 
-def append_round_row(body: str, values: dict) -> str:
-    """Add one row at the end of the Rounds table, each value under its own column name."""
+def table_line(cells: list) -> str:
+    return "| " + " | ".join(cells) + " |"
+
+
+def refuse_round(why: str):
+    raise InputRefused(f"{why}. Nothing was written.")
+
+
+def write_round_row(body: str, a, n: int, values: dict) -> tuple:
+    """(new body, number of rows whose cause changed) with this reviewer's row added or replaced.
+
+    Refuses (nothing written) a repeat, a second cause in one round, final_approve with a row that
+    does not approve, and any round after a final_approve round."""
     body = ensure_rounds_table(body)
     span, lines, first, end = rounds_block(body)
     header = split_cells(lines[first])
-    lines.insert(end, "| " + " | ".join(values.get(h, "") for h in header) + " |")
-    return body[:span[0]] + "\n".join(lines) + body[span[1]:]
+    _, rows = parse_rows(body)
+    rows = [r for r in rows if not r["bad"]]
+    me = {"key": n, "reviewer": values["Reviewer"]}
+    mine = [r for r in rows if same_reviewer(r, me)]
+    target = mine[-1] if (a.replace and mine) else None
+    if a.replace and target is None:
+        refuse_round(f"round {n} has no row for this reviewer to replace. Leave out --replace to add one")
+    if not a.replace and mine and norm_verdict(mine[-1]["verdict"]) != "no_verdict":
+        refuse_round(f"round {n} already has a row for this reviewer. Pass --replace to change that row."
+                        " Only a rerun after a no_verdict row adds a second row")
+    others = [r for r in rows if r["round"] == n and r is not target and r["cause"]
+              and r["cause"] != "no_verdict"]
+    cause = values["Cause"]
+    moved = []
+    if cause != "no_verdict":
+        moved = [r for r in others if r["cause"] != cause]
+        if moved and not a.replace:
+            refuse_round(f"round {n} has cause {moved[0]['cause']}, not {cause}. The cause belongs to the round:"
+                            " every row of it has the same cause. To change the cause of the round, pass --replace:"
+                            " every row of the round then gets the new cause")
+        if cause == "final_approve" and any(r["verdict"] != "approve" for r in others):
+            refuse_round(f"--cause final_approve needs every row of round {n} to approve")
+    later = sorted({r["round"] for r in rows if r["round"] is not None and r["round"] > n})
+    if cause == "final_approve" and later:
+        refuse_round(f"--cause final_approve is only for the last round, and a later round exists (round {later[0]})")
+    finals = sorted({r["round"] for r in rows if r["cause"] == "final_approve" and r["round"] is not None
+                     and r["round"] < n})
+    if finals:
+        f = finals[0]
+        refuse_round(f"round {f} has cause final_approve, so no round can follow it. If round {f} found"
+                        f" defects that you then fixed, change its cause first: run-round {a.id} --round {f}"
+                        " --reviewer <id> --verdict approve --cause <cause> --replace")
+    for r in moved:
+        cells = list(r["cells"]) + [""] * (len(header) - len(r["cells"]))
+        cells[header.index("Cause")] = cause
+        lines[r["n"]] = table_line(cells)
+    if target is not None:
+        cells = list(target["cells"]) + [""] * (len(header) - len(target["cells"]))
+        for i, h in enumerate(header):
+            if h in values:
+                cells[i] = values[h]
+        lines[target["n"]] = table_line(cells)
+    else:
+        lines.insert(end, table_line([values.get(h, "") for h in header]))
+    return body[:span[0]] + "\n".join(lines) + body[span[1]:], len(moved)
 
 
 def cmd_run_round(a):
@@ -881,87 +1118,102 @@ def cmd_run_round(a):
     if not reviewer:
         raise InputRefused("--reviewer is empty: give the exact model id that answered")
     counts = {}
-    for k in ("findings", "held", "refuted"):
+    for k in ("findings", "held", "refuted", "introduced", "preexisting"):
         raw = getattr(a, k)
         counts[k] = None if raw is None else parse_whole(raw, 0, 999999)
         if raw is not None and counts[k] is None:
             raise InputRefused(f"--{k} must be a whole number of 0 or more")
     if counts["findings"] is not None and (counts["held"] or 0) + (counts["refuted"] or 0) > counts["findings"]:
         raise InputRefused("--held plus --refuted is more than --findings")
-    if a.cause == "final_approve" and a.verdict != "approve":
-        raise InputRefused("--cause final_approve needs --verdict approve")
-    values = {"Round": str(n), "Reviewer": reviewer, "Verdict": a.verdict, "Cause": a.cause,
-              "Note": one_line(a.note).replace("|", "/")}
-    for k, v in counts.items():
-        values[k.capitalize()] = "" if v is None else str(v)
+    if (counts["introduced"] is None) != (counts["preexisting"] is None):
+        raise InputRefused("--introduced and --preexisting go together: give both, for example --introduced 2"
+                           " --preexisting 0")
+    if counts["findings"] is not None and counts["introduced"] is not None \
+            and counts["introduced"] + counts["preexisting"] > counts["findings"]:
+        raise InputRefused("--introduced plus --preexisting is more than --findings")
+    why = rule_problem(n, a.verdict, a.cause, counts["held"], dash="--")
+    if why:
+        raise InputRefused(why)
+    values = {"Round": str(n), "Reviewer": reviewer, "Verdict": a.verdict, "Cause": a.cause, "Date": today()}
+    for k in ("findings", "held", "refuted"):
+        if counts[k] is not None:
+            values[k.capitalize()] = str(counts[k])
+    if counts["introduced"] is not None:
+        values["Introduced / pre-existing"] = f"{counts['introduced']} / {counts['preexisting']}"
+    if a.fix_design is not None:
+        values["Fix design given"] = a.fix_design
+    if a.note:
+        values["Note"] = one_line(a.note).replace("|", "/")
     with FolderLock():
         ensure_run(a.id)
         p = os.path.join(RUNS, f"fo-run-{a.id}.md")
         meta, body = read_note(p)
-        body = append_round_row(body, values)
+        body, moved = write_round_row(body, a, n, values)
         meta["updated"] = today()
         atomic_write(p, render(meta, body))
         log_entry(f"frontier-orchestration run {a.id} round {n}",
-                  [f"Run: {run_link(a.id)}", f"Reviewer: {reviewer}", f"Verdict: {a.verdict}", f"Cause: {a.cause}"])
+                  [f"Run: {run_link(a.id)}", f"Reviewer: {reviewer}", f"Verdict: {a.verdict}", f"Cause: {a.cause}"]
+                  + (["Replaced: yes"] if a.replace else []))
     print(a.id, "round", n, a.verdict, a.cause)
+    if moved:
+        print(f"round {n} cause is now {a.cause} on {plural(moved + 1, 'row')}")
 
 
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 
 
 def cmd_rounds(a):
-    """Read only: no lock, no write, no log entry. A run counts by the date in its id (its start)."""
+    """Read only: no lock, no write, no log entry. A round counts by the newest Date of its rows;
+    a round with no Date (a hand row) counts by the date in the run id (the day the run started)."""
     since = None
     if a.since is not None:
-        bad = "--since must be a date YYYY-MM-DD, for example 2026-11-13"
-        if not DATE_RE.fullmatch(a.since):
-            raise InputRefused(bad)
-        try:
-            since = dt.date.fromisoformat(a.since).isoformat()
-        except ValueError:
-            raise InputRefused(bad) from None
+        since = valid_day(a.since)
+        if since is None:
+            raise InputRefused("--since must be a date YYYY-MM-DD, for example 2026-11-13")
     names = sorted(f for f in os.listdir(RUNS) if f.startswith("fo-run-") and f.endswith(".md")) \
         if os.path.isdir(RUNS) else []
     bodies, runs, unreadable = [], [], 0
     for name in names:
-        run = name[len("fo-run-"):-len(".md")]
-        if since is not None and not (DATE_RE.fullmatch(run[:10]) and run[:10] >= since):
-            continue
         try:
             with open(os.path.join(RUNS, name), encoding="utf-8-sig") as f:
                 bodies.append(f.read())
         except (OSError, UnicodeDecodeError):
             unreadable += 1
             continue
-        runs.append(run)
-    s = round_summary(bodies, runs)
+        runs.append(name[len("fo-run-"):-len(".md")])
+    s = round_summary(bodies, runs, since)
     top = sorted((r for r in s.pop("per_run") if r["rounds"]), key=lambda r: (-r["rounds"], r["run"]))[:5]
     if a.json:
-        print(json.dumps({
-            "since": since, "run_notes": s["run_notes"], "rounds": s["rounds"], "rows": s["rows"],
-            "rows_per_cause": s["rows_per_cause"], "avoidable_causes": list(AVOIDABLE),
-            "avoidable_rule": AVOIDABLE_RULE, "avoidable_rounds": s["avoidable_rounds"],
-            "avoidable_rows": s["avoidable_rows"],
-            "avoidable_round_share": round(s["avoidable_rounds"] / s["rounds"], 3) if s["rounds"] else None,
-            "avoidable_row_share": round(s["avoidable_rows"] / s["rows"], 3) if s["rows"] else None,
-            "unrecorded_rounds": s["unrecorded_rounds"], "malformed_rows": s["malformed_rows"],
-            "unreadable_notes": unreadable, "top_runs": top}, indent=1))
+        d = {"since": since}
+        d.update(s)
+        d.update({"avoidable_causes": list(AVOIDABLE), "avoidable_rule": AVOIDABLE_RULE,
+                  "avoidable_round_share": round(s["avoidable_rounds"] / s["recorded_rounds"], 3)
+                  if s["recorded_rounds"] else None,
+                  "avoidable_row_share": round(s["avoidable_rows"] / s["recorded_rows"], 3)
+                  if s["recorded_rows"] else None,
+                  "unreadable_notes": unreadable, "top_runs": top})
+        print(json.dumps(d, indent=1))
         return
     where = f"since {since}" if since else "in all run notes"
     print(f"rounds {where}: {plural(s['run_notes'], 'run note')}, {plural(s['rounds'], 'round')}, "
           f"{plural(s['rows'], 'row')}")
-    print("rows per cause:" + ("" if s["rows"] else " none"))
+    print("rounds per cause:" + ("" if s["rounds"] else " none"))
     for line in cause_lines(s):
         print(line)
     if s["malformed_rows"]:
         print(f"  ({s['malformed_rows']} malformed round row(s) not counted; run lint)")
     if unreadable:
         print(f"  ({unreadable} run note(s) could not be read)")
-    print(f"avoidable rounds: {s['avoidable_rounds']} of {s['rounds']}{share(s['avoidable_rounds'], s['rounds'])}"
-          f" ({AVOIDABLE_RULE})")
-    print(f"avoidable rows: {s['avoidable_rows']} of {s['rows']}{share(s['avoidable_rows'], s['rows'])}")
-    if s["unrecorded_rounds"]:
-        print(f"rounds with no recorded cause: {s['unrecorded_rounds']} (never counted as avoidable)")
+    for line in avoidable_lines(s):
+        print(line)
+    if s["recorded_rows"]:
+        print("verdicts (recorded rows): " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items()))
+        print("per reviewer (recorded rows):")
+        for w in s["reviewers"]:
+            print(f"  {printable(w['reviewer'])}: {plural(w['rows'], 'row')} ({w['avoidable_rows']} avoidable);"
+                  f" findings {w['findings']}, held {w['held']}, refuted {w['refuted']}"
+                  f"{share(w['refuted'], w['held'] + w['refuted'])}; "
+                  + ", ".join(f"{v} {n}" for v, n in w["verdicts"].items()))
     if top:
         print("runs with the most rounds:")
         for r in top:
@@ -983,7 +1235,8 @@ Write notes only through `fo.py lessons`; it computes each lesson's status from 
 
 - Before a run: `fo.py lessons recall --tags <kind>,<project>` and read `reviewer-priors.md`.
 - During a run: `fo.py lessons run-new ...`, fill the Routing table, and record each review round
-  with `fo.py lessons run-round` (one row per reviewer, with the cause of the round).
+  only with `fo.py lessons run-round` (one row per reviewer, with the cause of the round).
+  Do not add round rows by hand. To change a row, run `run-round` again with `--replace`.
 - After a run: answer the retro questions, then `reinforce`, `contradict` or `add`, `run-close`, `lint`.
 """
 
@@ -1041,8 +1294,9 @@ def similar(rule: str):
 def lint_run_tables(run_files) -> int:
     """Check the Timing and Rounds rows of every run note. A note with no Timing section is fine.
 
-    A Rounds row with a cause must have a valid cause and round. Rows with no cause (old notes,
-    hand rows) only get a hint: they stay valid and count as unrecorded."""
+    A Rounds row with a cause must have a valid cause, round and verdict, and keep the cause rules
+    (rule_problem and table_problems). Rows with no cause (old notes, hand rows) only get a hint:
+    they stay valid and count as unrecorded."""
     problems = 0
     for name in sorted(f for f in run_files if f.startswith("fo-run-") and f.endswith(".md")):
         p = os.path.join(RUNS, name)
@@ -1056,19 +1310,18 @@ def lint_run_tables(run_files) -> int:
             why = timing_problem(cells)
             if why:
                 print(f"{p}: timing row (line {n} of the Timing section) {why}"); problems += 1
-        header, rows = round_rows(body)
-        unrecorded = 0
-        for n, cells in rows:
-            key, why = classify_row(header, cells, n)
-            if key is None:
-                print(f"{p}: round row (line {n} of the Rounds section) {why}"); problems += 1
-            elif why == UNRECORDED:
-                unrecorded += 1
+        header, rows = parse_rows(body)
+        for lines, why in table_problems(rows):
+            where = (f" ({'line' if len(lines) == 1 else 'lines'} {', '.join(map(str, lines))} of the Rounds"
+                     " section)") if lines else ""
+            print(f"{p}: round row{where} {why}"); problems += 1
+        unrecorded = sum(1 for r in rows if not r["cause"])
         if unrecorded and "Cause" not in header:
             print(f"hint: {p}: {unrecorded} round row(s) and no Cause column; `rounds` counts them as "
                   f"{UNRECORDED}. Record new rounds with run-round: it adds the column.")
         elif unrecorded:
-            print(f"hint: {p}: {unrecorded} round row(s) with no cause; `rounds` counts them as {UNRECORDED}.")
+            print(f"hint: {p}: {unrecorded} round row(s) with no cause; `rounds` counts them as {UNRECORDED}."
+                  " To give one a cause, run run-round with --replace for its round and reviewer.")
     return problems
 
 
@@ -1154,29 +1407,47 @@ Example (a run with three stages):
 
 Purpose: count which review rounds were avoidable. Call it once per reviewer per round, as
 the round ends. Several reviewers in one round are several rows with the same --round.
-Each call adds one row to the Rounds table of the run note. run-close and `rounds` print
-the rows per cause and the avoidable rounds.
+Each call adds one row, with today's date, to the Rounds table of the run note. Do not add
+round rows by hand. run-close and `rounds` print the rounds per cause and the avoidable rounds.
+
+A second row for the same round and reviewer is refused (a retry cannot count twice). Pass
+--replace to change that row: values you give replace its cells, the other cells stay.
 
 Verdicts: """ + ", ".join(VERDICTS) + """
 
-Causes (pick the main reason this round was needed or what it found):
+Causes (what the round found):
 """ + "\n".join(f"  {c:<22} {CAUSE_HELP[c]}" for c in CAUSES) + """
+
+Rules:
+""" + "\n".join("  " + line for line in CAUSE_RULES) + """
 
 Avoidable causes: """ + ", ".join(AVOIDABLE) + """.
 Rule: """ + AVOIDABLE_RULE + """.
 
-Example (two reviewers, two rounds):
+Example (two reviewers, three rounds):
   fo.py lessons run-round 2026-11-20-demo-cache --round 1 --reviewer codex:gpt-6.1-sol \\
-      --verdict request_changes --cause first_review --findings 3 --held 2 --refuted 1
+      --verdict request_changes --cause first_review --findings 3 --held 2 --refuted 1 \\
+      --introduced 2 --preexisting 0 --fix-design yes
   fo.py lessons run-round 2026-11-20-demo-cache --round 1 --reviewer gemini-3-pro \\
       --verdict approve --cause first_review --findings 0
   fo.py lessons run-round 2026-11-20-demo-cache --round 2 --reviewer codex:gpt-6.1-sol \\
+      --verdict request_changes --cause fix_regression --findings 1 --held 1
+  fo.py lessons run-round 2026-11-20-demo-cache --round 2 --reviewer gemini-3-pro \\
+      --verdict approve --cause fix_regression --findings 0
+  fo.py lessons run-round 2026-11-20-demo-cache --round 3 --reviewer codex:gpt-6.1-sol \\
+      --verdict approve --cause final_approve
+  fo.py lessons run-round 2026-11-20-demo-cache --round 3 --reviewer gemini-3-pro \\
       --verdict approve --cause final_approve""",
     "rounds": """count review rounds per cause over all run notes (read only)
 
-Purpose: the week review. Prints the rows per cause, the avoidable rounds and the runs with
-the most rounds. A run counts by the date in its id (the day it started). Rows with no
-cause (old notes, hand rows) count as """ + UNRECORDED + """ and never as avoidable.
+Purpose: the week review. Prints the rounds per cause, the avoidable rounds, the verdicts,
+the counts per reviewer (rows, avoidable rows, findings, held, refuted) and the runs with
+the most rounds. With --since, a round counts when the newest Date of its rows is that
+day or later; a round with no Date (a hand row) counts by the date in its run id.
+
+The avoidable shares count recorded rounds and rows only. Rows with no cause (old notes,
+hand rows) count as """ + UNRECORDED + """: the output says how many, and they are in neither
+side of a share.
 
 Rule: """ + AVOIDABLE_RULE + """.
 
@@ -1221,9 +1492,15 @@ def parser() -> tuple:
     rr.add_argument("--cause", required=True, help="one of: " + ", ".join(CAUSES))
     for k in ("findings", "held", "refuted"):
         rr.add_argument(f"--{k}", help="a whole number, 0 or more")
-    rr.add_argument("--note", default="", help="free text, folded to one line")
+    rr.add_argument("--introduced", help="how many findings the change introduced (give with --preexisting)")
+    rr.add_argument("--preexisting", help="how many findings were there before the change (give with --introduced)")
+    rr.add_argument("--fix-design", dest="fix_design", choices=("yes", "no"),
+                    help="did the driver state the fix design before the fix")
+    rr.add_argument("--note", help="free text, folded to one line")
+    rr.add_argument("--replace", action="store_true",
+                    help="change this reviewer's row in this round; a new cause changes every row of the round")
     subs["run-close"].add_argument("id")
-    rd = subs["rounds"]; rd.add_argument("--since", help="only runs whose id date is this day or later (YYYY-MM-DD)")
+    rd = subs["rounds"]; rd.add_argument("--since", help="only rounds of this day or later (YYYY-MM-DD)")
     rd.add_argument("--json", action="store_true", help="print the counts as JSON")
     return ap, subs
 

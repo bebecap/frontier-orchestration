@@ -166,7 +166,8 @@ for an answer path that cannot be used.
 | `n_recalled` | `recall` only, the number of lessons shown: `0`, `1`, `2-5`, `6plus` |
 
 `run-round` and `rounds` are not in the schema 5 `subcommand` list. Their `fo_lessons` event has
-`ok` and no `subcommand`. No round number, verdict, cause, count or note is sent.
+`ok` and no `subcommand`. No round number, reviewer, verdict, cause, count, date, fix design
+or note is sent.
 
 **`fo_ask`**
 

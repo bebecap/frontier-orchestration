@@ -9,21 +9,32 @@ All notable changes to this project are listed here. The format follows
 ### Added
 
 - `fo.py lessons run-round RUN --round N --reviewer ID --verdict <approve|request_changes|no_verdict>
-  --cause CAUSE [--findings N] [--held N] [--refuted N] [--note TEXT]`: adds one row per reviewer
-  per round to the Rounds table of a run note, with the cause of the round from a closed list:
-  `first_review`, `fix_regression`, `original_defect`, `same_class`, `old_debt`,
-  `reviewer_disagreement`, `packet_error`, `no_verdict_rerun`, `final_approve`, `other`. A bad
-  value stops the command before it writes. New run notes have `Cause` and `Note` columns. In an
-  older note, `run-round` adds the two columns at the end of the header and keeps every hand row
-  as it is.
-- `fo.py lessons run-close` prints the rounds, the rows per cause and "avoidable rounds: N of M".
-  A round is avoidable when every row in it has cause `fix_regression`, `same_class`,
-  `packet_error` or `no_verdict_rerun`.
-- `fo.py lessons rounds [--since YYYY-MM-DD] [--json]`: read only. Counts the rows per cause, the
-  avoidable rounds and the runs with the most rounds over all run notes. Rows with no cause (old
-  notes, hand rows) count as `unrecorded`.
-- `fo.py lessons lint` reports a round row with an unknown cause or a bad round number. A run
-  with round rows and no cause gets a hint, not an error.
+  --cause CAUSE [--findings N] [--held N] [--refuted N] [--introduced N --preexisting N]
+  [--fix-design yes|no] [--note TEXT] [--replace]`: adds one row per reviewer per round, with
+  today's date, to the Rounds table of a run note. The cause is what the round found, from a
+  closed list: `first_review`, `fix_regression`, `incomplete_fix`, `same_class`,
+  `original_defect`, `old_debt`, `refuted_only`, `reviewer_disagreement`, `packet_error`,
+  `no_verdict`, `final_approve`, `other`. Every row of a round has the same cause. Round 1 is
+  always `first_review`. `no_verdict` goes only on a row with verdict `no_verdict`, and the rerun
+  keeps the round number. `final_approve` needs every row of the round to approve and no later
+  round. `refuted_only` needs 0 held. A second row for the same round and reviewer is refused;
+  `--replace` changes that row (and, with a new cause, every row of the round). A bad value
+  stops the command before it writes. New run notes have `Cause`, `Date` and `Note` columns. In
+  an older note, `run-round` adds the missing columns at the end of the header and keeps every
+  hand row as it is.
+- `fo.py lessons run-close` prints the rounds per cause, "avoidable rounds: N of M recorded" and
+  "avoidable rows: N of M recorded". A round is avoidable when its cause is `fix_regression`,
+  `incomplete_fix`, `same_class`, `packet_error` or `no_verdict`. Rounds and rows with no cause
+  are left out of both sides of a share, and the output says how many.
+- `fo.py lessons rounds [--since YYYY-MM-DD] [--json]`: read only. The week review: rounds per
+  cause, the avoidable shares over recorded rounds, the verdicts, the rows, avoidable rows,
+  findings, held, refuted and refuted share per reviewer, and the runs with the most rounds.
+  With `--since`, a round counts by the newest `Date` of its rows, else by the date in its run id.
+  A hand row next to a `run-round` row of the same round and reviewer is not counted.
+- `fo.py lessons lint` reports a round row with an unknown cause, verdict or round, a bad date,
+  a broken cause rule, two rows of one reviewer in one round, a round with two causes, and a
+  round after a `final_approve` round. A run with round rows and no cause gets a hint, not an
+  error.
 - Docs: `SKILL.md` (ship-gate loop and learning loop: record every round with `run-round`; sweep
   for the same defect class before a new round), `references/ledger.md` and
   `references/pipeline.md`.

@@ -245,9 +245,9 @@ refuter + confirmer, then a decider sizes only the work the code shows is missin
 RECALL -> budget rounds by change kind
   -> per round: blind cross-vendor review of ONE frozen commit,
      every finding labelled INTRODUCED or PRE-EXISTING
-  -> record each reviewer's row as the round ends: fo.py lessons run-round
-     (verdict and the cause of the round, from a closed list)
   -> the driver opens each cited line; a prescribed fix is a hypothesis
+  -> record each reviewer's row: fo.py lessons run-round (verdict, the cause of the
+     round from a closed list, held, refuted, introduced / pre-existing, fix design)
   -> a failing test per accepted finding, then the fix
   -> before the next round: sweep the code for the same defect class at other places
   -> prefer removing a mechanism to adding one late in a release
@@ -317,20 +317,24 @@ computes each lesson's status (candidate -> confirmed at 2 runs -> disputed when
    `reviewer-priors.md`. Put every lesson that applies into the plan and the prompts.
 2. **RECORD** during the run: `fo.py lessons run-new --id <YYYY-MM-DD>-<project>-<name>
    --project <project> --artefact <estimate-raw|estimate-verified|code|schedule|content|other>
-   --title "..."`. Fill the rounds table as it happens: reviewer and exact model id, verdict,
-   findings, how many held or were refuted when you opened the code. Record every round with
-   `fo.py lessons run-round RUN --round N --reviewer <exact id> --verdict
-   <approve|request_changes|no_verdict> --cause <cause>` as it happens, one row per reviewer.
-   Causes: `first_review`, `fix_regression`, `original_defect`, `same_class`, `old_debt`,
-   `reviewer_disagreement`, `packet_error`, `no_verdict_rerun`, `final_approve`, `other`.
+   --title "..."`. Record each review round only with `fo.py lessons run-round RUN --round N
+   --reviewer <exact id> --verdict <approve|request_changes|no_verdict> --cause <cause>`, one row
+   per reviewer, as the round ends. Do not add round rows by hand. Add `--findings`, `--held`,
+   `--refuted` (after you opened the code), `--introduced N --preexisting N` and
+   `--fix-design yes|no`. To change a row, run it again with `--replace`.
+   The cause is what the round found, and every row of a round has the same cause:
+   `first_review` (round 1, always), `fix_regression`, `incomplete_fix`, `same_class`,
+   `original_defect`, `old_debt`, `refuted_only`, `reviewer_disagreement`, `packet_error`,
+   `no_verdict` (only on a row with verdict `no_verdict`; the rerun keeps the round number),
+   `final_approve` (the last round only), `other`. The rules: `fo.py lessons run-round --help`.
    Before a new round, sweep for the same defect class at other places, so the next round does
    not find it (`same_class`). Record stage times with `fo.py lessons run-time` (§9).
 3. **RETRO** before you report done: what converged it, what wasted rounds, what slipped past
    every reviewer, which prior was wrong. Turn each answer into `reinforce`, `contradict` or
    `add` (in that order of preference), then `run-close` and `lint`. `run-close` prints the
-   rounds per cause and the avoidable rounds (every row of the round is `fix_regression`,
-   `same_class`, `packet_error` or `no_verdict_rerun`). Over a week: `fo.py lessons rounds
-   --since <YYYY-MM-DD>`.
+   rounds per cause and the avoidable rounds (the cause is `fix_regression`, `incomplete_fix`,
+   `same_class`, `packet_error` or `no_verdict`). Over a week: `fo.py lessons rounds --since
+   <YYYY-MM-DD>`: shares over the recorded rounds, verdicts, and counts per reviewer.
 
 A lesson is about how to orchestrate models, never a project fact. No evidence, no lesson. No
 secrets, tokens, emails or customer content in the ledger. Command details:
