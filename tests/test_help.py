@@ -41,6 +41,8 @@ CASES = {
     "ask": ["ask", "claude", "--prompt", "say hi"],
     "review": ["review", "--reviewers", "codex,gemini", "--prompt", "say hi"],
     "route": ["route", "--demo"],
+    "policy": ["policy", "--json"],
+    "triage": ["triage", "answer.md", "--json"],
     "plan": ["plan", "tasks.json", "--json"],
     "eval": ["eval", "all"],
     "refresh": ["refresh", "--wait", "--upgrade"],

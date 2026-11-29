@@ -14,6 +14,7 @@ import unittest
 
 from helpers import FO, clean_env, read_text
 
+import fo_policy
 import fo_review
 
 SLEEP_S = 1.5
@@ -123,8 +124,12 @@ class ReviewParallel(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         a = read_text(os.path.join(self.box.marks, "m1.stdin"))
         b = read_text(os.path.join(self.box.marks, "m2.stdin"))
-        self.assertEqual(a, "the packet\nline two\n")
+        # The label block (fo.py review --labels, the default) goes after the packet.
+        self.assertEqual(a, "the packet\nline two\n\n" + fo_policy.LABELS_BLOCK + "\n")
         self.assertEqual(a, b)
+        p = self.box.run("--reviewers", "codex:m3", "--prompt-file", "packet.md", "--no-labels")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(read_text(os.path.join(self.box.marks, "m3.stdin")), "the packet\nline two\n")
 
     def test_status_is_per_reviewer(self):
         p = self.box.run("--reviewers", "codex:good,codex:fail1", "--prompt", "x")

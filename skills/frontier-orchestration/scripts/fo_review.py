@@ -11,6 +11,10 @@ process group per call.
 Every reviewer gets the same prompt, through one private temp file (mode 0600) that is removed at
 the end. No reviewer sees another's answer. A reviewer of the producer's own vendor does not count
 as the independent review; that rule stays the caller's duty.
+
+The review policy (fo_policy) sets the default timeout and effort, checks --round against the
+round cap before any child starts, and adds the finding label block to the prompt (--labels, the
+default). It never drops a reviewer that the caller listed: it only advises a count on stderr.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import tempfile
 import time
 
 import fo_config
+import fo_policy
 import fo_providers
 
 MAX_REVIEWERS = 4
@@ -38,11 +43,17 @@ POLL_S = 0.05
 # last guard for a child that hangs anyway; it is not the review timeout.
 PARENT_MARGIN_S = 60
 STOP_GRACE_S = 10
-VALUE_FLAGS = ("--reviewers", "--prompt-file", "--prompt", "--cwd", "--effort", "--timeout", "--out-dir")
+VALUE_FLAGS = ("--reviewers", "--prompt-file", "--prompt", "--cwd", "--effort", "--timeout", "--out-dir",
+               "--profile", "--round", "--over-cap")
+BOOL_FLAGS = ("--json", "--labels", "--no-labels")
 
 
 class Refused(Exception):
     """A usage problem found before any child starts."""
+
+
+class Stop(Refused):
+    """A round above the round cap: the STOP text is the whole message (no "review refused:")."""
 
 
 def err(msg: str) -> None:
@@ -50,12 +61,12 @@ def err(msg: str) -> None:
 
 
 def parse_args(args: list) -> dict:
-    opts = {"--json": False}
+    opts = {f: False for f in BOOL_FLAGS}
     i = 0
     while i < len(args):
         a = args[i]
-        if a == "--json":
-            opts["--json"] = True
+        if a in BOOL_FLAGS:
+            opts[a] = True
             i += 1
         elif a in VALUE_FLAGS:
             if i + 1 >= len(args):
@@ -110,10 +121,55 @@ def read_prompt(opts: dict) -> str:
     return prompt
 
 
-def check(opts: dict) -> dict:
+def policy_checks(opts: dict, plan: dict, cfg: dict) -> dict:
+    """The profile, the round cap and the label flags. Returns the policy in effect. The stderr
+    lines it wants go to plan["notices"]; they print only after every check passed."""
+    if opts["--labels"] and opts["--no-labels"]:
+        raise Refused("--labels and --no-labels cannot both be given")
+    plan["labels"] = not opts["--no-labels"]
+    why = fo_policy.flag_profile_problem(opts.get("--profile"))
+    if why:
+        raise Refused(why)
+    n = None
+    if opts.get("--round") is not None:
+        n = fo_policy.parse_round(opts["--round"])
+        if n is None:
+            raise Refused(f"--round must be a whole number of 1 or more (at most {fo_policy.MAX_ROUND})")
+    reason = opts.get("--over-cap")
+    if reason is not None and n is None:
+        raise Refused("--over-cap needs --round")
+    if reason is not None and not reason.strip():
+        raise Refused("--over-cap needs a reason")
+    pol = fo_policy.resolve(cfg, fo_config.read_file(), os.environ, opts.get("--profile"))
+    plan["notices"] = []
+    if n is not None:
+        cap, where = pol["max_rounds"], fo_policy.round_check(n, pol)
+        if where == "over" and reason is None:
+            raise Stop(fo_policy.stop_text(n, pol))
+        if where != "over" and reason is not None:
+            raise Refused(f"--over-cap is only for a round above the round cap {cap}")
+        if where == "over":
+            plan["notices"].append(f"over cap: round {n} is above the round cap {cap}; going on because: "
+                                   + " ".join(reason.split())[:200])
+        elif where == "last":
+            plan["notices"].append(fo_policy.last_round_text(n, pol))
+    return pol
+
+
+def check(opts: dict, cfg: dict | None = None) -> dict:
     """Every usage check, before a file is written or a child starts."""
     plan = {"reviewers": parse_reviewers(opts.get("--reviewers"))}
+    pol = policy_checks(opts, plan, cfg if cfg is not None else fo_config.load())
+    knobs = pol["knobs"]
+    n_two, n_high = knobs["reviewers_two"], knobs["reviewers_two_high"]
+    if len(plan["reviewers"]) > n_two:  # advice only: every listed reviewer runs
+        high = f" ({n_high} when stakes >= {fo_policy.HIGH_STAKES:.2f})" if n_high != n_two else ""
+        k = len(plan["reviewers"])
+        plan["notices"].append(f"profile {pol['profile']} advises {fo_policy.plural(n_two, 'reviewer')}{high}; "
+                               f"{k} are listed; all {k} run")
     effort = opts.get("--effort")
+    if effort is None:
+        effort = knobs["effort_cap"]  # None for frontier: no effort flag, as before profiles
     if effort is not None and not SAFE_VALUE.fullmatch(effort):
         raise Refused("--effort may have only letters, digits, '.', '-' and '_', and must not start with '-'")
     plan["effort"] = effort
@@ -122,7 +178,7 @@ def check(opts: dict) -> dict:
         raise Refused(f"--cwd {cwd} is not an existing folder")
     plan["cwd"] = os.path.abspath(cwd) if cwd is not None else None  # absolute: never read as a flag
     try:
-        timeout = int(opts.get("--timeout", fo_providers.ASK_TIMEOUT_S))
+        timeout = int(opts.get("--timeout", knobs["review_timeout_s"]))
         if timeout <= 0:
             raise ValueError
     except ValueError:
@@ -136,7 +192,10 @@ def check(opts: dict) -> dict:
         if why:
             raise Refused(f"--out-dir {out_dir} {why}")
     plan["out_dir"] = out_dir
-    plan["prompt"] = read_prompt(opts)
+    prompt = read_prompt(opts)
+    if plan["labels"]:
+        prompt = prompt.rstrip("\n") + "\n\n" + fo_policy.LABELS_BLOCK + "\n"
+    plan["prompt"] = prompt
     return plan
 
 
@@ -272,15 +331,21 @@ def result(k: dict, vendor: str, model: str | None, planned_out: str) -> tuple[d
     return row, (tail or "").strip()[-400:]
 
 
-def run(args: list, entry: str, stats: dict | None = None) -> int:
+def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None = None) -> int:
     """Run the review. When every reviewer ended, put rows and wall into stats (for the parent's
-    telemetry). A refusal, a stop, or a reviewer that refused its answer path leaves stats empty."""
+    telemetry). A refusal, a stop, or a reviewer that refused its answer path leaves stats empty.
+    cfg: the config in effect (default: fo_config.load())."""
     try:
         opts = parse_args(args)
-        plan = check(opts)
+        plan = check(opts, cfg)
+    except Stop as e:  # a round above the cap: no child starts, no event
+        err(str(e))
+        return 1
     except Refused as e:
         err(f"review refused: {e}")
         return 1
+    for line in plan["notices"]:
+        err(line)
     try:
         folder = answers_dir(plan["out_dir"])
     except OSError as e:  # a race after check(), or a broken state folder

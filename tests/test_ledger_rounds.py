@@ -440,9 +440,9 @@ class RoundsCommand(Base):
         self.old_note(home, run="2026-11-19-demo-old",
                       text=OLD_NOTE.replace(HAND_ROWS, HAND_ROWS + "| 2 | codex m | pass | 0 | 0 | 0 | - | - |\n"))
         self.new_run(home, "2026-11-01-demo-early")
-        for n in (1, 2, 3, 4, 5, 6, 7):
+        for n in (1, 2, 3, 4, 5, 6, 7):  # round 7 is above the default round cap 6
             self.round(home, n, "codex", "request_changes", "first_review" if n == 1 else "packet_error",
-                       run="2026-11-01-demo-early")
+                       *(("--over-cap", "demo reason") if n > 6 else ()), run="2026-11-01-demo-early")
         # Date the early rounds before the window: a round counts by the newest Date of its rows.
         path = note_path(home, "2026-11-01-demo-early")
         write(path, read_text(path).replace(f"| {TODAY} |", "| 2026-11-02 |"))
@@ -463,6 +463,7 @@ class RoundsCommand(Base):
                 "avoidable rounds: 1 of 4 recorded (25%); 2 rounds with no cause not counted",
                 "avoidable rows: 1 of 6 recorded (17%); 3 rows with no cause not counted",
                 f"rule: {RULE}",
+                "over the round cap 6 (profile frontier): 0 runs, 0 rounds",
                 "verdicts (recorded rows): approve 2, request_changes 4, no_verdict 0",
                 "per reviewer (recorded rows):",
                 "  codex: 4 rows (1 avoidable); findings 0, held 0, refuted 0; approve 1, request_changes 3, no_verdict 0",
@@ -497,6 +498,8 @@ class RoundsCommand(Base):
                              ["2026-11-01-demo-early", "2026-11-18-demo-new", "2026-11-19-demo-old"])
             d2 = json.loads(self.fo(iso.home, "rounds", "--since", TODAY, "--json").stdout)
             self.assertEqual((d2["run_notes"], d2["rounds"], d2["avoidable_rounds"]), (1, 4, 1))
+            self.assertEqual((d["max_rounds"], d["profile"], d["runs_over_cap"], d["rounds_over_cap"]),
+                             (6, "frontier", 1, 1))
 
     def test_empty_ledger_and_bad_since(self):
         with Isolated() as iso:

@@ -29,7 +29,9 @@ Usage: fo.py lessons <command> (stdlib only)
     run-time   RUN --stage STAGE --seconds N [--note "..."]
     run-round  RUN --round N --reviewer ID --verdict VERDICT --cause CAUSE
                [--findings N] [--held N] [--refuted N] [--introduced N --preexisting N]
-               [--fix-design yes|no] [--note "..."] [--replace]
+               [--fix-design yes|no] [--note "..."] [--replace] [--over-cap "..."]
+               (a round above the round cap of fo.py policy needs --over-cap "REASON"; the reason
+               goes into the Note cell after "over cap: ")
     run-close  RUN
     rounds     [--since YYYY-MM-DD] [--json]                (read only)
     lint
@@ -50,8 +52,14 @@ import re
 import sys
 import tempfile
 
+import fo_policy
+
 ROOT = LESSONS = RUNS = LOG = ""
 LOG_INSIDE = True
+# The round cap that run-round enforces and rounds reports. fo.py sets it from the policy in effect
+# (set_round_cap); None (a direct call of main) means no cap.
+ROUND_CAP = None
+ROUND_CAP_PROFILE = None
 LOG_HEADER = "# frontier-orchestration ledger log\n\nNewest entries first.\n\n"
 
 
@@ -63,6 +71,12 @@ def configure(root: str, log: str) -> None:
     RUNS = os.path.join(ROOT, "runs")
     LOG = os.path.abspath(os.path.expanduser(log))
     LOG_INSIDE = os.path.dirname(LOG) == ROOT
+
+
+def set_round_cap(cap, profile) -> None:
+    """The round cap of the policy in effect. Called by fo.py after configure()."""
+    global ROUND_CAP, ROUND_CAP_PROFILE
+    ROUND_CAP, ROUND_CAP_PROFILE = cap, profile
 KINDS = ["routing", "reviewer-prior", "review-loop", "fix-design", "verification",
          "estimating", "scheduling", "harness", "release"]
 ARTEFACTS = ["estimate-raw", "estimate-verified", "code", "schedule", "content", "other"]
@@ -915,18 +929,25 @@ def counted_rounds(body: str, since=None, fallback_day=None) -> tuple:
     return rounds, malformed
 
 
-def round_summary(bodies: list, runs=None, since=None) -> dict:
+def round_summary(bodies: list, runs=None, since=None, cap=None) -> dict:
     """Counts over the Rounds tables of the given note texts. runs, when given, names each text
-    (and gives the fallback day for since: the date at the start of the run id)."""
+    (and gives the fallback day for since: the date at the start of the run id). With cap, also
+    the runs and the rounds above that round cap (a round key that is not a number never counts)."""
     keys = CAUSES + (MIXED, UNRECORDED)
     out = {"run_notes": 0, "rounds": 0, "rows": 0, "recorded_rounds": 0, "recorded_rows": 0,
            "unrecorded_rounds": 0, "unrecorded_rows": 0, "avoidable_rounds": 0, "avoidable_rows": 0,
            "rounds_per_cause": {c: 0 for c in keys}, "rows_per_cause": {c: 0 for c in CAUSES + (UNRECORDED,)},
            "verdicts": {v: 0 for v in VERDICTS}, "reviewers": {}, "malformed_rows": 0, "per_run": []}
+    if cap is not None:
+        out.update(runs_over_cap=0, rounds_over_cap=0)
     for i, body in enumerate(bodies):
         fallback = valid_day(runs[i][:10]) if runs is not None else None
         rounds, bad = counted_rounds(body, since, fallback)
         out["malformed_rows"] += bad
+        if cap is not None:
+            over = sum(1 for k in rounds if isinstance(k, int) and k > cap)
+            out["rounds_over_cap"] += over
+            out["runs_over_cap"] += over > 0
         avoidable = 0
         for rs in rounds.values():
             cause = round_cause(rs)
@@ -1051,6 +1072,21 @@ def refuse_round(why: str):
     raise InputRefused(f"{why}. Nothing was written.")
 
 
+def replace_target(body: str, n: int, reviewer: str):
+    """The row that run-round --replace changes: the last good row of this round and reviewer."""
+    _, rows = parse_rows(body)
+    me = {"key": n, "reviewer": reviewer}
+    mine = [r for r in rows if not r["bad"] and same_reviewer(r, me)]
+    return mine[-1] if mine else None
+
+
+def row_note(body: str, row: dict) -> str:
+    """The Note cell of one parsed row ("" when the table has no Note column or the row is short)."""
+    header = split_cells(rounds_block(body)[1][rounds_block(body)[2]])
+    i = header.index("Note") if "Note" in header else None
+    return row["cells"][i] if i is not None and i < len(row["cells"]) else ""
+
+
 def write_round_row(body: str, a, n: int, values: dict) -> tuple:
     """(new body, number of rows whose cause changed) with this reviewer's row added or replaced.
 
@@ -1063,7 +1099,7 @@ def write_round_row(body: str, a, n: int, values: dict) -> tuple:
     rows = [r for r in rows if not r["bad"]]
     me = {"key": n, "reviewer": values["Reviewer"]}
     mine = [r for r in rows if same_reviewer(r, me)]
-    target = mine[-1] if (a.replace and mine) else None
+    target = mine[-1] if (a.replace and mine) else None  # the same row that replace_target() picks
     if a.replace and target is None:
         refuse_round(f"round {n} has no row for this reviewer to replace. Leave out --replace to add one")
     if not a.replace and mine and norm_verdict(mine[-1]["verdict"]) != "no_verdict":
@@ -1134,6 +1170,16 @@ def cmd_run_round(a):
     why = rule_problem(n, a.verdict, a.cause, counts["held"], dash="--")
     if why:
         raise InputRefused(why)
+    reason = None
+    if a.over_cap is not None:
+        reason = one_line(a.over_cap).replace("|", "/")
+        if not reason:
+            raise InputRefused("--over-cap needs a reason")
+        if ROUND_CAP is None:
+            raise InputRefused("--over-cap is only for a round above the round cap, and no round cap is set")
+        if n <= ROUND_CAP:
+            raise InputRefused(f"--over-cap is only for a round above the round cap {ROUND_CAP}")
+    above = ROUND_CAP is not None and n > ROUND_CAP
     values = {"Round": str(n), "Reviewer": reviewer, "Verdict": a.verdict, "Cause": a.cause, "Date": today()}
     for k in ("findings", "held", "refuted"):
         if counts[k] is not None:
@@ -1142,19 +1188,35 @@ def cmd_run_round(a):
         values["Introduced / pre-existing"] = f"{counts['introduced']} / {counts['preexisting']}"
     if a.fix_design is not None:
         values["Fix design given"] = a.fix_design
-    if a.note:
-        values["Note"] = one_line(a.note).replace("|", "/")
+    note = one_line(a.note).replace("|", "/") if a.note else ""
+    if note:
+        values["Note"] = note
     with FolderLock():
         ensure_run(a.id)
         p = os.path.join(RUNS, f"fo-run-{a.id}.md")
         meta, body = read_note(p)
+        if above:
+            target = replace_target(body, n, reviewer) if a.replace else None
+            old = row_note(body, target) if target is not None else ""
+            kept = old.startswith(fo_policy.OVER_CAP_PREFIX)
+            if reason is None and not kept:
+                raise InputRefused(fo_policy.STOP_TEXT.format(n=n, cap=ROUND_CAP, profile=ROUND_CAP_PROFILE)
+                                   + " Nothing was written.")
+            if kept:  # the prefix and the old reason are never lost
+                extra = [x for x in (reason, note) if x]
+                if extra:
+                    values["Note"] = "; ".join([old] + extra)
+            else:
+                values["Note"] = fo_policy.OVER_CAP_PREFIX + reason + (f"; {note}" if note else "")
         body, moved = write_round_row(body, a, n, values)
         meta["updated"] = today()
         atomic_write(p, render(meta, body))
         log_entry(f"frontier-orchestration run {a.id} round {n}",
                   [f"Run: {run_link(a.id)}", f"Reviewer: {reviewer}", f"Verdict: {a.verdict}", f"Cause: {a.cause}"]
-                  + (["Replaced: yes"] if a.replace else []))
+                  + (["Replaced: yes"] if a.replace else []) + (["Over cap: yes"] if above else []))
     print(a.id, "round", n, a.verdict, a.cause)
+    if above:
+        print(f"over cap: round {n} is above the round cap {ROUND_CAP} (profile {ROUND_CAP_PROFILE})")
     if moved:
         print(f"round {n} cause is now {a.cause} on {plural(moved + 1, 'row')}")
 
@@ -1181,7 +1243,9 @@ def cmd_rounds(a):
             unreadable += 1
             continue
         runs.append(name[len("fo-run-"):-len(".md")])
-    s = round_summary(bodies, runs, since)
+    s = round_summary(bodies, runs, since, ROUND_CAP)
+    over = {"max_rounds": ROUND_CAP, "profile": ROUND_CAP_PROFILE,
+            "runs_over_cap": s.pop("runs_over_cap", None), "rounds_over_cap": s.pop("rounds_over_cap", None)}
     top = sorted((r for r in s.pop("per_run") if r["rounds"]), key=lambda r: (-r["rounds"], r["run"]))[:5]
     if a.json:
         d = {"since": since}
@@ -1192,6 +1256,7 @@ def cmd_rounds(a):
                   "avoidable_row_share": round(s["avoidable_rows"] / s["recorded_rows"], 3)
                   if s["recorded_rows"] else None,
                   "unreadable_notes": unreadable, "top_runs": top})
+        d.update(over)
         print(json.dumps(d, indent=1))
         return
     where = f"since {since}" if since else "in all run notes"
@@ -1206,6 +1271,9 @@ def cmd_rounds(a):
         print(f"  ({unreadable} run note(s) could not be read)")
     for line in avoidable_lines(s):
         print(line)
+    if ROUND_CAP is not None:
+        print(f"over the round cap {ROUND_CAP} (profile {ROUND_CAP_PROFILE}): "
+              f"{plural(over['runs_over_cap'], 'run')}, {plural(over['rounds_over_cap'], 'round')}")
     if s["recorded_rows"]:
         print("verdicts (recorded rows): " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items()))
         print("per reviewer (recorded rows):")
@@ -1413,6 +1481,10 @@ round rows by hand. run-close and `rounds` print the rounds per cause and the av
 A second row for the same round and reviewer is refused (a retry cannot count twice). Pass
 --replace to change that row: values you give replace its cells, the other cells stay.
 
+A round above the round cap (fo.py policy; default 6) is refused with a STOP message unless you
+pass --over-cap "REASON". The reason goes into the Note cell as "over cap: REASON". A --replace
+of such a row keeps that Note and does not need the reason again.
+
 Verdicts: """ + ", ".join(VERDICTS) + """
 
 Causes (what the round found):
@@ -1448,6 +1520,8 @@ day or later; a round with no Date (a hand row) counts by the date in its run id
 The avoidable shares count recorded rounds and rows only. Rows with no cause (old notes,
 hand rows) count as """ + UNRECORDED + """: the output says how many, and they are in neither
 side of a share.
+
+It also prints the runs and the rounds above the round cap in effect (fo.py policy).
 
 Rule: """ + AVOIDABLE_RULE + """.
 
@@ -1499,6 +1573,8 @@ def parser() -> tuple:
     rr.add_argument("--note", help="free text, folded to one line")
     rr.add_argument("--replace", action="store_true",
                     help="change this reviewer's row in this round; a new cause changes every row of the round")
+    rr.add_argument("--over-cap", dest="over_cap",
+                    help="the reason to record a round above the round cap (stored in Note after 'over cap: ')")
     subs["run-close"].add_argument("id")
     rd = subs["rounds"]; rd.add_argument("--since", help="only rounds of this day or later (YYYY-MM-DD)")
     rd.add_argument("--json", action="store_true", help="print the counts as JSON")

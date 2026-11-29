@@ -153,7 +153,7 @@ class ForcedTransport(unittest.TestCase):
             signed_in_clis(os.path.join(iso.home, "bin"))
             fo_config.write_file({"providers": {"codex": {"command": "codex exec --sandbox workspace-write -"}}})
             env = clean_env(iso.home, PATH=os.path.join(iso.home, "bin") + ":/usr/bin:/bin", FO_TUI="plain")
-            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n1,2\n2\n\n", capture_output=True,
+            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n1,2\n2\n\n\n", capture_output=True,
                                text=True, env=env, timeout=60)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertNotIn("command", fo_config.read_file()["providers"]["codex"])

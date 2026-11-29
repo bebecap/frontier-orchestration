@@ -2,7 +2,7 @@
 
 Resolution order for every value (first wins):
     1. command-line flags (handled by the caller)
-    2. environment variables (FO_*, plus DO_NOT_TRACK and TYPESAFE_BASE_URL)
+    2. environment variables (FO_*, for example FO_PROFILE, plus DO_NOT_TRACK and TYPESAFE_BASE_URL)
     3. the config file: $FO_CONFIG, else $XDG_CONFIG_HOME/frontier-orchestration/config.json,
        else ~/.config/frontier-orchestration/config.json
     4. the defaults below
@@ -18,6 +18,8 @@ import json
 import os
 import shlex
 import tempfile
+
+import fo_policy
 
 APP = "frontier-orchestration"
 VERSION = "0.1.1"
@@ -138,6 +140,8 @@ DEFAULTS = {
         "enabled": None,
         "schema": None,
     },
+    # Review policy (fo_policy): a profile and the knobs that may override it. null = the profile's value.
+    "policy": {"profile": fo_policy.DEFAULT_PROFILE, "max_rounds": None, "fix_floor": None, "fix_order": None},
 }
 
 
@@ -227,6 +231,8 @@ def env_overrides() -> dict:
     # (fo.py telemetry on / setup), so an environment variable can never override an opt-out.
     if env.get("FO_TELEMETRY") and _falsy(env["FO_TELEMETRY"]):
         over["telemetry"] = {"enabled": False}
+    if env.get("FO_PROFILE", "").strip():
+        over["policy"] = {"profile": env["FO_PROFILE"].strip().lower()}
     return over
 
 
@@ -333,8 +339,15 @@ def validate_ledger(cfg: dict) -> None:
                 raise ConfigError(problem)
 
 
+def validate_policy(cfg: dict) -> None:
+    problem = fo_policy.section_problem(cfg.get("policy"))
+    if problem:
+        raise ConfigError(problem)
+
+
 def validate(cfg: dict) -> None:
     validate_ledger(cfg)
+    validate_policy(cfg)
     backend = cfg["jev"].get("backend")
     if backend not in JEV_BACKENDS and backend != "custom":
         raise ConfigError(f"jev.backend must be one of {', '.join(list(JEV_BACKENDS) + ['custom'])}, not {backend!r}")

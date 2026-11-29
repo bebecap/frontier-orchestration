@@ -31,7 +31,7 @@ class InstallerSendsOneCleanEvent(unittest.TestCase):
         env = clean_env(home, PATH=os.path.join(home, "bin") + ":/usr/bin:/bin", FO_TUI="plain",
                         FO_TELEMETRY_ENDPOINT=url)
         # engine none; providers (1,2 = Claude + Codex); telemetry YES; default ledger
-        return subprocess.run([sys.executable, "-I", FO, "install"], input=f"4\n{providers}\n1\n\n",
+        return subprocess.run([sys.executable, "-I", FO, "install"], input=f"4\n{providers}\n1\n\n\n",
                               capture_output=True, text=True, env=env, timeout=60)
 
     def wait_requests(self, srv, n, timeout=8.0):

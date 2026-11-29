@@ -214,7 +214,9 @@ class Render(unittest.TestCase):
             p = run_fo(iso.home, "route", "--demo", env_extra={"FO_JEV_BACKEND": "off"})
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertTrue(p.stdout.startswith(DEMO_OFF_TABLE + "\n"), p.stdout)
-            self.assertTrue(p.stdout.endswith("  arithmetic_audit: review tests, effort low\n"), p.stdout)
+            self.assertTrue(p.stdout.endswith("  arithmetic_audit: review tests, effort low\n\n"
+                                              "policy: profile frontier (default); review two = 2 reviewers; "
+                                              "max rounds 6; fix floor medium\n"), p.stdout)
 
 
 if __name__ == "__main__":

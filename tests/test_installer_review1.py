@@ -50,7 +50,7 @@ class EngineSwitchDoesNotLeakTheKey(unittest.TestCase):
             fo_config.write_file({"jev": {"backend": "openjev", "base_url": old.url, "allow_insecure_http": True}})
             env = clean_env(iso.home, PATH=os.path.join(iso.home, "bin") + ":/usr/bin:/bin", FO_TUI="plain",
                             TYPESAFE_API_KEY="fake-key-0123456789", TYPESAFE_BASE_URL=new.url)
-            p = subprocess.run([sys.executable, "-I", FO, "install"], input="1\n1\n1\n2\n\n",
+            p = subprocess.run([sys.executable, "-I", FO, "install"], input="1\n1\n1\n2\n\n\n",
                                capture_output=True, text=True, env=env, timeout=60)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(old.requests, [], "the TypeSafe key went to the previous engine's server")
@@ -295,7 +295,7 @@ class Round3(unittest.TestCase):
             signed_in_clis(b)
             fo_config.write_file({"providers": {"gemini": {"via": "gemini-cli", "model": "gemini-4-argon"}}})
             env = clean_env(iso.home, PATH=b + ":/usr/bin:/bin", FO_TUI="plain")
-            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n3\n2\n\n",
+            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n3\n2\n\n\n",
                                capture_output=True, text=True, env=env, timeout=60)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             g = read_json(os.path.join(iso.home, ".config", "frontier-orchestration", "config.json"))["providers"]["gemini"]
@@ -506,7 +506,7 @@ class Round6(unittest.TestCase):
                     "def boom(): raise OSError(28, 'No space left on device')\n"
                     "fo_lessons.require_vault = boom\n"
                     "sys.exit(fo_install.run_installer())") % os.path.dirname(fo_install.__file__)
-            p = subprocess.run([sys.executable, "-c", code], input="4\n1\n2\n\n", capture_output=True, text=True,
+            p = subprocess.run([sys.executable, "-c", code], input="4\n1\n2\n\n\n", capture_output=True, text=True,
                                env=env, timeout=60)
             self.assertNotEqual(p.returncode, 0)
             cfg = read_json(os.path.join(iso.home, ".config", "frontier-orchestration", "config.json"))
@@ -600,7 +600,7 @@ class Round7(unittest.TestCase):
             chosen = os.path.join(iso.home, "env-ledger")
             env = clean_env(iso.home, PATH=os.path.join(iso.home, "bin") + ":/usr/bin:/bin", FO_TUI="plain",
                             FO_LEDGER=chosen)
-            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n1\n2\n\n", capture_output=True,
+            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n1\n2\n\n\n", capture_output=True,
                                text=True, env=env, timeout=60)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertTrue(os.path.isdir(os.path.join(chosen, "lessons")), "the ledger in effect was not set up")
