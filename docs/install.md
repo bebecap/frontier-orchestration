@@ -65,7 +65,7 @@ plugin folder that holds `skills/frontier-orchestration/`.
 python3 -I skills/frontier-orchestration/scripts/fo.py install
 ```
 
-The installer asks four questions. It writes the answers to
+The installer asks five questions. It writes the answers to
 `~/.config/frontier-orchestration/config.json`. It never writes a key to that file.
 
 1. **Decision engine.** TypeSafe Jev, OpenJev on this machine, OpenJev hosted on Codiv, or no
@@ -74,7 +74,9 @@ The installer asks four questions. It writes the answers to
    least one must be installed and signed in. The installer checks this and shows how to sign
    in.
 3. **Telemetry.** Yes or no. See [telemetry.md](telemetry.md).
-4. **Ledger folder.** The folder for lessons and runs. The default is
+4. **Review profile.** `frontier` (the default), `fast` or `cheap`. See
+   [cost.md](cost.md) for the knobs of each profile.
+5. **Ledger folder.** The folder for lessons and runs. The default is
    `~/.local/share/frontier-orchestration/ledger`. Give a full path that starts with `/` or `~`.
    The installer refuses a relative path, because it would depend on the folder you run the
    command from.
@@ -269,14 +271,15 @@ fo.py config set policy.fix_order '["introduced","pre-existing"]'   # the two or
 fo.py policy                                       # the policy in effect, and where it came from
 ```
 
-`config set` checks the whole config after the change. With two broken keys (for example a
+`config set` checks the whole config after the change. It refuses `null` for a whole section
+(for example `config set policy null`), because no command could read that file. With two broken keys (for example a
 relative `ledger.path` and a relative `ledger.log`), fix both in one call as above. Spaces around
 a path value are removed before it is checked, saved and used.
 
 Environment overrides: `FO_CONFIG`, `FO_JEV_BACKEND`, `FO_JEV_BASE_URL`, `FO_JEV_MODEL`,
 `FO_LEDGER`, `FO_LEDGER_LOG`, `FO_TELEMETRY`, `FO_PROFILE` (the review profile: `cheap`, `fast`
 or `frontier`; a `--profile` flag wins over it, and it wins over the config; any other value is a
-config error), `TYPESAFE_BASE_URL` (typesafe engine only),
+config error, but only for a command that reads the policy without `--profile`), `TYPESAFE_BASE_URL` (typesafe engine only),
 `DO_NOT_TRACK`, `FO_OPENJEV_URL` (where `fo.py install` looks for OpenJev on this machine, waits
 for it and saves it as `jev.base_url`; `https://`, or `http://` to `127.0.0.1`, `localhost` or
 `[::1]`, with a valid port and no user name; scheme and host may be in any case, but

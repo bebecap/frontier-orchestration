@@ -61,7 +61,9 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   as the independent review.
 - `--profile cheap|fast|frontier` (default: `FO_PROFILE`, then `policy.profile` in the config,
   then `frontier`) sets the default `--timeout` (1800, 900 or 1800 s) and the default `--effort`
-  (`medium`, `low` or none). An explicit `--timeout` or `--effort` wins. When you list more
+  (`medium`, `low` or none). An explicit `--timeout` or `--effort` wins. Only Codex and Gemini
+  through `agy` take an effort. The Claude CLI and the `gemini` CLI have no effort flag, so they
+  use their own default; when an effort is set, one stderr line names those reviewers. When you list more
   reviewers than the profile asks for, one stderr line says so (`profile cheap advises 1 reviewer
   (2 when stakes >= 0.80); 2 are listed; all 2 run`). No reviewer is dropped.
 - `--round N` checks the round against the round cap of the profile (`fo.py policy`). Above the

@@ -107,7 +107,8 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
 
 Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--profile P`, `--round N`,
 `--over-cap REASON`, `--labels` (default) or `--no-labels`, `--json`. The profile sets the
-default timeout and effort. `--round N` above the round cap stops before any reviewer starts.
+default timeout and effort. Only Codex and Gemini through `agy` take an effort; for Claude and
+the `gemini` CLI one stderr line says that the effort is not passed. `--round N` above the round cap stops before any reviewer starts.
 `--labels` asks each reviewer for `FINDING` and `VERDICT` lines that `fo.py triage` sorts into
 `fix now` and `deferred` (see the
 [pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles)).

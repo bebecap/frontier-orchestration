@@ -40,9 +40,13 @@ results.
 
 - The tier cap applies after the independence filter. It never relaxes the independence rule,
   REJECT or ESCALATE. A cap that would leave a task with no candidate keeps the lowest-tier
-  candidates, and `why` says so. A model that is not in the roster counts as tier `mid`.
-- With `cheap` or `fast`, a route whose candidates go above the cap makes two engine calls: the
-  stakes first, then the choice over the capped candidates. `frontier` makes one call.
+  candidates, and `why` says so. The cap finds a model by its roster id, an alias or its exact
+  id (`claude-fable-5-2`). A model of unknown tier counts as above the cap.
+- The decision without the cap is the floor: when it is ESCALATE (a high-stakes near-tie) or
+  REJECT, the capped decision is the same, and `why` says so.
+- The engine first gets the same request as without a profile. A second call (the choice over
+  the capped candidates) goes only for a task where the cap removed a candidate at the stakes
+  that the engine gave. `frontier` always makes one call.
 - `fo.py eval` measures the route without a profile.
 
 ## The evidence

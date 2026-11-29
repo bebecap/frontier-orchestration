@@ -46,6 +46,7 @@ STOP_GRACE_S = 10
 VALUE_FLAGS = ("--reviewers", "--prompt-file", "--prompt", "--cwd", "--effort", "--timeout", "--out-dir",
                "--profile", "--round", "--over-cap")
 BOOL_FLAGS = ("--json", "--labels", "--no-labels")
+POLICY_FLAGS = ("--profile", "--round", "--over-cap")  # a value that is blank or the next flag is refused
 
 
 class Refused(Exception):
@@ -73,6 +74,8 @@ def parse_args(args: list) -> dict:
                 raise Refused(f"{a} needs a value")
             if a in opts:
                 raise Refused(f"{a} is given more than once")
+            if a in POLICY_FLAGS and fo_policy.flag_value_problem(a, args[i + 1]):
+                raise Refused(fo_policy.flag_value_problem(a, args[i + 1]))
             opts[a] = args[i + 1]
             i += 2
         else:  # an unknown word is never echoed: it may be private text
@@ -140,7 +143,7 @@ def policy_checks(opts: dict, plan: dict, cfg: dict) -> dict:
         raise Refused("--over-cap needs --round")
     if reason is not None and not reason.strip():
         raise Refused("--over-cap needs a reason")
-    pol = fo_policy.resolve(cfg, fo_config.read_file(), os.environ, opts.get("--profile"))
+    pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
     plan["notices"] = []
     if n is not None:
         cap, where = pol["max_rounds"], fo_policy.round_check(n, pol)
@@ -159,7 +162,8 @@ def policy_checks(opts: dict, plan: dict, cfg: dict) -> dict:
 def check(opts: dict, cfg: dict | None = None) -> dict:
     """Every usage check, before a file is written or a child starts."""
     plan = {"reviewers": parse_reviewers(opts.get("--reviewers"))}
-    pol = policy_checks(opts, plan, cfg if cfg is not None else fo_config.load())
+    cfg = cfg if cfg is not None else fo_config.load()
+    pol = policy_checks(opts, plan, cfg)
     knobs = pol["knobs"]
     n_two, n_high = knobs["reviewers_two"], knobs["reviewers_two_high"]
     if len(plan["reviewers"]) > n_two:  # advice only: every listed reviewer runs
@@ -173,6 +177,11 @@ def check(opts: dict, cfg: dict | None = None) -> dict:
     if effort is not None and not SAFE_VALUE.fullmatch(effort):
         raise Refused("--effort may have only letters, digits, '.', '-' and '_', and must not start with '-'")
     plan["effort"] = effort
+    if effort is not None:  # say which reviewers get no effort flag: never pretend that it applies
+        deaf = fo_providers.effort_ignored(cfg, plan["reviewers"])
+        if deaf:
+            plan["notices"].append(f"effort {effort} is not passed to {', '.join(deaf)}: no effort flag "
+                                   "exists for that CLI, so it uses its own default")
     cwd = opts.get("--cwd")
     if cwd is not None and not os.path.isdir(cwd):  # the same rule and words as fo.py ask
         raise Refused(f"--cwd {cwd} is not an existing folder")

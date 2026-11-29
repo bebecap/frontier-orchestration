@@ -61,7 +61,7 @@ def content(props: dict) -> dict:
 def pol(profile="frontier", **section):
     """The resolved policy of a profile, with optional config knobs."""
     cfg = {"policy": {"profile": profile, "max_rounds": None, "fix_floor": None, "fix_order": None, **section}}
-    return fo_policy.resolve(cfg, {"policy": {"profile": profile, **section}}, {})
+    return fo_policy.resolve(cfg, {})
 
 
 def write_config(home: str, data: dict) -> str:
@@ -147,7 +147,7 @@ class TableAndConfig(unittest.TestCase):
             def source(env=None, flag=None):
                 os.environ.pop("FO_PROFILE", None)
                 os.environ.update(env or {})
-                p = fo_policy.resolve(fo_config.load(), fo_config.read_file(), os.environ, flag)
+                p = fo_policy.resolve(fo_config.load(), os.environ, flag)
                 return p["profile"], p["source"]
             self.assertEqual(source(), ("frontier", "default"))
             write_config(iso.home, {"policy": {"profile": "fast"}})
@@ -160,13 +160,13 @@ class TableAndConfig(unittest.TestCase):
         with Isolated() as iso:
             p = run_fo(iso.home, "policy", env_extra={"FO_PROFILE": "luxury"})
             self.assertEqual(p.returncode, 1)
-            self.assertIn("config error: policy.profile must be cheap, fast or frontier", p.stderr)
+            self.assertEqual(p.stderr.strip(), "config error: FO_PROFILE must be cheap, fast or frontier, not 'luxury'")
 
     def test_explicit_knob_wins_over_profile_default(self):
         self.assertEqual(pol("frontier", max_rounds=10)["max_rounds_source"], "config")
         with Isolated() as iso:
             write_config(iso.home, {"policy": {"max_rounds": 10}})
-            p = fo_policy.resolve(fo_config.load(), fo_config.read_file(), os.environ, "cheap")
+            p = fo_policy.resolve(fo_config.load(), os.environ, "cheap")
         self.assertEqual((p["profile"], p["max_rounds"], p["max_rounds_source"]), ("cheap", 10, "config"))
         self.assertEqual((p["fix_floor"], p["fix_floor_source"]), ("high", "profile"))
 
@@ -440,10 +440,11 @@ class RouteCaps(unittest.TestCase):
         spec = {"tasks": {"a": {"candidates": ["opus", "sonnet"]}, "b": {"candidates": ["haiku", "sonnet"]}}}
         _, reqs, _ = self.jev_route(spec, {"a": 0.3, "b": 0.3}, pol("cheap"))
         self.assertEqual(len(reqs), 2)
-        self.assertEqual(sorted(reqs[0]["body"]["questions"]), ["stakes_a", "stakes_b"])
-        self.assertEqual(sorted(reqs[1]["body"]["questions"]), ["route_a", "route_b"])
+        # Request 1 is the request without a profile; request 2 asks only the task the cap changed.
+        self.assertEqual(sorted(reqs[0]["body"]["questions"]), ["route_a", "route_b", "stakes_a", "stakes_b"])
+        self.assertEqual(sorted(reqs[1]["body"]["questions"]), ["route_a"])
         self.assertEqual(list(reqs[1]["body"]["questions"]["route_a"]["criteria"]), ["sonnet"])
-        self.assertEqual(sorted(reqs[1]["body"]["state"]["models"]), ["haiku", "sonnet"])
+        self.assertEqual(sorted(reqs[1]["body"]["state"]["models"]), ["sonnet"])
         mid_only = {"tasks": {"b": {"candidates": ["haiku", "sonnet"]}}}
         _, reqs, _ = self.jev_route(mid_only, {"b": 0.3}, pol("cheap"))
         self.assertEqual(len(reqs), 1)
@@ -751,7 +752,7 @@ class ReviewPolicy(unittest.TestCase):
     def test_review_over_cap_rules(self):
         with ReviewBox() as box:
             for argv, msg in ((("--over-cap", "R"), "--over-cap needs --round"),
-                              (("--round", "8", "--over-cap", "  "), "--over-cap needs a reason"),
+                              (("--round", "8", "--over-cap", "  "), "--over-cap needs a value"),
                               (("--round", "2", "--over-cap", "R"), "--over-cap is only for a round above the round cap 6"),
                               (("--round", "0"), "--round must be a whole number of 1 or more (at most 9999)"),
                               (("--profile", "gold"), "--profile must be cheap, fast or frontier")):
@@ -828,7 +829,9 @@ class ReviewPolicy(unittest.TestCase):
         self.assertIn("`VERDICT | request_changes`", block)
         for word in fo_policy.SEVERITIES + fo_policy.ORIGINS:
             self.assertIn(word, block)
-        self.assertEqual(fo_policy.parse_answer(block, "x"), ([], [], None))
+        found, bad, _ = fo_policy.parse_answer(block, "x")
+        self.assertEqual(found, [])  # an answer that repeats the block gets unlabelled items (fail closed)
+        self.assertTrue(bad)
 
     def test_review_run_keyword_cfg_default(self):
         import contextlib
@@ -1005,7 +1008,7 @@ class Triage(unittest.TestCase):
             "VERDICT | request_changes"))
         p, d = self.triage(a, "--profile", "cheap")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual([i["reason"] for i in d["fix_now"]], ["FINDING line does not parse: form"] * 2)
+        self.assertEqual([i["reason"] for i in d["fix_now"]], ["FINDING line does not parse: form"] * 3)
         self.assertEqual([i["line"] for i in d["deferred"]], [5])
 
     def test_triage_text_strips_control_characters(self):
@@ -1053,7 +1056,8 @@ class Triage(unittest.TestCase):
         self.assertEqual(d["files"], [{"file": a, "reviewer": "a", "read": True, "verdict": "request_changes",
                                        "findings": 1, "unlabelled": 0}])
         self.assertEqual(d["fix_now"], [{"severity": "high", "origin": "introduced", "file": "src/app.py", "line": 12,
-                                         "title": "t", "reviewers": ["a"], "unlabelled": False, "reason": None}])
+                                         "title": "t", "titles": ["t"], "reviewers": ["a"], "unlabelled": False,
+                                         "reason": None}])
         self.assertEqual((d["profile"], d["source"], d["round"], d["max_rounds"], d["last_round"], d["over_cap"]),
                          ("cheap", "flag", 3, 3, True, False))
 
@@ -1071,6 +1075,7 @@ class Triage(unittest.TestCase):
             "fix now (2):",
             '  1. unlabelled  reviewer-b: FINDING line does not parse: severity: "FINDING | major | introduced | src/app.py:1 | x"',
             "  2. high introduced src/app.py:12  The cache key misses the user id  [reviewer-a, reviewer-b]",
+            "       also: same",
             "deferred (1):",
             "  1. medium introduced src/app.py:40  A log line is too long  [reviewer-a]",
             "note: 1 unlabelled item is in fix now: read it in the answer file and label it by hand.",

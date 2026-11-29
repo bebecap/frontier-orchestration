@@ -280,6 +280,20 @@ def argv(vendor: str, via: str, *, model: str | None, effort: str | None, cwd: s
     raise AskError(f"no runnable transport for {vendor} ({via or 'none'})")
 
 
+EFFORT_TRANSPORTS = (("codex", "cli"), ("gemini", "agy"))  # the transports that argv() gives an effort flag
+
+
+def effort_ignored(cfg: dict, reviewers: list) -> list:
+    """The reviewers (vendor (transport)) whose CLI gets no effort flag from argv()."""
+    resolved = resolve(cfg)
+    out = []
+    for vendor, _ in reviewers:
+        via = resolved.get(vendor, {}).get("via") or "no transport"
+        if (vendor, via) not in EFFORT_TRANSPORTS and f"{vendor} ({via})" not in out:
+            out.append(f"{vendor} ({via})")
+    return out
+
+
 def describe(vendor: str, via: str, model: str | None) -> str:
     if vendor == "claude" and via == "host":
         return "Agent tool (model alias fable | opus | sonnet | haiku). Same vendor as you: never the independent review."

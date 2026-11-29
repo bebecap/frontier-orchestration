@@ -253,10 +253,13 @@ refuter + confirmer, then a decider sizes only the work the code shows is missin
 RECALL -> fo.py policy, once: the round cap is the budget (profile, max rounds, fix floor)
   -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor);
      the label block asks for FINDING | severity | origin | file:line | title lines
-  -> at the cap: STOP. Ship with the residue listed, replace the mechanism instead of
-     patching it, or ask the owner (--over-cap "REASON" only when the owner says go on)
   -> fo.py triage on the answer files (with --round N): fix the `fix now` list in its order;
-     write the `deferred` list into the run note as the residue
+     write the `deferred` list into the run note as the residue. The last round (N equals
+     the cap) is still reviewed and triaged: its blocker and high findings are fixed before
+     any ship decision, also when max_rounds is 1
+  -> above the cap: STOP. Do not start round N+1. Ship with the residue listed, replace the
+     mechanism instead of patching it, or ask the owner (--over-cap "REASON" only when the
+     owner says go on)
   -> the driver opens each cited line; a prescribed fix is a hypothesis
   -> record each reviewer's row: fo.py lessons run-round (verdict, the cause of the
      round from a closed list, held, refuted, introduced / pre-existing, fix design)

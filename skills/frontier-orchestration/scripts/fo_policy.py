@@ -56,14 +56,14 @@ LAST_ROUND_TEXT = ("last round: round {n} is the round cap {cap} (profile {profi
 OVER_CAP_PREFIX = "over cap: "
 
 # The block that fo.py review adds to every reviewer prompt (unless --no-labels). It is the only
-# copy. No line of it starts with FINDING or VERDICT except the template line, which triage ignores.
+# copy. Triage ignores its template line; any other line of it that an answer repeats is unlabelled.
 LABELS_BLOCK = """---
 Label every finding. Write one line per finding, in exactly this form:
 FINDING | <severity> | <origin> | <file>:<line> | <title>
 severity: blocker, high, medium or low.
 origin: introduced (this change made it) or pre-existing (it was there before this change).
 After the findings, write one last line, `VERDICT | approve` or `VERDICT | request_changes`.
-Do not start any other line with FINDING or VERDICT."""
+Do not write the word FINDING or VERDICT on any other line."""
 TEMPLATE_LINES = ("FINDING | <severity> | <origin> | <file>:<line> | <title>",)
 
 SEV_RANK = {s: len(SEVERITIES) - 1 - i for i, s in enumerate(SEVERITIES)}  # blocker 3 ... low 0
@@ -119,26 +119,55 @@ def flag_profile_problem(v, flag: str = "--profile"):
     return None if v is None or v in PROFILES else f"{flag} must be cheap, fast or frontier"
 
 
+def flag_value_problem(name: str, value):
+    """The words for a missing value of a policy flag (--profile, --round, --over-cap, --max-rounds,
+    --fix-floor): a blank value, or the next flag (`--over-cap --json`) read as the value."""
+    if value is None:
+        return None
+    if not str(value).strip() or str(value).startswith("--"):
+        return f"{name} needs a value"
+    return None
+
+
+class PolicyError(ValueError):
+    """A bad FO_PROFILE. fo.py prints it as a config error (exit 1) before any work or event."""
+
+
 # ---------- the policy in effect ----------
 
-def resolve(cfg: dict, file_data: dict, env, flag=None) -> dict:
+def env_profile(env):
+    """The FO_PROFILE value (lower case), or None when it is not set or blank. PolicyError when
+    it names no profile."""
+    value = str((env or {}).get("FO_PROFILE", "") or "").strip().lower()
+    if not value:
+        return None
+    if value not in PROFILES:
+        raise PolicyError(f"FO_PROFILE must be cheap, fast or frontier, not {value[:40]!r}")
+    return value
+
+
+def resolve(cfg: dict, env=None, flag=None) -> dict:
     """The policy in effect. Order for the profile: the flag, then FO_PROFILE, then the config
     file, then the default. A knob set in the config (max_rounds, fix_floor, fix_order) wins over
-    the profile's own value. `cfg` is fo_config.load() (FO_PROFILE already merged in), `file_data`
-    is the config file as written, `env` is os.environ."""
+    the profile's own value.
+
+    `cfg` is what fo_config.load() returned. Everything comes from that one read of the config
+    file: the knobs from its `policy` section, and the profile's source from `cfg.file` (the file
+    as read for it). A plain dict without `file` counts as the file itself. A bad FO_PROFILE is an
+    error only when no flag is given (PolicyError)."""
     section = (cfg or {}).get("policy") or {}
-    stored = (file_data or {}).get("policy") if isinstance((file_data or {}).get("policy"), dict) else {}
-    env_value = str((env or {}).get("FO_PROFILE", "") or "").strip().lower()
+    stored = getattr(cfg, "file", cfg) or {}
+    stored = stored.get("policy") if isinstance(stored.get("policy"), dict) else {}
     if flag is not None:
         profile, source = flag, "flag"
-    elif env_value:
-        profile, source = env_value, "env"
+    elif env_profile(env) is not None:
+        profile, source = env_profile(env), "env"
     elif stored.get("profile") is not None:
         profile, source = stored["profile"], "config"
     else:
         profile, source = section.get("profile") or DEFAULT_PROFILE, "default"
     if profile not in PROFILES:  # fo_config.validate refuses this first; a direct caller gets the same words
-        raise ValueError(profile_problem(profile))
+        raise PolicyError(profile_problem(profile))
     row = PROFILES[profile]
     out = {"profile": profile, "source": source, "knobs": {k: row[k] for k in KNOBS}}
     for key in ("max_rounds", "fix_floor", "fix_order"):
@@ -168,11 +197,6 @@ def tier_cap(policy: dict, stakes: float):
     """The highest tier name allowed for a task with these stakes, or None (no cap)."""
     k = policy["knobs"]
     return k["tier_cap_low"] if stakes < LOW_TIER_LINE else k["tier_cap_high"]
-
-
-def lowest_cap_rank(policy: dict):
-    caps = [policy["knobs"][k] for k in ("tier_cap_low", "tier_cap_high") if policy["knobs"][k]]
-    return min(TIER_RANK[c] for c in caps) if caps else None
 
 
 def cap_candidates(cands: list, tier_of, cap_rank: int) -> tuple:
@@ -262,10 +286,13 @@ def fixes_now(severity: str, origin: str, floor: str) -> bool:
 # pipe, bold or italic marks and backticks.
 _LEAD = re.compile(r"^(?:>+\s*|[-*+]\s+|\[[ xX]\]\s*|[0-9]{1,3}[.)]\s+|#{1,6}\s+|\|\s*|[*_]+|`+\s*)+")
 _EMPHASIS = "*_` "
-_FINDING = re.compile(r"(?i)^findings?(?![a-z0-9])")
-_FINDING_INSIDE = re.compile(r"(?<![A-Za-z0-9])FINDINGS?(?![A-Za-z0-9])[*_`\s]*\|")  # not at the start: fail closed
-_VERDICT = re.compile(r"(?i)^verdict(?![a-z0-9])")
+# The two label words, in any case, with any Markdown around them. A line that has one of them
+# must be exactly one complete label line; anything else goes to fix now (fail closed).
+_TOKEN = re.compile(r"(?i)(?<![a-z0-9])(findings?|verdicts?)(?![a-z0-9])")
 _VERDICT_FORM = re.compile(r"(?i)^verdict[*_`]*\s*\|\s*[*_`]*(approve|request_changes)[*_`]*\s*$")
+_REQUEST_CHANGES = re.compile(r"(?i)request[\s_-]*changes")
+# A finding written without the label form: a severity word, then a colon or a pipe.
+_SEVERITY_LEAD = re.compile(r"(?i)^[\[(]?(blocker|critical|high|major|medium|minor|low)[\])*_`]*\s*[:|]")
 _LOCATION = re.compile(r"^(?P<file>[^\s:][^:]*?):(?P<line>[1-9][0-9]{0,6})$")
 
 
@@ -284,7 +311,7 @@ def normalise(line: str) -> str:
 
 
 def unlabelled(reviewer: str, reason: str, text=None) -> dict:
-    item = {"severity": None, "origin": None, "file": None, "line": None, "title": None,
+    item = {"severity": None, "origin": None, "file": None, "line": None, "title": None, "titles": None,
             "reviewers": [reviewer], "unlabelled": True, "reason": reason}
     if text is not None:
         item["text"] = printable(text)[:200]
@@ -315,47 +342,65 @@ def parse_finding(line: str):
 
 
 def parse_answer(text: str, reviewer: str) -> tuple:
-    """(findings, unlabelled items, verdict or None) of one answer text, line by line."""
+    """(findings, unlabelled items, verdict or None) of one answer text, line by line.
+
+    The rule is structural. A line that has the word FINDING or VERDICT (any case, any Markdown
+    around it) is either exactly one complete label line, or it is an unlabelled item. A line that
+    starts with a severity word and a colon or a pipe is a finding outside the label form, so it
+    is unlabelled too. Any VERDICT word on a line that says request_changes makes the verdict
+    request_changes, also when that line does not parse."""
     findings, bad, verdicts = [], [], []
     for raw in text.splitlines():
         line = normalise(raw)
         if not line or line in TEMPLATE_LINES:
             continue
-        if _FINDING.match(line) or _FINDING_INSIDE.search(line):
+        words = [m.group(1).lower() for m in _TOKEN.finditer(line)]
+        if not words:
+            if _SEVERITY_LEAD.match(line):
+                bad.append(unlabelled(reviewer, "a severity outside a FINDING line", line))
+            continue
+        if any(w.startswith("verdict") for w in words) and _REQUEST_CHANGES.search(line):
+            verdicts.append("request_changes")
+        if words == ["finding"]:
             f, cell = parse_finding(line)
-            if f is None:
-                bad.append(unlabelled(reviewer, f"FINDING line does not parse: {cell}", line))
-            else:
+            if f is not None:
                 findings.append({**f, "reviewer": reviewer})
-        elif _VERDICT.match(line):
-            m = _VERDICT_FORM.match(line)
-            if m:
-                verdicts.append(m.group(1).lower())
             else:
-                bad.append(unlabelled(reviewer, "VERDICT line does not parse", line))
+                bad.append(unlabelled(reviewer, f"FINDING line does not parse: {cell}", line))
+        elif words == ["verdict"] and _VERDICT_FORM.match(line):
+            verdicts.append(_VERDICT_FORM.match(line).group(1).lower())
+        elif len(words) > 1:
+            bad.append(unlabelled(reviewer, "more than one FINDING or VERDICT on one line", line))
+        elif words[0].startswith("finding"):
+            bad.append(unlabelled(reviewer, "FINDING line does not parse: form", line))
+        else:
+            bad.append(unlabelled(reviewer, "VERDICT line does not parse", line))
     verdict = None
-    if verdicts:
+    if verdicts:  # two verdicts that do not agree are request_changes
         verdict = "request_changes" if "request_changes" in verdicts else "approve"
     return findings, bad, verdict
 
 
 def merge(findings: list) -> list:
     """One item per (file, line). Severity: the highest. Origin: introduced when any reviewer says
-    so (the stricter fix rule applies). Title: the first line with the highest severity."""
+    so (the stricter fix rule applies). Titles: every distinct title, highest severity first, so
+    two different defects at one line both stay visible; `title` is the first of them."""
     groups = {}
     for f in findings:
         groups.setdefault((f["file"], f["line"]), []).append(f)
     out = []
     for (file, line), fs in groups.items():
         top = max(SEV_RANK[f["severity"]] for f in fs)
-        first = next(f for f in fs if SEV_RANK[f["severity"]] == top)
-        reviewers = []
+        titles, reviewers = [], []
+        for f in sorted(fs, key=lambda f: -SEV_RANK[f["severity"]]):  # stable: input order inside a severity
+            if f["title"] not in titles:
+                titles.append(f["title"])
         for f in fs:
             if f["reviewer"] not in reviewers:
                 reviewers.append(f["reviewer"])
-        out.append({"severity": first["severity"],
+        out.append({"severity": SEVERITIES[len(SEVERITIES) - 1 - top],
                     "origin": "introduced" if any(f["origin"] == "introduced" for f in fs) else "pre-existing",
-                    "file": file, "line": line, "title": first["title"], "reviewers": reviewers,
+                    "file": file, "line": line, "title": titles[0], "titles": titles, "reviewers": reviewers,
                     "unlabelled": False, "reason": None})
     return out
 
@@ -376,7 +421,7 @@ def triage(files: list, policy: dict, round_n=None) -> dict:
         fs, bad, verdict = parse_answer(f["text"], f["reviewer"])
         if verdict is None:
             bad.append(unlabelled(f["reviewer"], "no VERDICT line"))
-        elif verdict == "request_changes" and not fs and not any(b["reason"].startswith("FINDING") for b in bad):
+        elif verdict == "request_changes" and not fs and not bad:
             bad.append(unlabelled(f["reviewer"], "request_changes with no FINDING line"))
         found += fs
         odd += bad
@@ -406,8 +451,9 @@ def _item_line(n: int, i: dict) -> str:
     if i["unlabelled"]:
         text = f': "{i["text"]}"' if i.get("text") else ""
         return f"  {n}. unlabelled  {printable(i['reviewers'][0])}: {i['reason']}{text}"
-    return (f"  {n}. {i['severity']} {i['origin']} {printable(i['file'])}:{i['line']}  {printable(i['title'])}"
+    head = (f"  {n}. {i['severity']} {i['origin']} {printable(i['file'])}:{i['line']}  {printable(i['title'])}"
             f"  [{', '.join(printable(r) for r in i['reviewers'])}]")
+    return "\n".join([head] + [f"       also: {printable(t)}" for t in i["titles"][1:]])
 
 
 def render_triage(r: dict) -> str:

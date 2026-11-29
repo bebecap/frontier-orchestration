@@ -95,7 +95,10 @@ reviewer without `--replace` is refused, so a retry cannot count twice.
 A round above the round cap (`fo.py policy`; default 6, from `FO_PROFILE` or the `policy`
 section of the config) is refused with a `STOP:` message, and nothing is written. To record it,
 pass `--over-cap "REASON"`: the Note cell then starts with `over cap: REASON`. A `--replace` of
-such a row does not need the reason again, and the `over cap:` text stays in the Note. `lint`
+such a row does not need the reason again. The reason stays in the Note on every later
+`--replace`, also when the cap is raised later; new `--note` text goes after it. Only
+`--over-cap` writes the prefix: a `--note` must not start with `over cap:`, so an ordinary note
+cannot pass as a reason. A refused round writes nothing and opens no ledger file. `lint`
 does not read the cap: an old note with rounds above the cap lints as before. `rounds` prints one
 more line, `over the round cap 6 (profile frontier): 1 run, 2 rounds`, and its JSON has
 `max_rounds`, `profile`, `runs_over_cap` and `rounds_over_cap`.

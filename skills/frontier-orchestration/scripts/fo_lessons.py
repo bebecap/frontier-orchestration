@@ -1174,13 +1174,21 @@ def cmd_run_round(a):
     reason = None
     if a.over_cap is not None:
         reason = one_line(a.over_cap).replace("|", "/")
-        if not reason:
+        if not reason or a.over_cap.startswith("--"):
             raise InputRefused("--over-cap needs a reason")
         if ROUND_CAP is None:
             raise InputRefused("--over-cap is only for a round above the round cap, and no round cap is set")
         if n <= ROUND_CAP:
             raise InputRefused(f"--over-cap is only for a round above the round cap {ROUND_CAP}")
     above = ROUND_CAP is not None and n > ROUND_CAP
+    stop = (fo_policy.STOP_TEXT.format(n=n, cap=ROUND_CAP, profile=ROUND_CAP_PROFILE) + " Nothing was written."
+            if above else "")
+    if above and reason is None and not a.replace:  # before the ledger is opened: a refusal records nothing
+        raise InputRefused(stop)
+    note = one_line(a.note).replace("|", "/") if a.note else ""
+    if note.lower().startswith(fo_policy.OVER_CAP_PREFIX.strip()):
+        raise InputRefused(f"--note must not start with '{fo_policy.OVER_CAP_PREFIX.strip()}': only --over-cap "
+                           "writes that prefix")
     values = {"Round": str(n), "Reviewer": reviewer, "Verdict": a.verdict, "Cause": a.cause, "Date": today()}
     for k in ("findings", "held", "refuted"):
         if counts[k] is not None:
@@ -1189,27 +1197,27 @@ def cmd_run_round(a):
         values["Introduced / pre-existing"] = f"{counts['introduced']} / {counts['preexisting']}"
     if a.fix_design is not None:
         values["Fix design given"] = a.fix_design
-    note = one_line(a.note).replace("|", "/") if a.note else ""
-    if note:
+    if a.note:  # as before profiles: --note " " clears the Note of a replaced row
         values["Note"] = note
     with FolderLock():
         ensure_run(a.id)
         p = os.path.join(RUNS, f"fo-run-{a.id}.md")
         meta, body = read_note(p)
-        if above:
-            target = replace_target(body, n, reviewer) if a.replace else None
-            old = row_note(body, target) if target is not None else ""
-            kept = old.startswith(fo_policy.OVER_CAP_PREFIX)
-            if reason is None and not kept:
-                raise InputRefused(fo_policy.STOP_TEXT.format(n=n, cap=ROUND_CAP, profile=ROUND_CAP_PROFILE)
-                                   + " Nothing was written.")
-            if kept:  # the prefix and the old reason are never lost
-                extra = [x for x in (reason, note) if x]
-                if extra:
-                    values["Note"] = "; ".join([old] + extra)
-            else:  # --replace keeps the old Note when no --note is given
-                rest = note or old
-                values["Note"] = fo_policy.OVER_CAP_PREFIX + reason + (f"; {rest}" if rest else "")
+        # One rule for the reason. A Note that starts with "over cap: " holds a reason; only
+        # --over-cap writes that prefix (a --note cannot start with it). A replaced row keeps its
+        # reason whatever the cap is now, and new text goes after it. A round above the cap needs
+        # a reason: a new one, or the one that the replaced row already has.
+        target = replace_target(body, n, reviewer) if a.replace else None
+        old = row_note(body, target) if target is not None else ""
+        kept = old.startswith(fo_policy.OVER_CAP_PREFIX)
+        if above and reason is None and not kept:
+            raise InputRefused(stop)
+        if kept:
+            extra = [x for x in (reason, note) if x]
+            values["Note"] = "; ".join([old] + extra)
+        elif reason is not None:  # --replace keeps the old Note when no --note is given
+            rest = note or old
+            values["Note"] = fo_policy.OVER_CAP_PREFIX + reason + (f"; {rest}" if rest else "")
         body, moved = write_round_row(body, a, n, values)
         meta["updated"] = today()
         atomic_write(p, render(meta, body))

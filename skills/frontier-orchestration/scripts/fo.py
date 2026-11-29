@@ -177,9 +177,9 @@ exit 0; exit 1 on a bad flag or a config error
     "triage": """usage: fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]
 read 1 to 16 reviewer answer files, parse their FINDING lines (fo.py review --labels asks for
 them), merge the same file:line, and print two lists in fix order: fix now and deferred
-fails closed: a FINDING or VERDICT line that does not parse (also in a table row, in bold or
-in a heading), a missing VERDICT line, or request_changes with no FINDING line goes to fix now
-as unlabelled; read only, no network
+fails closed: a line with the word FINDING or VERDICT that is not exactly one label line, a
+line that starts with a severity and a colon, a missing VERDICT line, or request_changes with
+no FINDING line goes to fix now as unlabelled; read only, no network
 exit 0 when every file was read; else exit 1
   FILE                      a reviewer answer file (the reviewer label is its name without .md)
   --round N                 the round number: on the round cap the fix floor is at least high
@@ -301,6 +301,12 @@ def setup_policy_flags(args: list) -> dict:
     """The optional policy flags of setup, checked before anything is asked or written. They are
     not questions: a missing flag never adds a question and never makes setup exit 3."""
     out = {}
+    fo_policy.env_profile(os.environ)  # a bad FO_PROFILE stops setup before anything is written
+    for name in ("--profile", "--max-rounds", "--fix-floor"):
+        if any(a.startswith(name + "=") for a in args):
+            raise SystemExit(f"{name}=VALUE is not read; give {name} VALUE")
+        if fo_policy.flag_value_problem(name, flag(args, name)):
+            raise SystemExit(fo_policy.flag_value_problem(name, flag(args, name)))
     profile = flag(args, "--profile")
     if profile is not None:
         if fo_policy.flag_profile_problem(profile):
@@ -408,7 +414,7 @@ def cmd_setup(args: list) -> int:
     print(fo_providers.render(resolved, host))
     on, why = fo_telemetry.status(cfg)
     print(f"telemetry: {why}")
-    print(fo_policy.summary_line(fo_policy.resolve(cfg, fo_config.read_file(), os.environ)))
+    print(fo_policy.summary_line(fo_policy.resolve(cfg, os.environ)))
     print(f"next: {fo_config.cli()} doctor --live")
     fo_telemetry.record_setup(fo_telemetry.setup_props(cfg, resolved), cfg)  # only when the values changed
     return 0
@@ -488,9 +494,12 @@ def cmd_doctor(args: list) -> int:
 
     on, why = fo_telemetry.status(cfg)
     print(f"ok   telemetry: {why}")
-    pol = fo_policy.resolve(cfg, fo_config.read_file(), os.environ)
-    print(f"ok   policy profile {pol['profile']} ({pol['source']}): max rounds {pol['max_rounds']}, "
-          f"fix floor {pol['fix_floor']}, review timeout {pol['knobs']['review_timeout_s']} s")
+    try:
+        pol = fo_policy.resolve(cfg, os.environ)
+        print(f"ok   policy profile {pol['profile']} ({pol['source']}): max rounds {pol['max_rounds']}, "
+              f"fix floor {pol['fix_floor']}, review timeout {pol['knobs']['review_timeout_s']} s")
+    except fo_policy.PolicyError as e:
+        problems.append(f"policy: {e}")
     snap = fo_refresh.load()
     if snap:
         print(f"ok   model snapshot {fo_refresh.age_hours(snap):.1f} h old, {len(snap.get('drift', []))} drift item(s)")
@@ -565,6 +574,8 @@ def take_flag(args: list, name: str) -> tuple:
     if args.count(name) > 1:
         raise InputError(f"{name} is given more than once")
     value = flag(args, name)
+    if fo_policy.flag_value_problem(name, value):
+        raise InputError(fo_policy.flag_value_problem(name, value))
     if value is None:
         return None, list(args)
     i = args.index(name)
@@ -581,7 +592,7 @@ def cmd_route(args: list, cfg: dict) -> int:
     if fo_policy.flag_profile_problem(profile):
         err(f"route failed: {fo_policy.flag_profile_problem(profile)}")
         return 1
-    pol = fo_policy.resolve(cfg, fo_config.read_file(), os.environ, profile)
+    pol = fo_policy.resolve(cfg, os.environ, profile)
     rest = [a for a in args if not a.startswith("--")]
     try:
         spec_file = read_spec(rest[0]) if rest and "--demo" not in args else None
@@ -677,6 +688,8 @@ def policy_args(args: list, name: str, value_flags: tuple) -> tuple:
                 raise InputError(f"{name} refused: {a} needs a value")
             if a in opts:
                 raise InputError(f"{name} refused: {a} is given more than once")
+            if fo_policy.flag_value_problem(a, args[i + 1]):
+                raise InputError(f"{name} refused: {fo_policy.flag_value_problem(a, args[i + 1])}")
             opts[a] = args[i + 1]
             i += 2
         elif a.startswith("--"):
@@ -698,7 +711,7 @@ def cmd_policy(args: list, cfg: dict) -> int:
     except InputError as e:  # bad input: one line, exit 1, nothing else
         err(str(e))
         return 1
-    pol = fo_policy.resolve(cfg, fo_config.read_file(), os.environ, opts.get("--profile"))
+    pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
     print(json.dumps(pol, indent=1) if as_json else fo_policy.render_policy(pol))
     return 0
 
@@ -746,7 +759,7 @@ def cmd_triage(args: list, cfg: dict) -> int:
     if not files:
         print(HELP["triage"])
         return 1
-    pol = fo_policy.resolve(cfg, fo_config.read_file(), os.environ, opts.get("--profile"))
+    pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
     result = fo_policy.triage([read_answer(f) for f in files], pol, n)
     if n is not None and fo_policy.round_check(n, pol) == "over":
         err(fo_policy.stop_text(n, pol))
@@ -815,8 +828,9 @@ def cmd_telemetry(args: list, cfg: dict) -> int:
 def cmd_lessons(args: list, cfg: dict) -> int:
     root, log = fo_config.ledger_paths(cfg)
     fo_lessons.configure(root, log)
-    pol = fo_policy.resolve(cfg, fo_config.read_file(), os.environ)  # no --profile here: FO_PROFILE or the config
-    fo_lessons.set_round_cap(pol["max_rounds"], pol["profile"])
+    if args[:1] in (["run-round"], ["rounds"]):  # only these two read the round cap
+        pol = fo_policy.resolve(cfg, os.environ)  # no --profile here: FO_PROFILE or the config
+        fo_lessons.set_round_cap(pol["max_rounds"], pol["profile"])
     stats = {}
     try:
         code = fo_lessons.main(args, stats) or 0
@@ -985,7 +999,7 @@ def run(argv: list) -> int:
     """main() with one guard: a user never sees a traceback. FO_DEBUG=1 shows it."""
     try:
         return main(argv)
-    except fo_config.ConfigError as e:
+    except (fo_config.ConfigError, fo_policy.PolicyError) as e:
         err(f"config error: {e}")
         return 1
     except InputError as e:

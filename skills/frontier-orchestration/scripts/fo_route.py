@@ -46,6 +46,8 @@ REVIEW_VENDORS = ("claude", "codex", "gemini")
 # ("YES - must fail differently"). Anything else ("not sure", "not optional") is rejected.
 _YESNO = re.compile(r"^(yes|no|true|false|y|n)(?:\s*[-:,(\u2013\u2014].*)?$", re.S)
 TIER_RANK = {"top": 4, "frontier": 3, "mid": 2, "small": 1, "judge": 0}
+UNKNOWN_RANK = 5  # above every tier (the tier cap only)
+STRICTNESS = ("act", "ESCALATE", "REJECT")  # a profile may make a decision stricter, never less strict
 
 
 class RouteError(Exception):
@@ -57,9 +59,12 @@ class Roster:
         self.models = data.get("models", {})
         self.checked = data.get("checked", "")
         self.alias = {}
+        self.exact = {}  # the full name that the vendor CLI takes (claude-...): only the tier cap reads it
         for mid, m in self.models.items():
             for a in m.get("aliases", []) or []:
                 self.alias[a.lower()] = mid
+            if isinstance(m.get("exact"), str):
+                self.exact[m["exact"].lower()] = mid
 
     def canonical(self, candidate: str) -> str:
         c = str(candidate).strip()
@@ -91,6 +96,18 @@ class Roster:
     def entry(self, candidate: str) -> dict:
         """The roster entry of a model, or {} for a model that is not in the roster."""
         return self.models.get(self.canonical(candidate)) or {}
+
+    def cap_tier(self, candidate: str) -> str:
+        """The tier name for the tier cap: the roster id, an alias or the exact id all find the
+        entry (as the telemetry tier does). "unknown" when no entry or no known tier is found."""
+        c = self.canonical(candidate)
+        m = self.models.get(c) or self.models.get(self.exact.get(c.lower(), "")) or {}
+        return m.get("tier") if m.get("tier") in TIER_RANK else "unknown"
+
+    def cap_rank(self, candidate: str) -> int:
+        """The tier rank for the tier cap. A model of unknown tier ranks above every tier, so a cap
+        removes it (fail closed); the zero-candidate guard can still keep it."""
+        return TIER_RANK.get(self.cap_tier(candidate), UNKNOWN_RANK)
 
 
 def needs_independence(attrs: dict) -> bool:
@@ -202,22 +219,16 @@ def heuristic_stakes(attrs: dict) -> float:
     return max(0.0, min(1.0, round(s, 2)))
 
 
-def tier_name(roster: Roster, candidate: str) -> str:
-    """The roster tier of a model; "mid" for a model that is not in the roster (as Roster.tier)."""
-    t = roster.entry(candidate).get("tier")
-    return t if t in TIER_RANK else "mid"
-
-
 def cap_task(roster: Roster, tid: str, cands: list, stakes: float, policy: dict, warn=None) -> tuple:
     """(capped candidates, the cap name or None, guard used). The profile's tier cap for these
     stakes, applied to candidates that already passed the independence filter."""
     cap = fo_policy.tier_cap(policy, stakes)
     if cap is None:
         return list(cands), None, False
-    kept, removed, guard = fo_policy.cap_candidates(cands, roster.tier, TIER_RANK[cap])
+    kept, removed, guard = fo_policy.cap_candidates(cands, roster.cap_rank, TIER_RANK[cap])
     for c in removed:
         if warn:
-            warn(f"capped: {tid}: candidate {c} is tier {tier_name(roster, c)}, above the cap {cap} "
+            warn(f"capped: {tid}: candidate {c} is tier {roster.cap_tier(c)}, above the cap {cap} "
                  f"of profile {policy['profile']}")
     return kept, cap, guard
 
@@ -225,6 +236,15 @@ def cap_task(roster: Roster, tid: str, cands: list, stakes: float, policy: dict,
 def guard_note(cap: str, policy: dict) -> str:
     return (f"; tier cap {cap} of profile {policy['profile']} left no candidate, so the lowest-tier "
             "candidates were kept")
+
+
+def no_relax(free: tuple, capped: tuple) -> tuple:
+    """(model, decision, why) of the capped choice, but never less strict than the decision
+    without the cap (`free`): a profile cannot turn an ESCALATE or a REJECT into act."""
+    if STRICTNESS.index(free[1]) <= STRICTNESS.index(capped[1]):
+        return capped
+    model = free[0] if free[1] == "REJECT" else capped[0]
+    return model, free[1], f"{capped[2]}; without the tier cap: {free[1]}, {free[2]}; a profile never relaxes it"
 
 
 def policy_fields(step: dict, stakes: float, cap, policy: dict) -> dict:
@@ -235,6 +255,19 @@ def policy_fields(step: dict, stakes: float, cap, policy: dict) -> dict:
             "max_rounds": policy["max_rounds"], "fix_floor": policy["fix_floor"]}
 
 
+def heuristic_pick(roster: Roster, cands: list, stakes: float) -> tuple:
+    """(the best tier's candidates, decision, why) of the local rules."""
+    if stakes >= STAKES_FLOOR:
+        best = max(roster.tier(c) for c in cands)
+    else:
+        best = min(roster.tier(c) for c in cands if roster.tier(c) > 0) if any(roster.tier(c) > 0 for c in cands) else 0
+    top = [c for c in cands if roster.tier(c) == best]
+    decision, why = gate(None, stakes)
+    if decision == "ESCALATE" and len(top) == 1:
+        decision, why = "act", f"heuristic: one clear {('highest' if stakes >= STAKES_FLOOR else 'cheapest')} tier pick; stakes {stakes:.2f}"
+    return top, decision, why
+
+
 def heuristic_route(roster: Roster, tasks: dict, allowed: dict, policy: dict | None = None, warn=None) -> dict:
     out = {}
     for tid, attrs in tasks.items():
@@ -242,14 +275,12 @@ def heuristic_route(roster: Roster, tasks: dict, allowed: dict, policy: dict | N
         cands, cap, guard = allowed[tid], None, False
         if policy is not None:
             cands, cap, guard = cap_task(roster, tid, cands, stakes, policy, warn)
-        if stakes >= STAKES_FLOOR:
-            best = max(roster.tier(c) for c in cands)
-        else:
-            best = min(roster.tier(c) for c in cands if roster.tier(c) > 0) if any(roster.tier(c) > 0 for c in cands) else 0
-        top = [c for c in cands if roster.tier(c) == best]
-        decision, why = gate(None, stakes)
-        if decision == "ESCALATE" and len(top) == 1:
-            decision, why = "act", f"heuristic: one clear {('highest' if stakes >= STAKES_FLOOR else 'cheapest')} tier pick; stakes {stakes:.2f}"
+        top, decision, why = heuristic_pick(roster, cands, stakes)
+        if len(cands) < len(allowed[tid]):
+            free_top, free_decision, free_why = heuristic_pick(roster, allowed[tid], stakes)
+            if len(free_top) > 1:
+                free_why += f", tied {', '.join(free_top)}"
+            _, decision, why = no_relax((free_top[0], free_decision, free_why), (top[0], decision, why))
         if guard:
             why += guard_note(cap, policy)
         step = next_step(stakes, attrs, roster.entry(top[0]))
@@ -287,15 +318,6 @@ def build_questions(roster: Roster, tasks: dict, allowed: dict) -> dict:
     return questions
 
 
-def cap_can_bind(roster: Roster, allowed: dict, policy: dict | None) -> bool:
-    """True when the profile's lowest tier cap is below some candidate: only then does the route
-    need the stakes before the choice (two requests). Otherwise it keeps the single request."""
-    if policy is None:
-        return False
-    low = fo_policy.lowest_cap_rank(policy)
-    return low is not None and any(roster.tier(c) > low for cs in allowed.values() for c in cs)
-
-
 def ask_answers(jev_settings: dict, state: dict, questions: dict) -> dict:
     answers = fo_jev.ask(jev_settings, state, questions)["answers"]
     if not isinstance(answers, dict):
@@ -329,46 +351,40 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
              "policy": spec.get("policy", "Prefer the cheapest model that does the job reliably."),
              "models": {c: roster.describe(c) for cs in allowed.values() for c in cs},
              "tasks": tasks}
-    capped = {tid: (allowed[tid], None, False) for tid in tasks}
-    if not cap_can_bind(roster, allowed, policy):
-        answers = ask_answers(jev_settings, state, build_questions(roster, tasks, allowed))
-    else:
-        # A cap depends on the stakes, so the stakes come first (request 1) and the choice is asked
-        # over the capped candidates only (request 2).
-        answers = ask_answers(jev_settings, state, {f"stakes_{tid}": stakes_question(tid, attrs)
-                                                    for tid, attrs in tasks.items()})
-        for tid in tasks:
-            noul = answers.get(f"stakes_{tid}")
-            if not isinstance(noul, dict):
-                raise RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
-            stakes = probability(noul.get("noul"), f"stakes_{tid}.noul")
-            capped[tid] = cap_task(roster, tid, allowed[tid], stakes, policy, warn)
-        state2 = dict(state, models={c: roster.describe(c) for cs, _, _ in capped.values() for c in cs})
-        second = ask_answers(jev_settings, state2, {f"route_{tid}": choice_question(roster, tid, attrs, capped[tid][0])
-                                                    for tid, attrs in tasks.items()})
-        answers = {**{k: v for k, v in answers.items() if k.startswith("stakes_")},
-                   **{k: v for k, v in second.items() if k.startswith("route_")}}
-    out = {}
+    # Request 1 is the request of today: stakes and choice over every allowed candidate. Its
+    # decision is the floor: a profile may only make it stricter (no_relax).
+    answers = ask_answers(jev_settings, state, build_questions(roster, tasks, allowed))
+    first, capped = {}, {}
     for tid in tasks:
         choice, noul = answers.get(f"route_{tid}"), answers.get(f"stakes_{tid}")
         if not isinstance(choice, dict) or not isinstance(noul, dict):
             raise RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
         stakes = probability(noul.get("noul"), f"stakes_{tid}.noul")
         conf = probability(choice.get("confidence"), f"route_{tid}.confidence")
+        first[tid] = (stakes, conf, judged(roster, choice, conf, stakes, allowed[tid], allowed[tid], policy))
+        capped[tid] = (cap_task(roster, tid, allowed[tid], stakes, policy, warn) if policy is not None
+                       else (allowed[tid], None, False))
+    # Request 2 only for the tasks where the cap removed a candidate at these stakes: the choice
+    # again, over the capped candidates only.
+    need = [tid for tid in tasks if len(capped[tid][0]) < len(allowed[tid])]
+    second = {}
+    if need:
+        state2 = dict(state, models={c: roster.describe(c) for tid in need for c in capped[tid][0]})
+        second = ask_answers(jev_settings, state2, {f"route_{tid}": choice_question(roster, tid, tasks[tid], capped[tid][0])
+                                                    for tid in need})
+    out = {}
+    for tid in tasks:
+        stakes, conf, (pick, decision, why) = first[tid]
         cands, cap, guard = capped[tid]
         if policy is not None and cap is None:
             cap = fo_policy.tier_cap(policy, stakes)  # a cap that binds no candidate is still reported
-        raw = choice.get("choice")
-        pick = roster.canonical(raw) if isinstance(raw, str) else ""
-        if pick not in cands:
-            # Show the pick only when it is a roster id: any other text came from the server.
-            shown = pick if pick in roster.models else "(not a roster id)"
-            decision, why = "REJECT", f"the judge picked {shown}, which is not an allowed candidate"
-            if pick in allowed[tid]:
-                why += f" (the tier cap of profile {policy['profile']} removed it)"
-            pick = shown
-        else:
-            decision, why = gate(conf, stakes)
+        if tid in need:
+            choice = second.get(f"route_{tid}")
+            if not isinstance(choice, dict):
+                raise RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
+            conf = probability(choice.get("confidence"), f"route_{tid}.confidence")
+            pick, decision, why = no_relax((pick, decision, why),
+                                           judged(roster, choice, conf, stakes, cands, allowed[tid], policy))
         if guard:
             why += guard_note(cap, policy)
         # A REJECT has no usable pick, so there is no next step for it.
@@ -380,6 +396,20 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
         if policy is not None:
             out[tid].update(policy_fields(step, stakes, cap, policy))
     return out
+
+
+def judged(roster: Roster, choice: dict, conf: float, stakes: float, cands: list, allowed: list, policy) -> tuple:
+    """(model, decision, why) of one judge choice over `cands`. A pick outside `cands` is a REJECT."""
+    raw = choice.get("choice")
+    pick = roster.canonical(raw) if isinstance(raw, str) else ""
+    if pick in cands:
+        return (pick,) + gate(conf, stakes)
+    # Show the pick only when it is a roster id: any other text came from the server.
+    shown = pick if pick in roster.models else "(not a roster id)"
+    why = f"the judge picked {shown}, which is not an allowed candidate"
+    if pick in allowed and len(cands) < len(allowed):
+        why += f" (the tier cap of profile {policy['profile']} removed it)"
+    return shown, "REJECT", why
 
 
 def self_check(spec: dict, roster: Roster) -> list:

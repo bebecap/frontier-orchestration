@@ -18,8 +18,10 @@ All notable changes to this project are listed here. The format follows
   profile came from (flag, env, config or default), every knob, the round cap and the fix rule.
 - `fo.py route --profile P`: caps the model tier after the independence filter and caps the
   effort. A cap never leaves a task with no candidate, and it never relaxes the independence
-  rule, REJECT or ESCALATE. When a cap can remove a candidate, the engine gets two requests: the
-  stakes first, then the choice over the capped candidates. The JSON of each decision gains
+  rule, REJECT or ESCALATE: the decision without the cap is the floor. The tier cap finds a model
+  by its roster id, an alias or its exact id; a model of unknown tier counts as above the cap.
+  The engine gets the request of today first; a second request (the choice over the capped
+  candidates) goes only for a task where the cap removed a candidate. The JSON of each decision gains
   `profile`, `tier_cap`, `reviewers`, `max_rounds` and `fix_floor`; the text output ends with one
   `policy:` line.
 - `fo.py review --profile P --round N --over-cap REASON --labels|--no-labels`: the profile sets the
@@ -27,12 +29,15 @@ All notable changes to this project are listed here. The format follows
   one line says that it is the last round.
 - `fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]`: read only, no network. Parses
   the `FINDING` and `VERDICT` lines of reviewer answers, merges the same `file:line`, and prints
-  `fix now` and `deferred` in fix order. A line that does not parse goes to `fix now` as
-  unlabelled.
-- `fo.py lessons run-round --over-cap REASON`, and one `over the round cap` line in
+  `fix now` and `deferred` in fix order. A line with the word FINDING or VERDICT that is not
+  exactly one label line goes to `fix now` as unlabelled; two findings at one line keep both
+  titles.
+- `fo.py lessons run-round --over-cap REASON` (the reason stays on every later `--replace`; a
+  `--note` cannot start with `over cap:`), and one `over the round cap` line in
   `fo.py lessons rounds` (JSON: `max_rounds`, `profile`, `runs_over_cap`, `rounds_over_cap`).
 - `fo.py setup --profile P --max-rounds N --fix-floor F` (optional, never a question), one profile
   select in `fo.py install`, and one policy line in `fo.py doctor`.
+- `fo.py config set SECTION null` is refused: it wrote a file that no command could read.
 - No telemetry change: `policy` and `triage` send nothing, and no event gains a field. The
   profile, the round number, the cap and the triage counts are candidates for schema 6 only.
 - `fo.py lessons run-round RUN --round N --reviewer ID --verdict <approve|request_changes|no_verdict>

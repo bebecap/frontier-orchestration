@@ -76,7 +76,10 @@ default `frontier`). The values are design defaults, not measured results.
 | `fix_order` default | introduced, pre-existing | introduced, pre-existing | introduced, pre-existing |
 
 - The tier cap applies after the independence filter. It never relaxes the independence rule,
-  REJECT or ESCALATE. A cap that would leave no candidate keeps the lowest-tier candidates.
+  REJECT or ESCALATE: the decision without the cap is the floor, so a near-tie that escalates
+  without the cap still escalates. A cap that would leave no candidate keeps the lowest-tier
+  candidates. The cap finds a model by its roster id, an alias or its exact id; a model of
+  unknown tier counts as above the cap.
 - `fo.py review --profile P` uses the profile's timeout and effort cap as defaults. An explicit
   `--timeout` or `--effort` wins. It never drops a reviewer that you listed.
 - The fix rule: a finding is fixed in the loop when its severity is at or above the fix floor.
@@ -84,10 +87,18 @@ default `frontier`). The values are design defaults, not measured results.
   high. Every other finding is deferred: it goes into the run note and does not reopen the gate.
 - On the last round (N equal to the round cap) the floor is the stricter of the fix floor and
   high. The last round never fixes more than the rounds before it.
-- `fo.py triage` fails closed: a FINDING line that does not parse, a missing or bad VERDICT line,
-  and `request_changes` with no FINDING line all go to `fix now` as unlabelled items. A FINDING
-  line in a table row, in bold, in a heading or after a check box is read as a FINDING line. A
-  line with `FINDING |` after other text is unlabelled.
+- `fo.py triage` fails closed. A line that has the word FINDING or VERDICT (in any case, with
+  any Markdown around it) must be exactly one complete label line. Every other such line goes to
+  `fix now` as an unlabelled item: text before the word, a plural, a second FINDING on the same
+  line, a bad cell, or prose such as "no further findings". A line that starts with a severity
+  word and a colon or a pipe (`BLOCKER: ...`) is unlabelled too. A missing VERDICT line, and
+  `request_changes` with no FINDING line, are unlabelled items. A label line in a table row, in
+  bold, in a heading or after a check box is read as a label line.
+- A VERDICT word on any line that says `request_changes` makes the answer `request_changes`, also
+  when that line does not parse. Two verdicts that do not agree are `request_changes`.
+- Two findings at the same `file:line` become one item with the highest severity. The item keeps
+  every distinct title (`titles` in the JSON, `also:` lines in the text), so two defects at one
+  line both stay visible.
 - The config keys `policy.max_rounds`, `policy.fix_floor` and `policy.fix_order` override the
   profile's value. `fo.py lessons run-round` uses `FO_PROFILE` or the config (it has no
   `--profile` flag), so set the profile there when you use `fo.py review --profile`.
@@ -110,7 +121,8 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
   -> route: read the review tier of the decision
        tests -> run the check, no model review
        one   -> one different-vendor reviewer
-       two   -> ship gate: two blind different-vendor reviewers
+       two   -> ship gate: blind different-vendor reviewers; launch as many as the
+                `reviewers` field of the decision says (a profile can make it 1)
   -> fo.py review --reviewers ... on the ONE frozen merged commit (all reviewers start at once;
      only status ok on every reviewer is a verdict)
   -> per finding: verifier agents in parallel (one refuter, one confirmer); the driver decides
