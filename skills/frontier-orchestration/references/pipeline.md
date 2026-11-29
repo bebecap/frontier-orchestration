@@ -85,7 +85,9 @@ default `frontier`). The values are design defaults, not measured results.
 - On the last round (N equal to the round cap) the floor is the stricter of the fix floor and
   high. The last round never fixes more than the rounds before it.
 - `fo.py triage` fails closed: a FINDING line that does not parse, a missing or bad VERDICT line,
-  and `request_changes` with no FINDING line all go to `fix now` as unlabelled items.
+  and `request_changes` with no FINDING line all go to `fix now` as unlabelled items. A FINDING
+  line in a table row, in bold, in a heading or after a check box is read as a FINDING line. A
+  line with `FINDING |` after other text is unlabelled.
 - The config keys `policy.max_rounds`, `policy.fix_floor` and `policy.fix_order` override the
   profile's value. `fo.py lessons run-round` uses `FO_PROFILE` or the config (it has no
   `--profile` flag), so set the profile there when you use `fo.py review --profile`.

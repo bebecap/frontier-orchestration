@@ -320,6 +320,17 @@ class RouteCaps(unittest.TestCase):
             self.assertEqual(p.returncode, 1)
             self.assertEqual(p.stderr.strip(), "route failed: --profile must be cheap, fast or frontier")
 
+    def test_profile_equals_form_and_second_profile_refused(self):
+        with Isolated() as iso:
+            with open(os.path.join(iso.home, "spec.json"), "w", encoding="utf-8") as f:
+                json.dump({"tasks": {"t": {"candidates": ["opus", "sonnet"], "verifiable_by_code": "FULLY"}}}, f)
+            for argv, why in ((("--demo", "--profile=cheap"), "--profile=VALUE is not read; give --profile VALUE"),
+                              (("--profile", "cheap", "--profile", "fast", "spec.json"),
+                               "--profile is given more than once")):
+                with self.subTest(argv=argv):
+                    p = run_fo(iso.home, "route", *argv, env_extra={"FO_JEV_BACKEND": "off"})
+                    self.assertEqual((p.returncode, p.stdout, p.stderr.strip()), (1, "", f"route failed: {why}"))
+
     def test_cheap_caps_heuristic_low_stakes(self):
         spec = {"tasks": {"t": {"candidates": ["opus", "sonnet"], "verifiable_by_code": "FULLY"}}}
         warnings = []
@@ -563,6 +574,17 @@ class RunRoundCap(LedgerBase):
             self.assertTrue(p.stderr.startswith("STOP: round 8"), p.stderr)
             self.assertEqual(read_text(path), before)
 
+    def test_replace_over_cap_keeps_old_note(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            for n in range(1, 6):
+                self.round(iso.home, n, *(("--note", f"context {n}") if n > 1 else ()))
+            cheap = {"FO_PROFILE": "cheap"}
+            self.round(iso.home, 5, "--replace", "--over-cap", "owner ok", env=cheap)
+            self.assertEqual(self.notes_of(iso.home)[-1], "over cap: owner ok; context 5")
+            self.round(iso.home, 4, "--replace", "--over-cap", "owner ok", "--note", "new", env=cheap)
+            self.assertEqual(self.notes_of(iso.home)[-2], "over cap: owner ok; new")
+
     def test_cap_follows_profile(self):
         with Isolated() as iso:
             self.new_run(iso.home)
@@ -627,6 +649,7 @@ class RoundsOverCap(LedgerBase):
             d = json.loads(self.fo(iso.home, "rounds", "--json").stdout)
             self.assertEqual({k: d[k] for k in ("max_rounds", "profile", "runs_over_cap", "rounds_over_cap")},
                              {"max_rounds": 6, "profile": "frontier", "runs_over_cap": 1, "rounds_over_cap": 2})
+            self.assertEqual({r["run"]: r["over_cap"] for r in d["top_runs"]}, {RUN: 2, "2026-11-21-demo-small": 0})
             p = self.fo(iso.home, "rounds", env={"FO_PROFILE": "cheap"})
             self.assertIn("over the round cap 3 (profile cheap): 1 run, 5 rounds", p.stdout)
 
@@ -957,6 +980,46 @@ class Triage(unittest.TestCase):
         _, d = self.triage(a)
         self.assertEqual([i["line"] for i in d["fix_now"]], [1, 2, 3, 4])
         self.assertEqual(d["unlabelled"], 0)
+
+    def test_triage_table_bold_heading_checkbox_parse(self):
+        a = self.file("a.md", answer(
+            "| FINDING | blocker | introduced | src/app.py:12 | The cache key misses the user id |",
+            "**FINDING** | blocker | introduced | src/app.py:20 | Token is logged",
+            "### FINDING | high | introduced | src/app.py:30 | Race on write",
+            "- [ ] FINDING | high | introduced | src/app.py:31 | box",
+            "__FINDING__ | high | introduced | src/app.py:32 | underscores",
+            "| **VERDICT** | approve |"))
+        p, d = self.triage(a)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual([(i["line"], i["title"]) for i in d["fix_now"]],
+                         [(12, "The cache key misses the user id"), (20, "Token is logged"), (30, "Race on write"),
+                          (31, "box"), (32, "underscores")])
+        self.assertEqual((d["unlabelled"], d["files"][0]["verdict"]), (0, "approve"))
+
+    def test_triage_finding_lookalikes_fail_closed(self):
+        a = self.file("a.md", answer(
+            "FINDING | low | introduced | src/app.py:5 | nit",
+            "FINDINGS | blocker | introduced | src/app.py:12 | plural",
+            "Also: FINDING | blocker | introduced | src/app.py:13 | not at the start",
+            "The finding at line 9 is a nit.",
+            "VERDICT | request_changes"))
+        p, d = self.triage(a, "--profile", "cheap")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual([i["reason"] for i in d["fix_now"]], ["FINDING line does not parse: form"] * 2)
+        self.assertEqual([i["line"] for i in d["deferred"]], [5])
+
+    def test_triage_text_strips_control_characters(self):
+        a = self.file("rev\x1b[31m.md", answer(
+            "FINDING | high | introduced | src/\x1b[2Ja.py:3 | title \x1b]0;x\x07 here",
+            "FINDING | major | introduced | src/a.py:4 | bad \x1b[2J",
+            "VERDICT | request_changes"))
+        p = run_fo(self.home, "triage", a)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn("\x1b", p.stdout)
+        self.assertNotIn("\x07", p.stdout)
+        self.assertIn("src/?[2Ja.py:3  title ?]0;x? here  [rev?[31m]", p.stdout)
+        self.assertIn("unlabelled  rev?[31m: FINDING line does not parse: severity", p.stdout)
+        self.assertIn("bad ?[2J", p.stdout)
 
     def test_triage_unreadable_file_exit_1(self):
         good = self.file("good.md", answer("FINDING | high | introduced | src/a.py:1 | x", "VERDICT | request_changes"))

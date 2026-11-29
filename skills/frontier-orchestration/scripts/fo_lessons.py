@@ -980,7 +980,8 @@ def round_summary(bodies: list, runs=None, since=None, cap=None) -> dict:
         out["avoidable_rounds"] += avoidable
         out["run_notes"] += bool(rounds)
         if runs is not None:
-            out["per_run"].append({"run": runs[i], "rounds": len(rounds), "avoidable_rounds": avoidable})
+            out["per_run"].append({"run": runs[i], "rounds": len(rounds), "avoidable_rounds": avoidable,
+                                   **({} if cap is None else {"over_cap": over})})
     for who in out["reviewers"].values():
         checked = who["held"] + who["refuted"]
         who["refuted_share"] = round(who["refuted"] / checked, 3) if checked else None
@@ -1206,8 +1207,9 @@ def cmd_run_round(a):
                 extra = [x for x in (reason, note) if x]
                 if extra:
                     values["Note"] = "; ".join([old] + extra)
-            else:
-                values["Note"] = fo_policy.OVER_CAP_PREFIX + reason + (f"; {note}" if note else "")
+            else:  # --replace keeps the old Note when no --note is given
+                rest = note or old
+                values["Note"] = fo_policy.OVER_CAP_PREFIX + reason + (f"; {rest}" if rest else "")
         body, moved = write_round_row(body, a, n, values)
         meta["updated"] = today()
         atomic_write(p, render(meta, body))

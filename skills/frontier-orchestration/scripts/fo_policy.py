@@ -258,10 +258,14 @@ def fixes_now(severity: str, origin: str, floor: str) -> bool:
 
 # ---------- triage ----------
 
-_LEAD = re.compile(r"^(?:>+\s*|[-*+]\s+|[0-9]{1,3}[.)]\s+|`+\s*)+")
-_FINDING = re.compile(r"(?i)^finding\b")
-_VERDICT = re.compile(r"(?i)^verdict\b")
-_VERDICT_FORM = re.compile(r"(?i)^verdict\s*\|\s*(approve|request_changes)\s*$")
+# Markdown around a line: quote marks, list markers, check boxes, headings, a table row's first
+# pipe, bold or italic marks and backticks.
+_LEAD = re.compile(r"^(?:>+\s*|[-*+]\s+|\[[ xX]\]\s*|[0-9]{1,3}[.)]\s+|#{1,6}\s+|\|\s*|[*_]+|`+\s*)+")
+_EMPHASIS = "*_` "
+_FINDING = re.compile(r"(?i)^findings?(?![a-z0-9])")
+_FINDING_INSIDE = re.compile(r"(?<![A-Za-z0-9])FINDINGS?(?![A-Za-z0-9])[*_`\s]*\|")  # not at the start: fail closed
+_VERDICT = re.compile(r"(?i)^verdict(?![a-z0-9])")
+_VERDICT_FORM = re.compile(r"(?i)^verdict[*_`]*\s*\|\s*[*_`]*(approve|request_changes)[*_`]*\s*$")
 _LOCATION = re.compile(r"^(?P<file>[^\s:][^:]*?):(?P<line>[1-9][0-9]{0,6})$")
 
 
@@ -271,9 +275,12 @@ def printable(s: str) -> str:
 
 
 def normalise(line: str) -> str:
-    """One answer line without the Markdown around it: quote marks, list markers and backticks."""
-    t = _LEAD.sub("", line.strip()).strip()
-    return t.strip("`").strip()
+    """One answer line without the Markdown around it (see _LEAD), its last backticks and, in a
+    table row, the last pipe."""
+    t = line.strip()
+    row = t.startswith("|")
+    t = _LEAD.sub("", t).strip().strip("`").strip()
+    return t[:-1].rstrip() if row and t.endswith("|") else t
 
 
 def unlabelled(reviewer: str, reason: str, text=None) -> dict:
@@ -287,7 +294,7 @@ def unlabelled(reviewer: str, reason: str, text=None) -> dict:
 def parse_finding(line: str):
     """(finding fields, None) or (None, the name of the first cell that does not parse)."""
     cells = [c.strip() for c in line.split("|", 4)]
-    if len(cells) != 5 or cells[0].upper() != "FINDING":
+    if len(cells) != 5 or cells[0].strip(_EMPHASIS).upper() != "FINDING":
         return None, "form"
     severity, origin = cells[1].lower(), cells[2].lower()
     if severity not in SEVERITIES:
@@ -314,7 +321,7 @@ def parse_answer(text: str, reviewer: str) -> tuple:
         line = normalise(raw)
         if not line or line in TEMPLATE_LINES:
             continue
-        if _FINDING.match(line):
+        if _FINDING.match(line) or _FINDING_INSIDE.search(line):
             f, cell = parse_finding(line)
             if f is None:
                 bad.append(unlabelled(reviewer, f"FINDING line does not parse: {cell}", line))

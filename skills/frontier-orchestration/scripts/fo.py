@@ -177,8 +177,9 @@ exit 0; exit 1 on a bad flag or a config error
     "triage": """usage: fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]
 read 1 to 16 reviewer answer files, parse their FINDING lines (fo.py review --labels asks for
 them), merge the same file:line, and print two lists in fix order: fix now and deferred
-fails closed: a line that does not parse, a missing VERDICT line, or request_changes with no
-FINDING line goes to fix now as unlabelled; read only, no network
+fails closed: a FINDING or VERDICT line that does not parse (also in a table row, in bold or
+in a heading), a missing VERDICT line, or request_changes with no FINDING line goes to fix now
+as unlabelled; read only, no network
 exit 0 when every file was read; else exit 1
   FILE                      a reviewer answer file (the reviewer label is its name without .md)
   --round N                 the round number: on the round cap the fix floor is at least high
@@ -557,7 +558,12 @@ def read_spec(path: str) -> dict:
 
 
 def take_flag(args: list, name: str) -> tuple:
-    """(value or None, args without the flag and its value). A flag value is never a positional."""
+    """(value or None, args without the flag and its value). A flag value is never a positional.
+    `name=VALUE` and a second `name` are refused (InputError), as fo.py policy and triage do."""
+    if any(a.startswith(name + "=") for a in args):
+        raise InputError(f"{name}=VALUE is not read; give {name} VALUE")
+    if args.count(name) > 1:
+        raise InputError(f"{name} is given more than once")
     value = flag(args, name)
     if value is None:
         return None, list(args)
@@ -567,8 +573,12 @@ def take_flag(args: list, name: str) -> tuple:
 
 def cmd_route(args: list, cfg: dict) -> int:
     roster = fo_route.Roster(fo_config.roster(cfg))
-    profile, args = take_flag(args, "--profile")
-    if fo_policy.flag_profile_problem(profile):  # bad input: before any file is read, no event
+    try:
+        profile, args = take_flag(args, "--profile")
+    except InputError as e:  # bad input: before any file is read, no event
+        err(f"route failed: {e}")
+        return 1
+    if fo_policy.flag_profile_problem(profile):
         err(f"route failed: {fo_policy.flag_profile_problem(profile)}")
         return 1
     pol = fo_policy.resolve(cfg, fo_config.read_file(), os.environ, profile)

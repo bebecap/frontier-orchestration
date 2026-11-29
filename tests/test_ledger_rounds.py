@@ -493,7 +493,8 @@ class RoundsCommand(Base):
             self.assertEqual(d["avoidable_row_share"], round(7 / 13, 3))
             self.assertEqual(d["unrecorded_rounds"], 2)
             self.assertEqual(d["malformed_rows"], 0)
-            self.assertEqual(d["top_runs"][0], {"run": "2026-11-01-demo-early", "rounds": 7, "avoidable_rounds": 6})
+            self.assertEqual(d["top_runs"][0], {"run": "2026-11-01-demo-early", "rounds": 7, "avoidable_rounds": 6,
+                                              "over_cap": 1})
             self.assertEqual([r["run"] for r in d["top_runs"]],
                              ["2026-11-01-demo-early", "2026-11-18-demo-new", "2026-11-19-demo-old"])
             d2 = json.loads(self.fo(iso.home, "rounds", "--since", TODAY, "--json").stdout)
