@@ -8,6 +8,33 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- Review profiles: `cheap`, `fast` and `frontier` (the default). One fixed table of knobs in
+  `scripts/fo_policy.py`: the highest model tier below and above 0.50 stakes, the reviewer count
+  for a `two` decision, the effort cap, the review timeout, the round cap (`max_rounds`) and the
+  fix floor. Set a profile with `--profile`, `FO_PROFILE` or the new `policy` section of the
+  config (`policy.profile`, `policy.max_rounds` 1 to 50, `policy.fix_floor`, `policy.fix_order`).
+  The values are design defaults, not measured results.
+- `fo.py policy [--profile P] [--json]`: read only. Prints the policy in effect, where the
+  profile came from (flag, env, config or default), every knob, the round cap and the fix rule.
+- `fo.py route --profile P`: caps the model tier after the independence filter and caps the
+  effort. A cap never leaves a task with no candidate, and it never relaxes the independence
+  rule, REJECT or ESCALATE. When a cap can remove a candidate, the engine gets two requests: the
+  stakes first, then the choice over the capped candidates. The JSON of each decision gains
+  `profile`, `tier_cap`, `reviewers`, `max_rounds` and `fix_floor`; the text output ends with one
+  `policy:` line.
+- `fo.py review --profile P --round N --over-cap REASON --labels|--no-labels`: the profile sets the
+  default timeout and effort; a round above the cap stops before any reviewer starts; at the cap
+  one line says that it is the last round.
+- `fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]`: read only, no network. Parses
+  the `FINDING` and `VERDICT` lines of reviewer answers, merges the same `file:line`, and prints
+  `fix now` and `deferred` in fix order. A line that does not parse goes to `fix now` as
+  unlabelled.
+- `fo.py lessons run-round --over-cap REASON`, and one `over the round cap` line in
+  `fo.py lessons rounds` (JSON: `max_rounds`, `profile`, `runs_over_cap`, `rounds_over_cap`).
+- `fo.py setup --profile P --max-rounds N --fix-floor F` (optional, never a question), one profile
+  select in `fo.py install`, and one policy line in `fo.py doctor`.
+- No telemetry change: `policy` and `triage` send nothing, and no event gains a field. The
+  profile, the round number, the cap and the triage counts are candidates for schema 6 only.
 - `fo.py lessons run-round RUN --round N --reviewer ID --verdict <approve|request_changes|no_verdict>
   --cause CAUSE [--findings N] [--held N] [--refuted N] [--introduced N --preexisting N]
   [--fix-design yes|no] [--note TEXT] [--replace]`: adds one row per reviewer per round, with
@@ -76,6 +103,13 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- `fo.py lessons run-round` refuses a round above the round cap (default 6, profile `frontier`)
+  unless `--over-cap "REASON"` is given. Notes that already have such rounds still read and lint
+  as before.
+- `fo.py review` adds the finding label block to every reviewer prompt by default. `--no-labels`
+  sends the prompt unchanged.
+- `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
+  Every listed reviewer still runs.
 - Telemetry schema 5 (was 4). Every sent property is now a closed list: a name from a fixed list, a
   range or true or false. A count of 0, 1 or 2 may be sent as it is; a larger count only as a range.
   - Removed: `os`, `arch`, `mode`, `judge`, `via_claude`, `via_codex`, `via_gemini`, `tasks`,

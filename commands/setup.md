@@ -17,6 +17,9 @@ that holds `skills/frontier-orchestration/`.
    AskUserQuestion when you have it). Never answer a question for the user, and never pick the
    telemetry answer yourself.
 3. Run `FO setup` again with the answers as flags (`--jev`, `--providers`, `--telemetry`).
+   `--profile cheap|fast|frontier`, `--max-rounds N` and `--fix-floor F` are optional flags, not
+   questions. Do not ask them, unless the user wants a review profile. Without them the profile is
+   `frontier` (see `FO policy`).
 4. If it prints "API key ... NOT FOUND", show the user the exact command it printed. The user runs
    it; never ask the user to paste a key into the chat.
 5. Run `FO doctor --live` and report each FAIL or note in one line.

@@ -30,7 +30,8 @@ fo.py lessons retire FO-L007 --reason "..."
 fo.py lessons run-time RUN --stage STAGE --seconds N [--note "..."]
 fo.py lessons run-round RUN --round N --reviewer ID --verdict approve|request_changes|no_verdict \
                         --cause CAUSE [--findings N] [--held N] [--refuted N] \
-                        [--introduced N --preexisting N] [--fix-design yes|no] [--note "..."] [--replace]
+                        [--introduced N --preexisting N] [--fix-design yes|no] [--note "..."] [--replace] \
+                        [--over-cap "REASON"]
 fo.py lessons run-close RUN
 fo.py lessons rounds [--since YYYY-MM-DD] [--json]
 fo.py lessons lint
@@ -90,6 +91,14 @@ Record round rows only with `run-round`. Do not add round rows by hand. To fill 
 to fix a row, run `run-round` again with `--replace`: the values you give replace the cells of
 that reviewer's row in that round, and the other cells stay. A second row for the same round and
 reviewer without `--replace` is refused, so a retry cannot count twice.
+
+A round above the round cap (`fo.py policy`; default 6, from `FO_PROFILE` or the `policy`
+section of the config) is refused with a `STOP:` message, and nothing is written. To record it,
+pass `--over-cap "REASON"`: the Note cell then starts with `over cap: REASON`. A `--replace` of
+such a row does not need the reason again, and the `over cap:` text stays in the Note. `lint`
+does not read the cap: an old note with rounds above the cap lints as before. `rounds` prints one
+more line, `over the round cap 6 (profile frontier): 1 run, 2 rounds`, and its JSON has
+`max_rounds`, `profile`, `runs_over_cap` and `rounds_over_cap`.
 
 The cause is what the round found:
 

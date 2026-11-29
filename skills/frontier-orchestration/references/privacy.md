@@ -7,7 +7,7 @@
 - When on, only these commands send an event, at most one per run, with only the fields listed
   below: `install` and `setup` (both as `fo_setup`, after the config is saved), `doctor`,
   `providers`, `refresh`, `route`, `plan`, `review`, `jev ping`, `lessons` and `ask`. `eval`,
-  `config`, `telemetry`, `version`, every `--help`, a command that stops on bad input before it
+  `config`, `telemetry`, `version`, `policy`, `triage`, every `--help`, a command that stops on bad input before it
   starts its work, and a run with an answer path (`--out`, `--out-dir`) that cannot be used send
   nothing.
 - Every property of an event holds a value from a closed list: a name from a fixed list, a range

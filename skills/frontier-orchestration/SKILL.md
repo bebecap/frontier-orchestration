@@ -41,6 +41,7 @@ What setup decides (all stored in `~/.config/frontier-orchestration/config.json`
 | Providers (`--providers`) | any of `claude,codex,gemini`; each reached by the first transport found (§1a) |
 | Telemetry (`--telemetry`) | `yes` or `no`. Opt-in, anonymous counts only (see `references/privacy.md`) |
 | Ledger (`--ledger`) | a folder for lessons and runs; default `~/.local/share/frontier-orchestration/ledger` |
+| Profile (`--profile`, `--max-rounds`, `--fix-floor`) | `cheap`, `fast`, `frontier` (default); see `fo.py policy`. Optional flags, not questions: do not ask them unless the user wants a profile |
 
 Then `fo.py doctor --live` makes one tiny Jev call and checks every provider transport.
 
@@ -187,6 +188,13 @@ questions over the same candidates gave clean numbers.
 next. Both escalated, because stakes stayed high. Routing on confidence alone flaps; routing on
 confidence x stakes is stable. If you must act on a bare confidence, sample it more than once.
 
+**A profile caps the cost, never the rules.** `fo.py route --profile cheap|fast|frontier` (or
+`FO_PROFILE`, or `policy.profile` in the config) caps the model tier after the independence
+filter, and caps the effort. It never relaxes the independence rule, REJECT or ESCALATE. A cap that
+would leave a task with no candidate keeps the lowest-tier candidates and says so in `why`.
+`frontier` (the default) has no cap. Each decision also gives `reviewers` (how many reviewers the
+profile asks for) and the round cap.
+
 ---
 
 ## 6. Independence is a requirement, not a nicety
@@ -242,9 +250,13 @@ refuter + confirmer, then a decider sizes only the work the code shows is missin
 **Code ship-gate loop:**
 
 ```
-RECALL -> budget rounds by change kind
-  -> per round: blind cross-vendor review of ONE frozen commit,
-     every finding labelled INTRODUCED or PRE-EXISTING
+RECALL -> fo.py policy, once: the round cap is the budget (profile, max rounds, fix floor)
+  -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor);
+     the label block asks for FINDING | severity | origin | file:line | title lines
+  -> at the cap: STOP. Ship with the residue listed, replace the mechanism instead of
+     patching it, or ask the owner (--over-cap "REASON" only when the owner says go on)
+  -> fo.py triage on the answer files (with --round N): fix the `fix now` list in its order;
+     write the `deferred` list into the run note as the residue
   -> the driver opens each cited line; a prescribed fix is a hypothesis
   -> record each reviewer's row: fo.py lessons run-round (verdict, the cause of the
      round from a closed list, held, refuted, introduced / pre-existing, fix design)

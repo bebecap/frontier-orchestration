@@ -24,6 +24,11 @@ It never sends prompts, task text, file paths, repository names, model output, e
 names, user names or keys. A count of 0, 1 or 2 may be sent as it is; a larger count only as a
 range. `fo.py eval` sends no telemetry.
 
+`fo.py policy` and `fo.py triage` send nothing. The review profile, the round number, the round
+cap, the fix floor and the triage counts are not sent by any command: `route`, `review`,
+`lessons` and `setup` send the same fields as before. These values are candidates for schema 6
+only; schema 5 does not have them.
+
 `fo.py review` runs its reviewers with telemetry off, so one review sends one `fo_review` event and
 no `fo_ask` events. A vendor CLI that a reviewer starts, and any `fo.py` run inside it, also sends
 nothing.

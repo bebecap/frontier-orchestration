@@ -31,12 +31,17 @@
 ## Code ship-gate loop
 
 ```
-RECALL -> budget rounds by change kind
-          (2-3 for a small content or UI gate, 4-7 for privacy or data safety,
-           up to about 20 for a new consent flow or state machine)
-  -> per round: blind cross-vendor review of ONE frozen commit;
-     every finding labelled INTRODUCED or PRE-EXISTING
-     (block only on introduced high or medium; send pre-existing items to the owner as decisions)
+RECALL -> fo.py policy, once: the round cap is the budget (default 6; a large change sets
+          policy.max_rounds, up to 50, before the loop starts)
+  -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor);
+     the label block asks for one FINDING | severity | origin | file:line | title line per
+     finding (origin: introduced or pre-existing) and one VERDICT line
+  -> round N above the cap: STOP. Ship with the residue listed in the run note, replace the
+     mechanism instead of patching it, or ask the owner. Only the owner's go gives
+     --over-cap "REASON"
+  -> round N at the cap: the last round; only blocker or high findings reopen the gate
+  -> fo.py triage --round N <answer files>: fix the `fix now` list in its order (introduced
+     first, then severity high to low); write the `deferred` list into the run note
   -> the driver opens each cited line; a prescribed fix is a hypothesis until reproduced
   -> record each reviewer's row: fo.py lessons run-round RUN --round N --reviewer <exact id>
      --verdict <approve|request_changes|no_verdict> --cause <cause> --findings N --held N
@@ -52,6 +57,38 @@ RECALL -> budget rounds by change kind
   -> execution evidence: tests, device or simulator, real data, machine under load
 -> RETRO
 ```
+
+## Policy profiles
+
+A profile is one row of fixed knobs. `fo.py policy` prints the profile in effect and where it
+came from (the `--profile` flag, `FO_PROFILE`, the `policy` section of the config, or the
+default `frontier`). The values are design defaults, not measured results.
+
+| knob | cheap | fast | frontier |
+|---|---|---|---|
+| highest tier when stakes < 0.50 | mid | mid | any |
+| highest tier when stakes >= 0.50 | frontier | frontier | any |
+| reviewers when the route says `two` | 1 (2 when stakes >= 0.80) | 2 | 2 |
+| effort cap | medium (high when stakes >= 0.80) | low (medium when stakes >= 0.80) | none |
+| review timeout default (seconds) | 1800 | 900 | 1800 |
+| `max_rounds` default | 3 | 3 | 6 |
+| `fix_floor` default | high | high | medium |
+| `fix_order` default | introduced, pre-existing | introduced, pre-existing | introduced, pre-existing |
+
+- The tier cap applies after the independence filter. It never relaxes the independence rule,
+  REJECT or ESCALATE. A cap that would leave no candidate keeps the lowest-tier candidates.
+- `fo.py review --profile P` uses the profile's timeout and effort cap as defaults. An explicit
+  `--timeout` or `--effort` wins. It never drops a reviewer that you listed.
+- The fix rule: a finding is fixed in the loop when its severity is at or above the fix floor.
+  A pre-existing finding (not caused by this change) is fixed in the loop only at blocker or
+  high. Every other finding is deferred: it goes into the run note and does not reopen the gate.
+- On the last round (N equal to the round cap) the floor is the stricter of the fix floor and
+  high. The last round never fixes more than the rounds before it.
+- `fo.py triage` fails closed: a FINDING line that does not parse, a missing or bad VERDICT line,
+  and `request_changes` with no FINDING line all go to `fix now` as unlabelled items.
+- The config keys `policy.max_rounds`, `policy.fix_floor` and `policy.fix_order` override the
+  profile's value. `fo.py lessons run-round` uses `FO_PROFILE` or the config (it has no
+  `--profile` flag), so set the profile there when you use `fo.py review --profile`.
 
 ## Parallel feature graph
 

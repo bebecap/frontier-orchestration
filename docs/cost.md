@@ -17,6 +17,34 @@ Every route sends a policy to the engine. The measured dataset uses this one:
 If your spec has no `policy`, the router sends "Prefer the cheapest model that does the job
 reliably."
 
+The spec's `policy` text is a different thing from the `policy` section of the config (below).
+The spec's text goes to the engine. The config section is never sent to the engine.
+
+## Policy profiles
+
+A profile caps what a route and a review may spend. Set it with `fo.py route --profile P`,
+`fo.py review --profile P`, `FO_PROFILE`, or `fo.py config set policy.profile P`. `fo.py policy`
+prints the profile in effect and every knob. These values are design defaults, not measured
+results.
+
+| knob | cheap | fast | frontier |
+|---|---|---|---|
+| highest tier when stakes < 0.50 | mid | mid | any |
+| highest tier when stakes >= 0.50 | frontier | frontier | any |
+| reviewers when the route says `two` | 1 (2 when stakes >= 0.80) | 2 | 2 |
+| effort cap | medium (high when stakes >= 0.80) | low (medium when stakes >= 0.80) | none |
+| review timeout default (seconds) | 1800 | 900 | 1800 |
+| `max_rounds` default | 3 | 3 | 6 |
+| `fix_floor` default | high | high | medium |
+| `fix_order` default | introduced, pre-existing | introduced, pre-existing | introduced, pre-existing |
+
+- The tier cap applies after the independence filter. It never relaxes the independence rule,
+  REJECT or ESCALATE. A cap that would leave a task with no candidate keeps the lowest-tier
+  candidates, and `why` says so. A model that is not in the roster counts as tier `mid`.
+- With `cheap` or `fast`, a route whose candidates go above the cap makes two engine calls: the
+  stakes first, then the choice over the capped candidates. `frontier` makes one call.
+- `fo.py eval` measures the route without a profile.
+
 ## The evidence
 
 Measured on 2026-11-16 with `fo.py eval`, engine TypeSafe Jev, on the 20 labeled tasks in

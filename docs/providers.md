@@ -105,7 +105,13 @@ reviewer is blind: it does not see the other answers.
 fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-file packet.md --cwd /path/to/repo
 ```
 
-Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--json`. It prints one line per reviewer
+Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--profile P`, `--round N`,
+`--over-cap REASON`, `--labels` (default) or `--no-labels`, `--json`. The profile sets the
+default timeout and effort. `--round N` above the round cap stops before any reviewer starts.
+`--labels` asks each reviewer for `FINDING` and `VERDICT` lines that `fo.py triage` sorts into
+`fix now` and `deferred` (see the
+[pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles)).
+It prints one line per reviewer
 with its status, then the wall-clock seconds and the sum of the reviewer times. It exits 0 only
 when every reviewer has status `ok`. Any other status is no verdict: run it again, and never
 count it as approve or block. An `--out-dir` that is not a folder, that you cannot write, or that

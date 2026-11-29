@@ -107,7 +107,14 @@ fo.py setup --jev typesafe --providers claude,codex,gemini --telemetry no
 | `--ledger PATH` | the ledger folder: a full path (starts with `/` or `~`) |
 | `--ledger-log PATH` | the ledger log file: a full path (starts with `/` or `~`) |
 | `--upgrade-clis` | `yes` or `no`: lets `fo.py refresh` update the vendor CLIs |
+| `--profile` | `cheap`, `fast` or `frontier` (the review profile; optional, not a question) |
+| `--max-rounds` | the round cap, `1` to `50`, or `default` for the profile's value (optional) |
+| `--fix-floor` | `blocker`, `high`, `medium`, `low`, or `default` for the profile's value (optional) |
 | `--non-interactive` | never prompt, also in a terminal |
+
+The three policy flags are never questions: without them, `setup` does not exit 3 for them, and
+the profile is `frontier`. The setup summary prints the profile, the round cap and the fix floor.
+The installer asks one question for the profile.
 
 When an answer is missing, `setup` exits 3 and prints the questions. The agent asks the user each
 question. **The agent never answers for the user, above all the telemetry question.** Flag setup
@@ -255,6 +262,11 @@ fo.py config set ledger.path ~/Vault/learning/frontier-orchestration
 fo.py config set refresh.upgrade_clis true         # let refresh update agy, claude, codex
 fo.py config set providers.codex.enabled false     # turn a vendor off
 fo.py config set ledger.path ~/notes ledger.log null   # several keys in one call, checked together
+fo.py config set policy.profile cheap              # the review profile: cheap, fast or frontier
+fo.py config set policy.max_rounds 10              # the round cap, 1 to 50; null = the profile's value
+fo.py config set policy.fix_floor null             # blocker, high, medium, low; null = the profile's value
+fo.py config set policy.fix_order '["introduced","pre-existing"]'   # the two origins, in fix order
+fo.py policy                                       # the policy in effect, and where it came from
 ```
 
 `config set` checks the whole config after the change. With two broken keys (for example a
@@ -262,7 +274,9 @@ relative `ledger.path` and a relative `ledger.log`), fix both in one call as abo
 a path value are removed before it is checked, saved and used.
 
 Environment overrides: `FO_CONFIG`, `FO_JEV_BACKEND`, `FO_JEV_BASE_URL`, `FO_JEV_MODEL`,
-`FO_LEDGER`, `FO_LEDGER_LOG`, `FO_TELEMETRY`, `TYPESAFE_BASE_URL` (typesafe engine only),
+`FO_LEDGER`, `FO_LEDGER_LOG`, `FO_TELEMETRY`, `FO_PROFILE` (the review profile: `cheap`, `fast`
+or `frontier`; a `--profile` flag wins over it, and it wins over the config; any other value is a
+config error), `TYPESAFE_BASE_URL` (typesafe engine only),
 `DO_NOT_TRACK`, `FO_OPENJEV_URL` (where `fo.py install` looks for OpenJev on this machine, waits
 for it and saves it as `jev.base_url`; `https://`, or `http://` to `127.0.0.1`, `localhost` or
 `[::1]`, with a valid port and no user name; scheme and host may be in any case, but

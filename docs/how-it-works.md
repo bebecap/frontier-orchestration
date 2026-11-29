@@ -159,6 +159,12 @@ different-vendor reviewer) or `two` (stakes 0.50 or above: two blind different-v
 reviewers). `effort`: `low` when stakes are below 0.50, else `high`. Both are null on a REJECT.
 The 0.50 threshold reuses the gate's stakes floor and is not measured.
 
+`fo.py route` also applies the review profile (`--profile`, `FO_PROFILE` or `policy.profile`). A
+profile can cap the model tier (after the independence filter) and the `effort`, and it sets how
+many reviewers a `two` decision gets. Each decision of `fo.py route` then has the keys `profile`,
+`tier_cap`, `reviewers`, `max_rounds` and `fix_floor`. The default profile, `frontier`, caps
+nothing. See [cost.md](cost.md#policy-profiles).
+
 `fo.py route tasks.json --json` prints the decisions as JSON for code.
 
 To run several tasks in parallel, give them `kind`, `depends_on`, `writes`, `verify` and `heavy`,

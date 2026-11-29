@@ -59,6 +59,20 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   (`review refused: ...`). SIGTERM or Ctrl-C stops every reviewer and its CLI.
 - The independence rule stays your duty: a reviewer of the producer's own vendor does not count
   as the independent review.
+- `--profile cheap|fast|frontier` (default: `FO_PROFILE`, then `policy.profile` in the config,
+  then `frontier`) sets the default `--timeout` (1800, 900 or 1800 s) and the default `--effort`
+  (`medium`, `low` or none). An explicit `--timeout` or `--effort` wins. When you list more
+  reviewers than the profile asks for, one stderr line says so (`profile cheap advises 1 reviewer
+  (2 when stakes >= 0.80); 2 are listed; all 2 run`). No reviewer is dropped.
+- `--round N` checks the round against the round cap of the profile (`fo.py policy`). Above the
+  cap, the command stops before any reviewer starts: stderr starts with `STOP:` and names the
+  three choices (ship with the residue listed, replace the mechanism, or ask the owner), and the
+  exit is 1. `--over-cap "REASON"` goes on and prints one `over cap:` line. At the cap, one stderr
+  line says that this is the last round: only blocker or high findings reopen the gate.
+- `--labels` (the default) adds a fixed block to the end of every reviewer prompt. It asks for
+  one line per finding, `FINDING | <severity> | <origin> | <file>:<line> | <title>`, and one last
+  line, `VERDICT | approve` or `VERDICT | request_changes`. `fo.py triage` reads these lines.
+  `--no-labels` sends the prompt unchanged. Both flags together are refused.
 
 The command lines above cannot be replaced from the config. An earlier `providers.<vendor>.command`
 override was removed: no check could tell reliably whether a custom command line keeps the CLI

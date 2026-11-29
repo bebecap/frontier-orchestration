@@ -114,6 +114,7 @@ which model should review it." The agent runs `fo.py route` and returns one deci
 | `fo.py plan` | checks a task graph with no network and prints the waves of tasks that can run at the same time | before you run several writer tasks in parallel |
 | `fo.py ask` | one read-only ask through another vendor's own CLI ([providers](docs/providers.md)) | a second opinion or an adversarial review |
 | `fo.py review` | 1 to 4 blind read-only reviewers on the same prompt, all at the same time | a ship gate that needs two or more reviewers |
+| `fo.py policy`, `triage` | print the review profile, the round cap and the fix floor; sort labelled reviewer findings into `fix now` and `deferred` | once before a review loop; after each review round |
 | `fo.py eval` | measures a decision engine on fixed datasets | before you trust a new engine, model id or OpenJev build |
 | `fo.py lessons` | a learning ledger of lessons, runs and the time per stage | recall before a run; record after it |
 | `fo.py doctor`, `refresh` | checks config, keys and sign-in; lists the models each CLI offers today | first use, and after a CLI update |
@@ -179,8 +180,10 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    Follow the `review` and `effort` fields of each decision.
 5. `FO ask codex --prompt-file packet.md --cwd <repo>`. When the `review` field is `two` (here a
    Claude producer), use
-   `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo>`
-   in place of several asks. Only status `ok` is a verdict.
+   `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo> --round N`
+   in place of several asks. Only status `ok` is a verdict. Then `FO triage <answer files> --round N`:
+   fix the `fix now` list, and write the `deferred` list into the run note. Stop at the round cap
+   (`FO policy`).
 6. Record the run: `FO lessons run-new ...`, `FO lessons run-time RUN --stage <stage> --seconds N`
    per stage, `FO lessons run-round RUN --round N --reviewer <id> --verdict <verdict> --cause <cause>`
    per reviewer per round, then `run-close` and `lint`. Over a week: `FO lessons rounds --since <date>`.
