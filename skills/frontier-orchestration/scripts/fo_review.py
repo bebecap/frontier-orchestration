@@ -123,7 +123,8 @@ def read_prompt(opts: dict) -> str:
 def read_residue(path: str) -> str:
     """The text of --residue FILE. The same bounded read as an answer file: at most the limit plus
     one byte, binary, and the size check before the decode. A line with a label word is refused: a
-    reviewer that repeats it would write a label line (an echoed verdict line alone can approve)."""
+    reviewer that repeats it would write a label line (an echoed verdict line alone can approve).
+    A NUL byte is refused: the prompt goes into one command-line argument for some vendor CLIs."""
     try:
         with open(path, "rb") as f:
             raw = f.read(RESIDUE_MAX_BYTES + 1)
@@ -135,6 +136,8 @@ def read_residue(path: str) -> str:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise Refused(f"cannot read --residue {path}: not UTF-8 text")
+    if "\x00" in text:  # a NUL byte cannot go into a command-line argument (the agy transport)
+        raise Refused(f"--residue {path} has a NUL byte")
     if not text.strip():
         raise Refused(f"--residue {path} is empty")
     for n, line in enumerate(text.splitlines(), 1):  # the lines that triage reads

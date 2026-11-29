@@ -15,7 +15,7 @@ import time
 import unittest
 
 from helpers import FO, ROOT, SKILL, Isolated, Server, read_text, run_fo
-from test_policy import RUN, LedgerBase, ReviewBox, events, pol
+from test_policy import RUN, LedgerBase, ReviewBox, events, pol, write_config
 
 import fo_policy
 import fo_review
@@ -63,19 +63,27 @@ class Blocks(unittest.TestCase):
         self.assertIn("out of scope", flat(fo_policy.RESIDUE_HEAD))
 
     def test_scope_fix_origin_cases(self):
-        """Ruling: an open closure item is introduced again with its earlier severity, wherever it
-        is; only a defect that is neither on the closure list nor in the fix diff is pre-existing;
-        a protected class is introduced everywhere."""
+        """Rulings: an open closure item is reported again with the severity written in its item
+        and the origin introduced, wherever it is, by a rule that stands before and apart from the
+        origin rules, so no "first rule that applies" can skip it; it wins over the residue list
+        and the severity scale, also for a protected item. Only a defect that is neither on the
+        closure list nor in the fix diff is pre-existing; a protected class is introduced everywhere."""
         fix = flat(fo_policy.SCOPE_FIX_BLOCK)
-        self.assertIn("An item of the closure list that the fix does not close: report it again with the origin "
-                      "introduced and its earlier severity, wherever its line is.", fix)
-        self.assertIn("A defect in the fix diff: the origin introduced.", fix)
-        self.assertIn("A defect that is not on the closure list and not in the fix diff: the origin pre-existing.",
-                      fix)
-        self.assertIn(f"The origin of {fo_policy.PROTECTED} is introduced, wherever it is.", fix)
-        # The protected rule comes first, so no later rule can make a protected defect pre-existing.
-        self.assertLess(fix.index("1. The origin of"), fix.index("2. An item of the closure list"))
-        self.assertLess(fix.index("2. An item of the closure list"), fix.index("4. A defect that is not on"))
+        self.assertIn("Each item of the closure list starts with its earlier severity.", fix)
+        closure = ("The closure rule comes first and stands apart from the origin rules below. It wins over the "
+                   "residue list, the severity scale and the origin rules: report each item of the closure list "
+                   "that the fix does not close again, with the severity written at the start of the item and "
+                   "the origin introduced, wherever its line is. This is also true when the item is a defect of "
+                   "origin rule 1, and when the residue list names the item.")
+        self.assertIn(closure, fix)
+        rules = fix[fix.index("Give every other finding its origin"):]
+        self.assertLess(fix.index(closure), fix.index("Give every other finding its origin"))
+        self.assertNotIn("does not close", rules)  # no numbered rule can catch an open closure item first
+        self.assertIn(f"1. The origin of {fo_policy.PROTECTED} is introduced, wherever it is.", rules)
+        self.assertIn("2. A defect in the fix diff: the origin introduced.", rules)
+        self.assertIn("3. A defect that is not on the closure list and not in the fix diff: the origin "
+                      "pre-existing.", rules)
+        self.assertNotIn("4.", rules)
         self.assertNotIn('"this change" means the fix diff', fix)  # it would make an open closure item old
 
     def test_residue_never_hides_a_protected_class(self):
@@ -117,7 +125,12 @@ class Prompt(unittest.TestCase):
             self.assertEqual(a.stdin("gpt-6.1-sol"), b.stdin("gpt-6.1-sol"))
             self.assertEqual((pa.stderr, pb.stderr), ("", ""))
             import json
-            self.assertEqual(sorted(json.loads(pa.stdout)), sorted(json.loads(pb.stdout)))
+            ja, jb = json.loads(pa.stdout), json.loads(pb.stdout)
+            self.assertEqual(sorted(ja), sorted(jb))
+            self.assertEqual((ja["all_ok"], jb["all_ok"]), (True, True))
+            stable = lambda rows: [{k: v for k, v in r.items() if k not in ("seconds", "out_file")} for r in rows]
+            self.assertEqual(stable(ja["reviewers"]), stable(jb["reviewers"]))
+            self.assertEqual([r["status"] for r in jb["reviewers"]], ["ok"])
 
     def test_block_order(self):
         sev, lab = fo_policy.SEVERITY_BLOCK, fo_policy.LABELS_BLOCK
@@ -185,6 +198,7 @@ class Refusals(unittest.TestCase):
             ("path.md", "a PATHFINDING note\n",
              "--residue path.md line 1 has FINDING or VERDICT in upper case: a reviewer that repeats it "
              "would write a label line"),
+            ("nul.md", b"old\x00finding.\n", "--residue nul.md has a NUL byte"),  # cannot go into an argument
             ("cr.md", "one\rtwo FINDING\n",  # the lines of str.splitlines(), as triage reads them
              "--residue cr.md line 2 has FINDING or VERDICT in upper case: a reviewer that repeats it "
              "would write a label line"),
@@ -207,6 +221,38 @@ class Refusals(unittest.TestCase):
             p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--residue", "full.md")
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertIn("a" * (cap - 3) + "€\n\n" + fo_policy.SEVERITY_BLOCK, box.stdin("m1"))
+
+    def test_residue_read_is_bounded(self):
+        """The reader asks for at most the limit plus one byte, also for a 1 MiB file."""
+        import builtins
+        sizes = []
+
+        class Spy:
+            def __init__(self, f):
+                self.f = f
+
+            def read(self, n=-1):
+                sizes.append(n)
+                return self.f.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.f.close()
+
+        with Isolated() as iso:
+            path = os.path.join(iso.home, "huge.md")
+            with open(path, "wb") as f:
+                f.write(b"a" * (1 << 20))
+            fo_review.open = lambda *a, **k: Spy(builtins.open(*a, **k))
+            try:
+                with self.assertRaises(fo_review.Refused) as cm:
+                    fo_review.read_residue(path)
+            finally:
+                del fo_review.open
+        self.assertIn("is larger than 8192 bytes", str(cm.exception))
+        self.assertEqual(sizes, [fo_review.RESIDUE_MAX_BYTES + 1])
 
     def test_residue_checked_after_the_prompt(self):
         with ReviewBox() as box:
@@ -253,12 +299,52 @@ class Echo(unittest.TestCase):
         self.assertEqual([i["file"] for i in d["fix_now"]], ["app/cache.py"])
 
 
+class UpperCaseLabelWordsInProse(unittest.TestCase):
+    """Ruling B2: the closure list and the backlog list are prose that the tool does not parse.
+    The recipe forbids the two upper-case label words there, as --residue refuses them. These two
+    sentences of the reviewers are plain sentences with a location, and an echo of either one
+    turns an approval into request_changes."""
+
+    SENTENCES = ("At fo_policy.py:343, VERDICT_LINES accepts an approval that bypasses the test.",
+                 "The VERDICT parser allowed an empty answer at app/check.py:12.")
+
+    def test_the_two_sentences_reopen_an_approval_on_echo(self):
+        for text in self.SENTENCES:
+            with self.subTest(text=text):
+                d = fo_policy.triage([answer_file("Closure list:\n- high: " + text + "\nVERDICT | approve\n")],
+                                     pol(), round_n=2)
+                self.assertEqual((d["files"][0]["verdict"], d["unlabelled"]), ("request_changes", 1))
+
+    def test_the_same_rule_refuses_them_as_residue(self):
+        for text in self.SENTENCES:
+            with self.subTest(text=text), Isolated() as iso:
+                path = os.path.join(iso.home, "r.md")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text + "\n")
+                with self.assertRaises(fo_review.Refused) as cm:
+                    fo_review.read_residue(path)
+                self.assertIn("has FINDING or VERDICT in upper case", str(cm.exception))
+
+    def test_the_recipe_forbids_them_in_the_closure_and_backlog_lists(self):
+        for where in (SKILL_LOOP, PIPE_LOOP):
+            with self.subTest(path=where[0]):
+                loop = section(*where)
+                self.assertIn("The closure list and the backlog list, as a --residue FILE, never hold FINDING or "
+                              "VERDICT in upper case", loop)
+                for text in self.SENTENCES:  # each sentence breaks that rule
+                    self.assertTrue(any(w in text for w in fo_policy.LABEL_WORDS))
+
+
 class Telemetry(unittest.TestCase):
     def send(self, *flags):
         """A real review with telemetry on, to a loopback sink: (exit, audit log, collector rows)."""
         with Isolated() as iso, Server(lambda p, b, h: (204, {})) as srv:
             box = ReviewBox()
             try:
+                codex = os.path.join(box.bin, "codex")  # each review takes 2 s or more: duration 1to10s
+                text = read_text(codex)
+                with open(codex, "w", encoding="utf-8") as f:
+                    f.write(text.replace("#!/bin/sh\n", "#!/bin/sh\nsleep 2\n", 1))
                 env = dict(box.env, FO_TELEMETRY_ENDPOINT=srv.url + "/api/e", FO_TELEMETRY_KEY="phc_test")
                 env.pop("FO_TELEMETRY_DEBUG", None)
                 self.assertEqual(run_fo(box.home, "telemetry", "on", env_extra=env).returncode, 0)
@@ -284,15 +370,15 @@ class Telemetry(unittest.TestCase):
         self.assertEqual(([r["body"]["event"] for r in sent0], [r["body"]["event"] for r in sent1]),
                          (["fo_review"], ["fo_review"]))
 
-        def props(rows):
-            return {k: v for k, v in rows[0]["body"]["properties"].items() if not k.startswith("$")}
-
-        self.assertIn(props(sent1)["duration"], ("lt1s", "1to10s"))
-        want = {"fo_version": props(sent0)["fo_version"], "schema": props(sent0)["schema"], "host": "unknown",
-                "ok": True, "duration": props(sent1)["duration"], "n_reviewers": "1", "n_no_verdict": "0",
+        import fo_config
+        want = {"$process_person_profile": False, "$geoip_disable": True, "$lib": "frontier-orchestration",
+                "schema": fo_telemetry.SCHEMA_VERSION, "fo_version": fo_config.VERSION, "host": "unknown",
+                "ok": True, "duration": "1to10s", "n_reviewers": "1", "n_no_verdict": "0",
                 "review_claude": "unused", "review_codex": "ok", "review_gemini": "unused"}
-        self.assertEqual(props(sent1), want)
-        self.assertEqual(props(sent0), {**want, "duration": props(sent0)["duration"]})
+        for rows in (sent0, sent1):  # the complete dict, the $ properties too, with a pinned duration
+            self.assertEqual(rows[0]["body"]["properties"], want)
+        for log in (log0, log1):
+            self.assertEqual(log[0]["properties"], want)
 
     def test_residue_refusal_sends_nothing(self):
         for flags in (("--residue", "bad.md"), ("--residue", "missing.md"), ("--scope", "partial"),
@@ -334,6 +420,31 @@ class Ledger(LedgerBase):
             self.assertIn("this is fix round 3; pass triage --round 3", p.stderr)
             self.assertTrue(box.ran())
             self.rr(box.home, 4, "approve", "final_approve")
+
+    def test_approve_with_fix_now_items_is_a_fix_round(self):
+        """Ruling B3 (the reviewer's case, cap 2): triage gives a `fix now` item under approve; the
+        round is recorded with --held above 0, so it counts and round 3 stops."""
+        answer = "FINDING | blocker | introduced | a.py:7 | the draft is lost\nVERDICT | approve\n"
+        d = fo_policy.triage([answer_file(answer)], pol("cheap"), round_n=2)
+        self.assertEqual((d["files"][0]["verdict"], [i["file"] for i in d["fix_now"]]), ("approve", ["a.py"]))
+        with ReviewBox(**self.CHEAP) as box:
+            write_config(box.home, {"policy": {"max_rounds": 2}})
+            self.new_run(box.home)
+            self.rr(box.home, 1, "request_changes", "first_review")
+            p = self.fo(box.home, "run-round", RUN, "--round", "2", "--reviewer", "codex", "--verdict", "approve",
+                        "--cause", "fix_regression", "--findings", "1", "--held", "1", env=self.CHEAP)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "3")
+            self.assertEqual(p.returncode, 1, p.stderr)
+            self.assertTrue(p.stderr.startswith("STOP: round 3 is above the round cap 2 (profile cheap)."), p.stderr)
+            self.assertFalse(box.ran())
+            p = self.rr(box.home, 3, "approve", "other", ok=False)
+            self.assertIn(f"Fix rounds before round 3 in run {RUN}: 2 ", p.stderr)
+        for rel in ("skills/frontier-orchestration/SKILL.md", "skills/frontier-orchestration/references/pipeline.md",
+                    "skills/frontier-orchestration/references/ledger.md"):
+            with self.subTest(doc=rel):
+                self.assertIn("When triage gives any `fix now` item, record the round with --held above 0, whatever "
+                              "the verdict", flat(read_text(os.path.join(ROOT, rel))))
 
     def test_final_approve_on_a_fix_round_blocks_the_final_round(self):
         with Isolated() as iso:
@@ -385,8 +496,9 @@ class HelpAndDocs(unittest.TestCase):
                 self.assertIn("run fo.py triage on its answers and resolve every `fix now` item in the spec, or "
                               "record a ruling against it, before the build starts", loop)
                 # Closure list and residue are prose; only owner-accepted items are residue.
-                self.assertIn("Write each closure entry as a plain sentence with its location; never copy a label "
-                              "line or a verdict line", loop)
+                self.assertIn("Write each closure entry as a plain sentence that starts with its earlier severity "
+                              "in lower case and gives its location", loop)
+                self.assertIn("never copy a label line or a verdict line", loop)
                 self.assertIn("only items that the owner accepted", loop)
                 # The final round covers the whole gate and carries the open backlog.
                 self.assertIn("from the original base of the gate to the final commit", loop)
@@ -419,15 +531,62 @@ class HelpAndDocs(unittest.TestCase):
         self.assertIn("every reviewer of the round approves the same commit. A `--scope fix` round never closes "
                       "the gate.", rules)
         ledger = flat(read_text(os.path.join(SKILL, "references", "ledger.md")))
-        self.assertIn("A fix round (`fo.py review --scope fix`) in which every reviewer approves, while a final "
-                      "full-scope round still follows, gets verdict `approve` and cause `other`. `final_approve` "
-                      "is only for the round that closes the gate", ledger)
+        self.assertIn("A clean fix round (`fo.py review --scope fix`), in which every reviewer approves and triage "
+                      "gives no `fix now` item, while a final full-scope round still follows, gets verdict `approve` "
+                      "and cause `other`, with `--held 0`. `final_approve` is only for the round that closes the "
+                      "gate", ledger)
         for rel in ("README.md", "skills/frontier-orchestration/references/providers.md", "docs/providers.md",
                     "CHANGELOG.md"):
             with self.subTest(path=rel):
                 text = flat(read_text(os.path.join(ROOT, rel)))
                 self.assertIn("--scope fix", text)
                 self.assertIn("--residue FILE", text)
+
+
+class RoundOneRulings(unittest.TestCase):
+    def test_the_last_slot_under_the_cap_is_for_the_full_round(self):
+        """Ruling B5: a fix-scoped round starts only while K is below the cap; at K equal to the
+        cap the round is the final full-scope round. round_check agrees: K = cap is "last"."""
+        self.assertEqual(fo_policy.round_check(3, pol("cheap")), "last")
+        self.assertEqual(fo_policy.round_check(2, pol("cheap")), "under")
+        rule = ("start a --scope fix round only while K (the fix-round count plus 1, the number that review prints) "
+                "is below the cap. When K equals the cap (review prints the last-round line), that round is the final "
+                "full-scope round")
+        for where in (SKILL_LOOP, PIPE_LOOP):
+            with self.subTest(path=where[0]):
+                self.assertIn(rule, section(*where))
+        graph = section(*PIPE_GRAPH)
+        self.assertIn("K below the cap -> the next round can be a fix round", graph)
+        self.assertIn("K at the cap -> the next round is the final full-scope round, not a fix round", graph)
+
+    def test_full_scope_promises_no_origin_override(self):
+        """Ruling B4: only the fix-round block sets a protected origin; in a full-scope round the
+        label block alone decides it, so a protected defect from before the gate goes to owner decision."""
+        pipe = flat(read_text(os.path.join(SKILL, "references", "pipeline.md")))
+        self.assertNotIn("a defect that relaxes one is reported with the origin introduced, also when the residue "
+                         "names it", pipe)
+        for rel in ("skills/frontier-orchestration/references/pipeline.md",
+                    "skills/frontier-orchestration/references/providers.md", "CHANGELOG.md"):
+            with self.subTest(doc=rel):
+                self.assertIn("in a full-scope round the label block alone decides the origin",
+                              flat(read_text(os.path.join(ROOT, rel))))
+
+    def test_the_route_count_is_for_full_scope_rounds(self):
+        """Ruling B6."""
+        prov = flat(read_text(os.path.join(SKILL, "references", "providers.md")))
+        self.assertIn("In a full-scope round (round 1 and the final round), give as many reviewers as the "
+                      "`reviewers` field of the route (or `fo.py policy`) says; a `--scope fix` round uses ONE "
+                      "different-vendor reviewer.", prov)
+        self.assertNotIn("- Give as many reviewers as the `reviewers` field", prov)
+
+    def test_the_closure_entry_starts_with_its_severity(self):
+        """Ruling B1, the recipe side: the blind fix reviewer can only repeat a severity it is given."""
+        for where in (SKILL_LOOP, PIPE_LOOP):
+            with self.subTest(path=where[0]):
+                self.assertIn("Write each closure entry as a plain sentence that starts with its earlier severity "
+                              "in lower case and gives its location, for example \"blocker: saving an untitled draft "
+                              "clears its contents at editor.py:41\"; never copy a label line or a verdict line",
+                              section(*where))
 
 
 if __name__ == "__main__":

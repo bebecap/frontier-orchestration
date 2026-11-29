@@ -104,14 +104,20 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   config that hurts only the owner).
 - `--scope full|fix` (default `full`, which adds nothing). `--scope fix` adds a fixed block: review
   only the fix diff and the closure list of the packet; a closure item that is still open is
-  reported again as introduced; a defect that is not on the closure list and not in the fix diff
+  reported again as introduced, with the severity written at the start of its entry, also when
+  the residue names it; a defect that is not on the closure list and not in the fix diff
   is pre-existing; a defect that relaxes a safety rule of the packet is introduced at any place.
 - `--residue FILE` adds the text of FILE as a block of known residue that is out of scope. FILE is
   UTF-8 text of at most 8192 bytes, not empty, with no line that has FINDING or VERDICT in upper
-  case; else `review refused: ...` and no reviewer starts. The safety rules of the packet still
-  come first. `--no-labels` with `--residue` or `--scope fix` is refused. The order of the blocks
+  case, and with no NUL byte; else `review refused: ...` and no reviewer starts. A reviewer still
+  reports a defect that relaxes a safety rule of the packet, also when the residue names it; only
+  `--scope fix` gives such a defect the origin introduced at any place, and in a full-scope round
+  the label block alone decides the origin. `--no-labels` with `--residue` or `--scope fix` is
+  refused. The order of the blocks
   is: the packet, the residue, the fix scope, the severity scale, the label block.
-- Give as many reviewers as the `reviewers` field of the route (or `fo.py policy`) says. The gate
+- In a full-scope round (round 1 and the final round), give as many reviewers as the
+  `reviewers` field of the route (or `fo.py policy`) says; a `--scope fix` round uses ONE
+  different-vendor reviewer. The gate
   closes when every reviewer of that round approves the same commit, in a full-scope round; a
   `--scope fix` round never closes the gate. Pass `--round N` in every
   round of a review loop. Run every review of a loop with `fo.py review`, also with one

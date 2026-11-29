@@ -80,15 +80,21 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
      `effort` field of the route (no separate effort for a re-check). The packet is the fix
      diff, the closure list and the safety rules of the project (for this tool: the
      independence rule, REJECT, ESCALATE, the round cap and telemetry). Write each closure
-     entry as a plain sentence with its location; never copy a label line or a verdict line.
-     Known residue goes in --residue FILE: only items that the owner accepted, not the
+     entry as a plain sentence that starts with its earlier severity in lower case and gives
+     its location, for example "blocker: saving an untitled draft clears its contents at
+     editor.py:41"; never copy a label line or a verdict line. The closure list and the
+     backlog list, as a --residue FILE, never hold FINDING or VERDICT in upper case: a
+     reviewer that repeats such a word writes a label-like line, and triage then reopens the
+     gate. Known residue goes in --residue FILE: only items that the owner accepted, not the
      deferred list or the backlog as they are
   -> the three numbers of a fix round, together:
      fo.py review --scope fix --run RUN --round N (N: the ledger round),
      fo.py triage --round K (K: the fix round that review prints),
      fo.py lessons run-round RUN --round N
-  -> fix rounds repeat until the fix reviewer approves. A fix round in which every reviewer
-     approves gets verdict approve and cause other: the final round still follows
+  -> fix rounds repeat until the fix reviewer approves. When triage gives any `fix now` item,
+     record the round with --held above 0, whatever the verdict: it is a fix round for the
+     round cap. A clean fix round (every reviewer approves and triage gives no `fix now` item)
+     gets verdict approve and cause other, with --held 0: the final round still follows
   -> findings outside the fix reach triage as pre-existing (`deferred` or `owner decision`):
      write them into the run note as the backlog
   -> a --scope fix round never closes the gate. Before ship: ONE final full-scope round (no
@@ -101,8 +107,11 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
      round that closes the gate (round 1 keeps cause first_review). Round 1 is the final round when it approves with no fix. A
      final round with `fix now` items: fix, fix rounds, then a full-scope round again.
      Re-review after any change
-  -> keep one fix round of the cap for the final round (its K at the cap or less). The cap
-     wins: above it, the STOP choices, and the run note says that no final full round ran.
+  -> keep the last round under the cap for the final round: start a --scope fix round only
+     while K (the fix-round count plus 1, the number that review prints) is below the cap.
+     When K equals the cap (review prints the last-round line), that round is the final
+     full-scope round. The cap wins: above it, the STOP choices, and the run note says that
+     no final full round ran.
      With max_rounds 1 the STOP choices come after round 1
   -> execution evidence: tests, device or simulator, real data, machine under load
 -> RETRO
@@ -180,10 +189,15 @@ default `frontier`). The values are design defaults, not measured results.
 - `fo.py review` adds only fixed blocks, in this order: the packet, the known residue
   (`--residue FILE`), the fix-round block (`--scope fix`), the severity scale and the label block.
   `--labels` (the default) adds the severity scale and the label block. No block has a label word
-  in upper case. `--residue FILE` is UTF-8 text of at most 8192 bytes with no line that has FINDING
-  or VERDICT in upper case; a reviewer that repeats such a line would write a label line. The
-  residue block and the fix-round block say that the safety rules of the packet come first: a
-  defect that relaxes one is reported with the origin introduced, also when the residue names it.
+  in upper case. `--residue FILE` is UTF-8 text of at most 8192 bytes, with no NUL byte and no line
+  that has FINDING or VERDICT in upper case; a reviewer that repeats such a line would write a
+  label line. The residue block says that the safety rules of the packet come first: a reviewer
+  reports a defect that relaxes one, also when the residue names it. Only the fix-round block
+  gives such a defect the origin introduced at any place; in a full-scope round the label block
+  alone decides the origin, so such a defect from before the gate is pre-existing and goes to
+  `owner decision`. In the fix-round block, the closure rule comes before the origin rules: an
+  open closure item comes back with the severity written in its entry and the origin
+  introduced, also when the residue names it.
   `--no-labels` with `--residue` or `--scope fix` is refused. In a fix round, "pre-existing" means
   "not on the closure list and not in the fix diff", so the `--preexisting` counts of fix rounds
   in the run note are higher than those of full-scope rounds.
@@ -245,7 +259,10 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
      review --run counts from these rows
   -> fix: a failing test first, then the fix; then fix rounds on the new frozen commit
      (--scope fix, --round N+1, ONE different-vendor reviewer) until the fix reviewer approves;
-     record the rows of each round with run-round before the next review
+     record the rows of each round with run-round before the next review. Before each round,
+     K is the fix-round count plus 1 (the number that review prints):
+       K below the cap -> the next round can be a fix round
+       K at the cap -> the next round is the final full-scope round, not a fix round
   -> ONE final full-scope round on the final commit, with the reviewer count of the decision,
      until every reviewer of that round approves the same commit. With max_rounds 1: review,
      triage, fix `fix now`, then the STOP choices (no round 2)

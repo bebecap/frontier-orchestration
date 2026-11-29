@@ -103,15 +103,19 @@ the owner, is at most medium."""
 
 SCOPE_FIX_BLOCK = """---
 This is a fix round. Review the fix diff that the packet names and the closure list (the earlier
-findings that the fix says it closes). For each item of the closure list, say in prose if the fix
-closes it. Do not search for other defects outside the fix diff.
-In this round, give each finding its origin with the first of these rules that applies. They
-come before the origin words of the label block.
+findings that the fix says it closes). Each item of the closure list starts with its earlier
+severity. For each item, say in prose if the fix closes it. Do not search for other defects
+outside the fix diff.
+The closure rule comes first and stands apart from the origin rules below. It wins over the
+residue list, the severity scale and the origin rules: report each item of the closure list that
+the fix does not close again, with the severity written at the start of the item and the origin
+introduced, wherever its line is. This is also true when the item is a defect of origin rule 1,
+and when the residue list names the item.
+Give every other finding its origin with the first of these rules that applies. They come before
+the origin words of the label block.
 1. The origin of """ + PROTECTED + """ is introduced, wherever it is.
-2. An item of the closure list that the fix does not close: report it again with the origin
-introduced and its earlier severity, wherever its line is.
-3. A defect in the fix diff: the origin introduced.
-4. A defect that is not on the closure list and not in the fix diff: the origin pre-existing."""
+2. A defect in the fix diff: the origin introduced.
+3. A defect that is not on the closure list and not in the fix diff: the origin pre-existing."""
 
 RESIDUE_HEAD = """---
 Known residue, out of scope. The owner knows each item below and accepts it for this change.

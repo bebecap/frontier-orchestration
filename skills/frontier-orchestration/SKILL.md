@@ -298,15 +298,21 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
   -> round 2 and later are fix rounds: --scope fix, ONE different-vendor reviewer, the
      `effort` field of the route (no separate effort for a re-check). The packet is the fix
      diff, the closure list and the safety rules of the project. Write each closure entry as a
-     plain sentence with its location; never copy a label line or a verdict line. Known
-     residue goes in --residue FILE: only items that the owner accepted, not the deferred list
-     or the backlog as they are
+     plain sentence that starts with its earlier severity in lower case and gives its location,
+     for example "blocker: saving an untitled draft clears its contents at editor.py:41"; never
+     copy a label line or a verdict line. The closure list and the backlog list, as a --residue
+     FILE, never hold FINDING or VERDICT in upper case: a reviewer that repeats such a word
+     writes a label-like line, and triage then reopens the gate. Known residue goes in
+     --residue FILE: only items that the owner accepted, not the deferred list or the backlog
+     as they are
   -> the three numbers of a fix round, together:
      fo.py review --scope fix --run RUN --round N (N: the ledger round),
      fo.py triage --round K (K: the fix round that review prints),
      fo.py lessons run-round RUN --round N
-  -> fix rounds repeat until the fix reviewer approves. A fix round in which every reviewer
-     approves gets verdict approve and cause other: the final round still follows
+  -> fix rounds repeat until the fix reviewer approves. When triage gives any `fix now` item,
+     record the round with --held above 0, whatever the verdict: it is a fix round for the
+     round cap. A clean fix round (every reviewer approves and triage gives no `fix now` item)
+     gets verdict approve and cause other, with --held 0: the final round still follows
   -> findings outside the fix reach triage as pre-existing (`deferred` or `owner decision`):
      write them into the run note as the backlog
   -> a --scope fix round never closes the gate. Before ship: ONE final full-scope round (no
@@ -317,8 +323,11 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
      route or `fo.py policy`); use cause final_approve only for the round that closes the gate
      (round 1 keeps cause first_review). Round 1 is the final round when it approves with no fix. A final round with `fix now`
      items: fix, fix rounds, then a full-scope round again
-  -> keep one fix round of the cap for the final round (its K at the cap or less). The cap
-     wins: above it, the STOP choices, and the run note says that no final full round ran
+  -> keep the last round under the cap for the final round: start a --scope fix round only
+     while K (the fix-round count plus 1, the number that review prints) is below the cap.
+     When K equals the cap (review prints the last-round line), that round is the final
+     full-scope round. The cap wins: above it, the STOP choices, and the run note says that
+     no final full round ran
   -> execution evidence: tests, device or simulator, real data
 -> RETRO
 ```

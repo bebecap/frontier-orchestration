@@ -157,6 +157,15 @@ All notable changes to this project are listed here. The format follows
   pass on the spec before the build, one feature per gate, round 1 at full scope, fix rounds with
   `--scope fix` and one reviewer, and one final full-scope round on the final commit, which is the
   only round that closes the gate.
+- After the first review of the loop protocol: in the fix-round block, the closure rule comes
+  before the origin rules and wins over the residue list and the severity scale, so an open
+  closure item comes back with the severity written in its entry. The recipe writes each closure
+  entry with its earlier severity first and keeps FINDING and VERDICT in upper case out of the
+  closure and backlog lists; a round where triage gives a `fix now` item is recorded with
+  `--held` above 0; a fix round starts only while K is below the cap, so the last round under
+  the cap stays for the final full-scope round; the route's reviewer count is for full-scope
+  rounds. The residue block makes a reviewer report a protected defect, but in a full-scope round
+  the label block alone decides the origin. `--residue` refuses a file with a NUL byte.
 - `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
   Every listed reviewer still runs.
 - `fo.py ask` and `fo.py review` print one `warning:` line on stderr for a `--model` that the
