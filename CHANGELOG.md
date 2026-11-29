@@ -18,10 +18,13 @@ All notable changes to this project are listed here. The format follows
   profile came from (flag, env, config or default), every knob, the round cap and the fix rule.
 - `fo.py route --profile P`: caps the model tier after the independence filter and caps the
   effort. A cap never leaves a task with no candidate, and it never relaxes the independence
-  rule, REJECT or ESCALATE: the decision without the cap is the floor. The tier cap finds a model
-  by its roster id, an alias or its exact id; a model of unknown tier counts as above the cap.
-  The engine gets the request of today first; a second request (the choice over the capped
-  candidates) goes only for a task where the cap removed a candidate. The JSON of each decision gains
+  rule, REJECT or ESCALATE: the decision without the cap is the floor. The tier cap reads a
+  model name with the same rule as the rest of the route (the roster id or an alias). Any other
+  name, also an exact id such as `claude-opus-5-5`, has unknown tier and counts as above the cap.
+  One request: with `cheap` or `fast` it also asks, per task, the choice over each capped set of
+  candidates (up to two more questions per task), and the stakes answer selects the choice answer
+  that counts. No second request and no added round trip. With `frontier` the request is the
+  request of today. The JSON of each decision gains
   `profile`, `tier_cap`, `reviewers`, `max_rounds` and `fix_floor`; the text output ends with one
   `policy:` line.
 - `fo.py review --profile P --round N --over-cap REASON --labels|--no-labels`: the profile sets the
@@ -30,7 +33,8 @@ All notable changes to this project are listed here. The format follows
 - `fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]`: read only, no network. Parses
   only exact label lines of reviewer answers (`FINDING | ...` with five parts and
   `VERDICT | approve` or `VERDICT | request_changes`, plain, after only the white space at the
-  ends is removed), merges the same `file:line` and origin, and prints `fix now`, `owner
+  ends is removed; the lines are those of `str.splitlines()`; the location is exact text with one
+  or more digits after the colon), merges the same `file:line` and origin, and prints `fix now`, `owner
   decision` (pre-existing blocker or high) and `deferred`. A pre-existing finding is never in
   `fix now`. Any other line with FINDING or VERDICT in upper case is label-like: it gives one
   unlabelled `fix now` item per answer and the verdict `request_changes`. Prose is never parsed.
@@ -47,8 +51,6 @@ All notable changes to this project are listed here. The format follows
   `lessons run-round`: `--flag=value` is read as `--flag value`; a flag given twice, a blank value,
   a value that starts with `--`, and a bare `--` are refused. So `lessons run-round --note " "` is
   refused now (it cleared the Note before).
-- `fo.py route` reads an exact model id (for example `claude-opus-5-5`) as its roster id
-  (`opus`) for every profile, and counts two spellings of one model as one candidate.
 - No telemetry change: `policy` and `triage` send nothing, and no event gains a field. The
   profile, the round number, the cap and the triage counts are candidates for schema 6 only.
 - `fo.py lessons run-round RUN --round N --reviewer ID --verdict <approve|request_changes|no_verdict>

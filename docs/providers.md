@@ -112,6 +112,9 @@ the `gemini` CLI one stderr line says that the effort is not passed. `--round N`
 `--labels` asks each reviewer for `FINDING` and `VERDICT` lines that `fo.py triage` sorts into
 `fix now`, `owner decision` and `deferred` (see the
 [pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles)).
+`fo.py ask` adds no label block, so a review loop runs every review with `fo.py review`, also with
+one reviewer. A loop sets the profile once (`fo.py config set policy.profile P` or `FO_PROFILE`);
+`--profile` is for a one-off call.
 It prints one line per reviewer
 with its status, then the wall-clock seconds and the sum of the reviewer times. It exits 0 only
 when every reviewer has status `ok`. Any other status is no verdict: run it again, and never

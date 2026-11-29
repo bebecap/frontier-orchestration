@@ -1117,11 +1117,15 @@ def kept_reason(path: str, n: int, reviewer: str) -> bool:
         return False
 
 
-def cap_check(n: int, cap: int, profile: str, reason, kept: bool) -> None:
+def cap_check(n: int, cap: int, profile: str, reason, kept: bool, locked: bool = False) -> None:
     """The one rule of the round cap: a round above it needs a reason, from --over-cap now or
-    kept in the row that --replace changes. Else STOP (InputRefused, nothing written)."""
+    kept in the row that --replace changes. Else STOP (InputRefused). The check before the lock is
+    best effort and writes nothing; the check under the lock is the one that counts, and by then
+    the lock file or the activity log can exist, so its text says only that the round is not
+    recorded."""
     if n > cap and reason is None and not kept:
-        raise InputRefused(fo_policy.STOP_TEXT.format(n=n, cap=cap, profile=profile) + " Nothing was written.")
+        tail = " The round was not recorded." if locked else " Nothing was written."
+        raise InputRefused(fo_policy.STOP_TEXT.format(n=n, cap=cap, profile=profile) + tail)
 
 
 def write_round_row(body: str, a, n: int, values: dict) -> tuple:
@@ -1244,7 +1248,7 @@ def cmd_run_round(a):
         old = replaced_note(body, n, reviewer) if a.replace else ""
         kept = has_reason(old)
         if above:
-            cap_check(n, cap, profile, reason, kept)
+            cap_check(n, cap, profile, reason, kept, locked=True)
         if kept:
             values["Note"] = "; ".join([old] + [x for x in (reason, note) if x])
         elif reason is not None:  # --replace keeps the old Note when no --note is given

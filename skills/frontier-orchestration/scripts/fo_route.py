@@ -54,39 +54,18 @@ class RouteError(Exception):
     pass
 
 
-class PartialRoute(RouteError):
-    """Request 2 failed or left out a task while request 1 gave a REJECT. `decisions` holds every
-    decision that was made (each REJECT of request 1 among them); `cause` is the failure of the
-    other tasks, reported as a failed route is reported. fo.py exits 2 (a REJECT)."""
-
-    def __init__(self, decisions: dict, cause: Exception):
-        super().__init__(str(cause))
-        self.decisions, self.cause = decisions, cause
-
-
 class Roster:
     def __init__(self, data: dict):
         self.models = data.get("models", {})
         self.checked = data.get("checked", "")
         self.alias = {}
-        self.exact = {}  # the full name that the vendor CLI takes (claude-...): resolve() reads it
         for mid, m in self.models.items():
             for a in m.get("aliases", []) or []:
                 self.alias[a.lower()] = mid
-            if isinstance(m.get("exact"), str):
-                self.exact[m["exact"].lower()] = mid
 
     def canonical(self, candidate: str) -> str:
         c = str(candidate).strip()
         return self.alias.get(c.lower(), c)
-
-    def resolve(self, candidate: str) -> str:
-        """The roster id of a candidate or a judge pick: an alias or the exact id (the full name
-        that the vendor CLI takes) finds its entry. Two spellings of one model are one id. Any
-        other text stays as canonical() gives it. route() resolves every candidate with this
-        before dedupe, tier lookup, tie detection and the tier cap."""
-        c = self.canonical(candidate)
-        return c if c in self.models else self.exact.get(c.lower(), c)
 
     def vendor_of(self, candidate: str) -> str:
         c = self.canonical(candidate)
@@ -116,8 +95,9 @@ class Roster:
         return self.models.get(self.canonical(candidate)) or {}
 
     def cap_tier(self, candidate: str) -> str:
-        """The tier name for the tier cap. "unknown" when no entry or no known tier is found."""
-        m = self.models.get(self.resolve(candidate)) or {}
+        """The tier name for the tier cap: the tier of the entry that canonical() finds (the one
+        name rule of the route). "unknown" when no entry or no known tier is found."""
+        m = self.entry(candidate)
         return m.get("tier") if m.get("tier") in TIER_RANK else "unknown"
 
     def cap_rank(self, candidate: str) -> int:
@@ -144,8 +124,7 @@ def needs_independence(attrs: dict) -> bool:
 
 def independent_candidates(roster: Roster, tid: str, attrs: dict, enabled: set | None = None):
     """(allowed candidates, problems). Drops the producer's vendor, unknown vendors and disabled vendors."""
-    # One id per model: two spellings (an alias, the exact id) are one candidate.
-    cands = list(dict.fromkeys(roster.resolve(c) for c in (attrs.get("candidates") or list(roster.models))))
+    cands = [roster.canonical(c) for c in (attrs.get("candidates") or list(roster.models))]
     problems = []
     if enabled is not None:
         kept = [c for c in cands if roster.vendor_of(c) in enabled or roster.vendor_of(c) == "jev"]
@@ -258,7 +237,7 @@ def guard_note(cap: str, policy: dict) -> str:
 def no_relax(free_decision: str, capped: tuple) -> tuple:
     """(model, decision, why) of the capped choice, with its decision never less strict than the
     decision without the cap: a profile cannot turn an ESCALATE into act. The model and the why
-    stay those of the capped choice (one answer set); only a note is added."""
+    stay those of the selected choice answer; only a note is added."""
     if STRICTNESS.index(free_decision) <= STRICTNESS.index(capped[1]):
         return capped
     return capped[0], free_decision, f"{capped[2]}; without the tier cap: {free_decision}; a profile never relaxes it"
@@ -332,11 +311,16 @@ def build_questions(roster: Roster, tasks: dict, allowed: dict) -> dict:
     return questions
 
 
-def ask_answers(jev_settings: dict, state: dict, questions: dict) -> dict:
-    answers = fo_jev.ask(jev_settings, state, questions)["answers"]
-    if not isinstance(answers, dict):
-        raise RouteError("invalid judge reply: 'answers' is not an object")
-    return answers
+def capped_questions(roster: Roster, tid: str, attrs: dict, cands: list, policy: dict, questions: dict) -> dict:
+    """{candidate set: question key} of one task. Adds to `questions` one choice question for each
+    capped set (stakes below the line, stakes at or above it) that no question of the task asks."""
+    keys = {tuple(cands): f"route_{tid}"}
+    for name, stakes in (("low", 0.0), ("high", fo_policy.LOW_TIER_LINE)):
+        kept = tuple(cap_task(roster, tid, cands, stakes, policy)[0])
+        if kept not in keys:
+            keys[kept] = f"capped_{name}_{tid}"
+            questions[keys[kept]] = choice_question(roster, tid, attrs, list(kept))
+    return keys
 
 
 def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = None,
@@ -344,7 +328,11 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
     """The decisions per task. With `policy` (fo_policy.resolve), the profile caps the model tier
     after the independence filter and caps the effort, and each decision gains the keys profile,
     tier_cap, reviewers, max_rounds and fix_floor. Without it, the result is the same as before
-    profiles existed. No profile relaxes the independence rule, REJECT or ESCALATE."""
+    profiles existed. No profile relaxes the independence rule, REJECT or ESCALATE.
+
+    One request. When a cap can remove a candidate, the request also asks, per task, the choice
+    over each capped set. The stakes answer selects the choice answer to use; the choice over every
+    allowed candidate stays the floor for REJECT and ESCALATE (no_relax)."""
     tasks = spec.get("tasks") or {}
     if not tasks:
         raise RouteError("spec has no tasks")
@@ -365,49 +353,33 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
              "policy": spec.get("policy", "Prefer the cheapest model that does the job reliably."),
              "models": {c: roster.describe(c) for cs in allowed.values() for c in cs},
              "tasks": tasks}
-    # Request 1 is the request of today: stakes and choice over every allowed candidate. Its
-    # decision is the floor: a profile may only make it stricter (no_relax).
-    answers = ask_answers(jev_settings, state, build_questions(roster, tasks, allowed))
-    first, capped = {}, {}
+    questions = build_questions(roster, tasks, allowed)
+    keys = {tid: capped_questions(roster, tid, tasks[tid], allowed[tid], policy, questions)
+            for tid in tasks} if policy is not None else {}
+    answers = fo_jev.ask(jev_settings, state, questions)["answers"]
+    if not isinstance(answers, dict):
+        raise RouteError("invalid judge reply: 'answers' is not an object")
+    out = {}
     for tid in tasks:
         choice, noul = answers.get(f"route_{tid}"), answers.get(f"stakes_{tid}")
         if not isinstance(choice, dict) or not isinstance(noul, dict):
             raise RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
         stakes = probability(noul.get("noul"), f"stakes_{tid}.noul")
         conf = probability(choice.get("confidence"), f"route_{tid}.confidence")
-        first[tid] = (stakes, conf, judged(roster, choice, conf, stakes, allowed[tid], allowed[tid], policy))
-        capped[tid] = (cap_task(roster, tid, allowed[tid], stakes, policy, warn) if policy is not None
-                       else (allowed[tid], None, False))
-    # Request 2 only for the tasks where the cap removed a candidate at these stakes and request 1
-    # did not REJECT (a REJECT stays the result: no second request can undo it): the choice again,
-    # over the capped candidates only.
-    need = [tid for tid in tasks if len(capped[tid][0]) < len(allowed[tid]) and first[tid][2][1] != "REJECT"]
-    second, failed = {}, None
-    if need:
-        state2 = dict(state, models={c: roster.describe(c) for tid in need for c in capped[tid][0]})
-        try:
-            second = ask_answers(jev_settings, state2, {f"route_{tid}": choice_question(roster, tid, tasks[tid],
-                                                                                        capped[tid][0]) for tid in need})
-        except (fo_jev.JevError, RouteError) as e:  # a first-request REJECT stays the result (below)
-            failed = e
-    out = {}
-    for tid in tasks:
-        stakes, conf, (pick, decision, why) = first[tid]
-        cands, cap, guard = capped[tid]
-        if policy is not None and cap is None:
-            cap = fo_policy.tier_cap(policy, stakes)  # a cap that binds no candidate is still reported
-        if tid in need:
-            try:  # a task that request 2 failed or left out gets no decision
-                choice = second.get(f"route_{tid}") if failed is None else None
+        pick, decision, why = judged(roster, choice, conf, stakes, allowed[tid], allowed[tid], policy)
+        cap = None
+        if policy is not None:
+            cands, cap, guard = cap_task(roster, tid, allowed[tid], stakes, policy, warn)
+            key = keys[tid][tuple(cands)]
+            if key != f"route_{tid}":  # the choice over the capped set that these stakes select
+                choice = answers.get(key)
                 if not isinstance(choice, dict):
-                    raise failed or RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
-                conf = probability(choice.get("confidence"), f"route_{tid}.confidence")
-            except (fo_jev.JevError, RouteError) as e:
-                failed = e
-                continue
-            pick, decision, why = no_relax(decision, judged(roster, choice, conf, stakes, cands, allowed[tid], policy))
-        if guard:
-            why += guard_note(cap, policy)
+                    raise RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
+                conf = probability(choice.get("confidence"), f"{key}.confidence")
+                pick, decision, why = no_relax(decision, judged(roster, choice, conf, stakes, cands,
+                                                                allowed[tid], policy))
+            if guard:
+                why += guard_note(cap, policy)
         # A REJECT has no usable pick, so there is no next step for it.
         step = ({"review": None, "effort": None} if decision == "REJECT"
                 else next_step(stakes, tasks[tid], roster.entry(pick)))
@@ -416,17 +388,13 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
                     "decision": decision, "why": why, "judge": jev_settings.get("model") or "jev", **step}
         if policy is not None:
             out[tid].update(policy_fields(step, stakes, cap, policy))
-    if failed is not None:  # without a REJECT, the base result of a failed route: no decision
-        if any(d["decision"] == "REJECT" for d in out.values()):
-            raise PartialRoute(out, failed)
-        raise failed
     return out
 
 
 def judged(roster: Roster, choice: dict, conf: float, stakes: float, cands: list, allowed: list, policy) -> tuple:
     """(model, decision, why) of one judge choice over `cands`. A pick outside `cands` is a REJECT."""
     raw = choice.get("choice")
-    pick = roster.resolve(raw) if isinstance(raw, str) else ""
+    pick = roster.canonical(raw) if isinstance(raw, str) else ""
     if pick in cands:
         return (pick,) + gate(conf, stakes)
     # Show the pick only when it is a roster id: any other text came from the server.

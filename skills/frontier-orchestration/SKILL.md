@@ -188,9 +188,11 @@ questions over the same candidates gave clean numbers.
 next. Both escalated, because stakes stayed high. Routing on confidence alone flaps; routing on
 confidence x stakes is stable. If you must act on a bare confidence, sample it more than once.
 
-**A profile caps the cost, never the rules.** `fo.py route --profile cheap|fast|frontier` (or
-`FO_PROFILE`, or `policy.profile` in the config) caps the model tier after the independence
-filter, and caps the effort. It never relaxes the independence rule, REJECT or ESCALATE. A cap that
+**A profile caps the cost, never the rules.** Set the profile once, before a loop:
+`fo.py config set policy.profile cheap|fast|frontier`, or `FO_PROFILE` for the session. Then
+`route`, `review`, `triage` and `lessons run-round` use the same profile. Do not pass `--profile`
+to a single command inside a loop: the flag is for a one-off call. The profile caps the model
+tier after the independence filter, and caps the effort. It never relaxes the independence rule, REJECT or ESCALATE. A cap that
 would leave a task with no candidate keeps the lowest-tier candidates and says so in `why`.
 `frontier` (the default) has no cap. Each decision also gives `reviewers` (how many reviewers the
 profile asks for) and the round cap.
@@ -251,8 +253,11 @@ refuter + confirmer, then a decider sizes only the work the code shows is missin
 **Code ship-gate loop:**
 
 ```
-RECALL -> fo.py policy, once: the round cap is the budget (profile, max rounds, fix floor)
-  -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor);
+RECALL -> set the profile once (fo.py config set policy.profile P, or FO_PROFILE=P);
+          no --profile on a command inside the loop
+  -> fo.py policy, once: the round cap is the budget (profile, max rounds, fix floor)
+  -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor), also with
+     one reviewer: fo.py ask adds no label block, so triage cannot sort its answer;
      the label block asks for FINDING | severity | origin | file:line | title lines
   -> fo.py triage on the answer files (with --round N): fix only the `fix now` list, in its
      order; give the `owner decision` list (pre-existing blocker or high) to the owner; write

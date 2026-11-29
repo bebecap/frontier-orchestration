@@ -33,9 +33,9 @@ Apply: Ideation task -> run three members across two vendors on one frozen packe
 
 ## reviewer-prior
 
-**Run two vendors blind on the same packet at every ship gate.**
+**Run the reviewers of every ship gate blind on the same packet.**
 Why: In four runs each vendor missed the other's best finding. Astra finds concrete control-flow defects. Sol finds missing categories and framing about resources, abuse and durability.
-Apply: Ship gate, plan review or council -> run gpt-6-astra and the current Sol blind on one packet. Expect each to find a class of problem the other misses.
+Apply: Ship gate, plan review or council -> run as many blind reviewers on one packet as the `reviewers` value of the route or `fo.py policy` says. When that count is two, run gpt-6-astra and the current Sol. Expect each to find a class of problem the other misses.
 (x30 runs, ledger id FO-L004)
 
 **Record reviewer hit rates by artifact kind. Set verification depth by kind.**
@@ -62,7 +62,7 @@ Apply: Reviewing an estimate ledger -> include all delta files that re-price it.
 
 **Ship only when every reviewer of the round approves the same commit.**
 Why: Verdicts flipped between rounds. One reviewer approved a build the other broke. Later rounds kept finding real defects, including one after an approval, in an unsafe follow-up change.
-Apply: The count of reviewers is the `reviewers` value of the route or `fo.py policy`. After every fix round, and after any change made after an approval -> run a new round, up to the round cap. Stop when a round finds only documentation-level items.
+Apply: The count of reviewers is the `reviewers` value of the route or `fo.py policy`. After every fix round, and after any change made after an approval -> run a new round, up to the round cap. Stop when triage gives an empty `fix now` list and every reviewer of the round approves the same commit.
 (x30 runs, ledger id FO-L006)
 
 **Make reviewers label each finding INTRODUCED or PRE-EXISTING.**

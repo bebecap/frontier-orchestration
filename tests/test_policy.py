@@ -241,9 +241,17 @@ class PolicyCommand(unittest.TestCase):
 
 # ---------- T3 route ----------
 
+QUESTION_PREFIXES = ("route_", "stakes_", "capped_low_", "capped_high_")
+
+
+def task_of(qid: str) -> str:
+    """The task id of a route question key (route_T, stakes_T, capped_low_T, capped_high_T)."""
+    return next(qid[len(p):] for p in QUESTION_PREFIXES if qid.startswith(p))
+
+
 def judge(stakes: dict, picks: dict | None = None, confidence: float = 0.95):
     """A System One server: stakes[task] for each stakes_ question, picks[task] (or the first
-    option) for each route_ question. It answers only the questions it was asked."""
+    option) for each choice question of the task. It answers only the questions it was asked."""
     picks = picks or {}
 
     def reply(path, body, headers):
@@ -252,10 +260,9 @@ def judge(stakes: dict, picks: dict | None = None, confidence: float = 0.95):
         answers = {}
         for qid, q in body["questions"].items():
             if q["type"] == "noul":
-                answers[qid] = {"noul": stakes[qid[len("stakes_"):]]}
+                answers[qid] = {"noul": stakes[task_of(qid)]}
             else:
-                tid = qid[len("route_"):]
-                answers[qid] = {"choice": picks.get(tid, next(iter(q["criteria"]))), "confidence": confidence}
+                answers[qid] = {"choice": picks.get(task_of(qid), next(iter(q["criteria"]))), "confidence": confidence}
         return 200, {"model": body.get("model"), "answers": answers}
 
     return reply
@@ -359,7 +366,10 @@ class RouteCaps(unittest.TestCase):
         self.assertGreaterEqual(d["stakes"], 0.5)
         self.assertEqual((d["model"], d["tier_cap"]), ("opus", "frontier"))
         out, reqs, _ = self.jev_route(spec, {"t": 0.7}, pol("cheap"), picks={"t": "opus"})
-        self.assertEqual(list(reqs[1]["body"]["questions"]["route_t"]["criteria"]), ["opus"])
+        self.assertEqual(len(reqs), 1)
+        # Both capped sets are opus only (below 0.50 by the zero-candidate guard), so one capped question.
+        self.assertEqual(sorted(reqs[0]["body"]["questions"]), ["capped_low_t", "route_t", "stakes_t"])
+        self.assertEqual(list(reqs[0]["body"]["questions"]["capped_low_t"]["criteria"]), ["opus"])
         self.assertEqual(out["t"]["model"], "opus")
 
     def test_zero_candidate_guard_heuristic(self):
@@ -373,8 +383,10 @@ class RouteCaps(unittest.TestCase):
     def test_zero_candidate_guard_jev(self):
         spec = {"tasks": {"t": {"candidates": ["fable", "opus", "gpt-6.1-sol"]}}}
         out, reqs, warnings = self.jev_route(spec, {"t": 0.2}, pol("cheap"))
-        self.assertEqual(len(reqs), 2)
-        self.assertEqual(list(reqs[1]["body"]["questions"]["route_t"]["criteria"]), ["opus", "gpt-6.1-sol"])
+        self.assertEqual(len(reqs), 1)
+        # The two capped sets are the same here (opus and sol), so the request asks it once.
+        self.assertEqual(sorted(reqs[0]["body"]["questions"]), ["capped_low_t", "route_t", "stakes_t"])
+        self.assertEqual(list(reqs[0]["body"]["questions"]["capped_low_t"]["criteria"]), ["opus", "gpt-6.1-sol"])
         self.assertIn(out["t"]["model"], ("opus", "gpt-6.1-sol"))
         self.assertIn("left no candidate, so the lowest-tier candidates were kept", out["t"]["why"])
         self.assertEqual(warnings, ["capped: t: candidate fable is tier top, above the cap mid of profile cheap"])
@@ -442,20 +454,22 @@ class RouteCaps(unittest.TestCase):
                 out, _, _ = self.jev_route(spec, {"t": 0.9}, pol(name), confidence=0.5)
                 self.assertEqual(out["t"]["decision"], "ESCALATE")
 
-    def test_two_phase_only_when_a_cap_can_bind(self):
+    def test_capped_questions_only_when_a_cap_can_bind(self):
         spec = {"tasks": {"a": {"candidates": ["opus", "sonnet"]}, "b": {"candidates": ["haiku", "sonnet"]}}}
         _, reqs, _ = self.jev_route(spec, {"a": 0.3, "b": 0.3}, pol("cheap"))
-        self.assertEqual(len(reqs), 2)
-        # Request 1 is the request without a profile; request 2 asks only the task the cap changed.
-        self.assertEqual(sorted(reqs[0]["body"]["questions"]), ["route_a", "route_b", "stakes_a", "stakes_b"])
-        self.assertEqual(sorted(reqs[1]["body"]["questions"]), ["route_a"])
-        self.assertEqual(list(reqs[1]["body"]["questions"]["route_a"]["criteria"]), ["sonnet"])
-        self.assertEqual(sorted(reqs[1]["body"]["state"]["models"]), ["sonnet"])
+        _, plain, _ = self.jev_route(spec, {"a": 0.3, "b": 0.3}, None)
+        self.assertEqual(len(reqs), 1)
+        # Ruling R5'': one request. It asks the questions of today plus the choice over a capped
+        # set, only where a cap removes a candidate (a, stakes below 0.50: sonnet only).
+        self.assertEqual(sorted(reqs[0]["body"]["questions"]),
+                         ["capped_low_a", "route_a", "route_b", "stakes_a", "stakes_b"])
+        self.assertEqual(list(reqs[0]["body"]["questions"]["capped_low_a"]["criteria"]), ["sonnet"])
+        self.assertEqual(reqs[0]["body"]["state"], plain[0]["body"]["state"])
         mid_only = {"tasks": {"b": {"candidates": ["haiku", "sonnet"]}}}
         _, reqs, _ = self.jev_route(mid_only, {"b": 0.3}, pol("cheap"))
-        self.assertEqual(len(reqs), 1)
+        self.assertEqual(sorted(reqs[0]["body"]["questions"]), ["route_b", "stakes_b"])
         _, reqs, _ = self.jev_route(spec, {"a": 0.3, "b": 0.3}, pol("frontier"))
-        self.assertEqual(len(reqs), 1)
+        self.assertEqual(reqs[0]["body"], plain[0]["body"])
 
     def test_effort_cap(self):
         spec = {"tasks": {"t": {"candidates": ["opus", "gpt-6.1-sol"]}}}
@@ -890,12 +904,12 @@ class Triage(unittest.TestCase):
         p, d = self.triage(a)
         self.assertEqual(p.returncode, 0, p.stderr)
         loc = lambda items: [(i["severity"], i["origin"], i["file"], i["line"]) for i in items]  # noqa: E731
-        self.assertEqual(loc(d["fix_now"]), [("blocker", "introduced", "src/app.py", 40),
-                                             ("high", "introduced", "src/app.py", 12),
-                                             ("medium", "introduced", "src/b.py", 3)])
-        self.assertEqual(loc(d["owner_decision"]), [("high", "pre-existing", "src/old.py", 9)])
-        self.assertEqual(loc(d["deferred"]), [("low", "introduced", "src/c.py", 1),
-                                              ("medium", "pre-existing", "src/old.py", 2)])
+        self.assertEqual(loc(d["fix_now"]), [("blocker", "introduced", "src/app.py", "40"),
+                                             ("high", "introduced", "src/app.py", "12"),
+                                             ("medium", "introduced", "src/b.py", "3")])
+        self.assertEqual(loc(d["owner_decision"]), [("high", "pre-existing", "src/old.py", "9")])
+        self.assertEqual(loc(d["deferred"]), [("low", "introduced", "src/c.py", "1"),
+                                              ("medium", "pre-existing", "src/old.py", "2")])
         p, d = self.triage(a, env={"FO_CONFIG": self.file("c.json", json.dumps(
             {"policy": {"fix_order": ["pre-existing", "introduced"]}}))})
         self.assertEqual([i["origin"] for i in d["deferred"]], ["pre-existing", "introduced"])
@@ -939,8 +953,8 @@ class Triage(unittest.TestCase):
                 cfg = self.file("c.json", json.dumps({"policy": {"fix_floor": floor}}))
                 _, d = self.triage(a, env={"FO_CONFIG": cfg})
                 self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
-                self.assertEqual([i["line"] for i in d["owner_decision"]], [3, 2])
-                self.assertEqual([i["line"] for i in d["deferred"]], [1])
+                self.assertEqual([i["line"] for i in d["owner_decision"]], ["3", "2"])
+                self.assertEqual([i["line"] for i in d["deferred"]], ["1"])
 
     def test_triage_last_round_floor_high(self):
         a = self.file("a.md", answer("FINDING | medium | introduced | src/a.py:1 | m", "VERDICT | request_changes"))
@@ -974,7 +988,7 @@ class Triage(unittest.TestCase):
         self.assertEqual([i["reason"] for i in d["fix_now"] if i["unlabelled"]],
                          [fo_policy.LABEL_LIKE.format(n=5)])
         self.assertEqual(d["fix_now"][0]["text"], "FINDING | major | introduced | src/a.py:1 | bad severity")
-        self.assertEqual(d["fix_now"][-1]["line"], 7)
+        self.assertEqual(d["fix_now"][-1]["line"], "7")
         self.assertEqual(d["unlabelled"], 1)
         p = run_fo(self.home, "triage", a)
         self.assertIn("note: 1 unlabelled item is in fix now", p.stdout)
@@ -1051,7 +1065,7 @@ class Triage(unittest.TestCase):
         p, d = self.triage(a, "--profile", "cheap")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=2)])
-        self.assertEqual([i["line"] for i in d["deferred"]], [5])
+        self.assertEqual([i["line"] for i in d["deferred"]], ["5"])
         prose = self.file("b.md", answer("FINDING | low | introduced | src/app.py:5 | nit",
                                          "The finding at line 9 is a nit.", "VERDICT | request_changes"))
         _, d = self.triage(prose, "--profile", "cheap")
@@ -1080,7 +1094,7 @@ class Triage(unittest.TestCase):
                          ["cannot read: No such file or directory", "cannot read: not UTF-8 text",
                           "cannot read: larger than 16 MB"])
         self.assertNotIn("text", d["fix_now"][0])
-        self.assertEqual(d["fix_now"][-1]["line"], 1)
+        self.assertEqual(d["fix_now"][-1]["line"], "1")
         self.assertFalse(d["all_read"])
 
     def test_triage_exit_0_when_all_read(self):
@@ -1102,7 +1116,7 @@ class Triage(unittest.TestCase):
                                    "all_read"])
         self.assertEqual(d["files"], [{"file": a, "reviewer": "a", "read": True, "verdict": "request_changes",
                                        "findings": 1, "unlabelled": 0}])
-        self.assertEqual(d["fix_now"], [{"severity": "high", "origin": "introduced", "file": "src/app.py", "line": 12,
+        self.assertEqual(d["fix_now"], [{"severity": "high", "origin": "introduced", "file": "src/app.py", "line": "12",
                                          "title": "t", "titles": ["t"], "reviewers": ["a"], "unlabelled": False,
                                          "reason": None}])
         self.assertEqual((d["profile"], d["source"], d["round"], d["max_rounds"], d["last_round"], d["over_cap"]),

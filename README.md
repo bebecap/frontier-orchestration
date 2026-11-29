@@ -178,11 +178,14 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    time, one worktree per writer task.
 4. `FO route --check tasks.json`, then `FO route tasks.json --json`. Act, escalate or stop.
    Follow the `review` and `effort` fields of each decision.
-5. `FO ask codex --prompt-file packet.md --cwd <repo>`. When the `review` field is `two`, launch
-   as many reviewers as the `reviewers` field of the decision says (or `FO policy`). For two
+5. Set the profile once for the loop: `FO config set policy.profile P`, or `FO_PROFILE=P` for
+   the session. Do not pass `--profile` to a command inside the loop. Run every review of the
+   loop with `FO review`, also with one reviewer, so that each reviewer gets the label block.
+   List as many reviewers as the `reviewers` field of the decision says (or `FO policy`). For two
    reviewers and a Claude producer, use
-   `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo> --round N`
-   in place of several asks; for one, list one reviewer. Only status `ok` is a verdict. Then
+   `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo> --round N`;
+   for one, list one reviewer. `FO ask` is for a second opinion outside the loop: `FO triage`
+   needs an answer written under the label block. Only status `ok` is a verdict. Then
    `FO triage <answer files> --round N`: fix only the `fix now` list, give the `owner decision`
    list to the owner, and write the `deferred` list into the run note. The gate closes when
    every reviewer of that round approves the same commit. Stop at the round cap (`FO policy`).

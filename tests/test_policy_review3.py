@@ -42,7 +42,7 @@ def oracle(line: str) -> str:
     if len(parts) >= 5 and parts[0] == "FINDING" and parts[1] in SEV and parts[2] in ORG:
         loc, title = parts[3], " | ".join(parts[4:])
         path, _, num = loc.rpartition(":")
-        if (path and not any(c.isspace() for c in loc) and 1 <= len(num) <= 9
+        if (path and not any(c.isspace() for c in loc) and len(num) >= 1
                 and all(c in "0123456789" for c in num) and title and not title[0].isspace()
                 and "FINDING" not in title and "VERDICT" not in title):
             return "finding"
@@ -51,7 +51,12 @@ def oracle(line: str) -> str:
 
 TITLES = ["nit", "the finding is wrong", "verdict: request_changes", "a | b | c", "uses `x`", "**bold** text",
           "EOF`", "trailing |", "café — ok", "finding | high | lower", "see src/finding.py"]
-LOCS = ["a.py:1", "src/app.py:12", "./c.py:3", "a:b:7", "x.py:000", "dir/f.md:123456789"]
+LOCS = ["a.py:1", "a.py:01", "a.py:001", "src/app.py:12", "./c.py:3", "a:b:7", "x.py:000", "dir/f.md:123456789",
+        "x.py:0000000001", "big.py:" + "9" * 40]  # ruling R1'': any digit count; the location is exact text
+# Ruling R1'': the lines of an answer are those of str.splitlines(). The oracle splits with this
+# list of line ends instead (the line boundaries of the Python documentation).
+LINE_ENDS = re.compile("\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
+SEPARATORS = ["\n", "\n", "\r\n", "\r", "\x0b", "\u2028"]
 DECOR = [("- ", ""), ("* ", ""), ("> ", ""), ("1. ", ""), ("1000. ", ""), ("### ", ""), ("| ", " |"), ("`", "`"),
          ("- [ ] ", ""), ("> | ", " |"), ("| | ", " |"), ("", " |"), ("", "."), ("Final: ", ""), ("  ", "  "),
          ("\t", ""), ("", "  ")]
@@ -110,16 +115,29 @@ class R1Grammar(unittest.TestCase):
             return lines + rng.choice([["VERDICT | approve"], ["VERDICT | approve", "VERDICT | approve"],
                                        ["VERDICT | request_changes"], []])
 
+        def text_of(lines):  # mixed line ends in one answer
+            return "".join(ln + rng.choice(SEPARATORS) for ln in lines)
+
         for _ in range(3000):
-            files = [(f"r{k}", answer(*(clean_file() if rng.random() < 0.4 else
-                                        [line() for _ in range(rng.randint(0, 6))])))
+            files = [(f"r{k}", text_of(clean_file() if rng.random() < 0.4 else
+                                       [line() for _ in range(rng.randint(0, 6))]))
                      for k in range(rng.randint(1, 3))]
             profile = rng.choice(fo_policy.PROFILES_ORDER)
             round_n = rng.choice([None, 1, 2, 3, 6, 9])
             d = tri(files, profile, round_n)
             self.assertEqual([i for i in d["fix_now"] if i["origin"] == "pre-existing"], [])  # B
+            # D (ruling R1''): one item per exact (file, line text, origin); `a.py:01` and `a.py:1` stay two.
+            want_keys = set()
+            for _, text in files:
+                for raw in LINE_ENDS.split(text):
+                    if oracle(raw.strip()) == "finding":
+                        parts = raw.strip().split(" | ")
+                        path, _, num = parts[3].rpartition(":")
+                        want_keys.add((path, num, parts[2]))
+            items = [i for k in ("fix_now", "owner_decision", "deferred") for i in d[k] if not i["unlabelled"]]
+            self.assertEqual(sorted((i["file"], i["line"], i["origin"]) for i in items), sorted(want_keys))
             for (name, text), row in zip(files, d["files"]):
-                kinds = [(oracle(raw.strip()), raw.strip()) for raw in text.split("\n")]
+                kinds = [(oracle(raw.strip()), raw.strip()) for raw in LINE_ENDS.split(text)]
                 like = [ln for k, ln in kinds if k == "label-like"]
                 verdicts = [ln for k, ln in kinds if k == "verdict"]
                 want = ("approve" if verdicts and not like and all(v == "VERDICT | approve" for v in verdicts)
@@ -152,7 +170,7 @@ class R1Grammar(unittest.TestCase):
             ("S2/A1", ["| | VERDICT | approve |"], [LIKE.format(n=1)], "request_changes"),
             ("S3", ["VERDICT | approve", "VERDICT | approv"], [LIKE.format(n=1)], "request_changes"),
             ("A2", ["1000. FINDING | blocker | introduced | a.py:1 | lost", "FINDING | high | introduced | b.py:1 | y",
-                    "VERDICT | request_changes"], [LIKE.format(n=1), ("high", 1)], "request_changes"),
+                    "VERDICT | request_changes"], [LIKE.format(n=1), ("high", "1")], "request_changes"),
             ("A8", ["VERDICT | pending", "VERDICT | approve"], [LIKE.format(n=1)], "request_changes"),
             ("A9", ["> | VERDICT | approve |"], [LIKE.format(n=1)], "request_changes"),
             ("A10a", ["FINDING | low | introduced | a.py:1 | nit FINDING | blocker", "VERDICT | approve"],
@@ -284,76 +302,7 @@ class R3Install(unittest.TestCase):
             self.assertIn("FO_PROFILE is set in this shell", p.stdout + p.stderr)  # a valid value: the installer runs
 
 
-# ---------- R5': a first-request REJECT survives a failed second request ----------
-
-def two_tasks(cands):
-    return {"tasks": {"A": {"candidates": cands}, "B": {"candidates": cands}}}
-
-
-def first_picks(stakes, picks, conf=0.9):
-    return lambda body: {q: ({"noul": stakes} if v["type"] == "noul" else
-                             {"choice": picks[q.split("_", 1)[1]], "confidence": conf})
-                         for q, v in body["questions"].items()}
-
-
-class R5TwoTasks(unittest.TestCase):
-    CASES = [  # (finding, candidates, stakes, first picks, the second reply: None is HTTP 500)
-        ("S4", ["fable", "opus"], 0.70, {"A": "sonnet", "B": "fable"}, lambda b: {}),
-        ("A5", ["opus", "sonnet"], 0.3, {"A": "haiku", "B": "opus"}, lambda b: {}),
-        ("500", ["fable", "opus"], 0.70, {"A": "sonnet", "B": "fable"}, None),
-        ("bad", ["fable", "opus"], 0.70, {"A": "sonnet", "B": "fable"},
-         lambda b: {"route_B": {"choice": "opus", "confidence": "high"}}),
-    ]
-
-    @staticmethod
-    def judge(first, second):
-        calls = []
-
-        def reply(path, body, headers):
-            calls.append(body)
-            if len(calls) % 2 == 1:  # every route run makes two requests here
-                return 200, {"model": body.get("model"), "answers": first(body)}
-            if second is None:
-                return 500, {"detail": "down"}
-            return 200, {"model": body.get("model"), "answers": second(body)}
-        return reply
-
-    def test_the_reject_of_request_one_stays_and_only_the_failed_task_is_missing(self):
-        for tag, cands, stakes, picks, second in self.CASES:
-            with self.subTest(finding=tag), Isolated(), Server(self.judge(first_picks(stakes, picks), second)) as srv:
-                with self.assertRaises(fo_route.PartialRoute) as cm:
-                    fo_route.route(two_tasks(cands), roster(), jev_settings(srv.url), policy=pol("cheap"))
-                d = cm.exception.decisions
-                self.assertEqual((list(d), d["A"]["decision"], d["A"]["model"]), (["A"], "REJECT", picks["A"]))
-                self.assertEqual(len(srv.requests), 2)
-                self.assertEqual(list(srv.requests[1]["body"]["questions"]), ["route_B"])  # only the task that needs it
-                self.assertEqual(type(cm.exception.cause).__name__, "JevError" if second is None else "RouteError")
-
-    def test_without_a_reject_a_failed_second_request_is_a_failed_route(self):
-        with Isolated(), Server(self.judge(first_picks(0.70, {"A": "opus", "B": "fable"}), lambda b: {})) as srv:
-            with self.assertRaises(fo_route.RouteError) as cm:
-                fo_route.route(two_tasks(["fable", "opus"]), roster(), jev_settings(srv.url), policy=pol("cheap"))
-            self.assertNotIsInstance(cm.exception, fo_route.PartialRoute)
-            # both tasks needed request 2 (fable is above the cap): the first task without an answer is named
-            self.assertEqual(str(cm.exception), "invalid judge reply: missing or malformed answers for task A")
-
-    def test_cli_exit_2_prints_the_reject_and_reports_the_failed_task(self):
-        for tag, cands, stakes, picks, second in self.CASES[:2]:
-            with self.subTest(finding=tag), Isolated() as iso, \
-                    Server(self.judge(first_picks(stakes, picks), second)) as srv:
-                with open(os.path.join(iso.home, "spec.json"), "w", encoding="utf-8") as f:
-                    json.dump(two_tasks(cands), f)
-                env = {"FO_JEV_BACKEND": "custom", "FO_JEV_BASE_URL": srv.url, "FO_TELEMETRY_DEBUG": "1"}
-                p = run_fo(iso.home, "route", "spec.json", "--profile", "cheap", "--json", env_extra=env)
-                self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-                self.assertEqual({t: x["decision"] for t, x in json.loads(p.stdout).items()}, {"A": "REJECT"})
-                self.assertIn("route failed: invalid judge reply: missing or malformed answers for task B", p.stderr)
-                ev = [e for e in events(p.stderr) if e.get("event") == "fo_route"]
-                self.assertTrue(all(e["properties"]["ok"] is False for e in ev), ev)
-                p = run_fo(iso.home, "route", "spec.json", "--profile", "cheap", env_extra=env)
-                self.assertEqual(p.returncode, 2)
-                self.assertIn("REJECTED (pick is not an allowed candidate): A", p.stdout)
-
+# ---------- R5': the judge under a cap ----------
 
 class R5JudgeUnderACap(unittest.TestCase):
     def test_the_judge_is_within_every_cap(self):

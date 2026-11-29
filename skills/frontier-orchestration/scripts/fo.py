@@ -149,7 +149,8 @@ a reviewer of the producer's own vendor does not count as the independent review
                             (default: the private asks folder in the state folder)
   --timeout S               stop each CLI after S seconds (default: the profile's review timeout)
   --profile P               cheap|fast|frontier (default: FO_PROFILE, then the config, then frontier);
-                            sets the default timeout and effort; it never drops a listed reviewer
+                            sets the default timeout and effort; it never drops a listed reviewer;
+                            for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --round N                 the round number, 1 to 9999; checked against the round cap
   --over-cap REASON         go on with a round above the round cap; REASON is required text
   --labels                  add the finding label block to the prompt (default)
@@ -165,7 +166,8 @@ allowed candidate); else exit 0
   --demo                    route the built-in demo tasks
   --check [tasks.json]      check the roster and the task file; no routing
   --profile P               cheap|fast|frontier: cap the model tier and the effort after the
-                            independence filter (default: FO_PROFILE, then the config, then frontier)
+                            independence filter (default: FO_PROFILE, then the config, then frontier);
+                            for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --json                    print the decisions as JSON
   -h, --help                show this help and exit""",
     "policy": """usage: fo.py policy [--profile P] [--json]
@@ -176,9 +178,10 @@ exit 0; exit 1 on a bad flag or a config error
   --json                    print the policy as JSON
   -h, --help                show this help and exit""",
     "triage": """usage: fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]
-read 1 to 16 reviewer answer files and parse only their exact label lines, after only the white
-space at the ends of a line is removed (fo.py review --labels asks for them):
-  FINDING | blocker|high|medium|low | introduced|pre-existing | <file>:<line> | <title>
+read 1 to 16 reviewer answer files and parse only their exact label lines (the lines of
+str.splitlines()), after only the white space at the ends of a line is removed (fo.py review
+--labels asks for them; fo.py ask does not, so review with fo.py review, also with one reviewer):
+  FINDING | blocker|high|medium|low | introduced|pre-existing | <file>:<digits> | <title>
   VERDICT | approve      or      VERDICT | request_changes
 merge the same file:line and origin, and print three lists: fix now, owner decision (pre-existing
 blocker or high) and deferred. A pre-existing finding is never in fix now. Fails closed: any other
@@ -189,7 +192,8 @@ VERDICT line) always gives at least one fix now item. Prose is never parsed; rea
 exit 0 when every file was read; else exit 1
   FILE                      a reviewer answer file (the reviewer label is its name without .md)
   --round N                 the round number: on the round cap the fix floor is at least high
-  --profile P               cheap|fast|frontier (default: FO_PROFILE, then the config, then frontier)
+  --profile P               cheap|fast|frontier (default: FO_PROFILE, then the config, then frontier);
+                            for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --json                    print the lists as JSON
   -h, --help                show this help and exit""",
     "plan": """usage: fo.py plan <tasks.json> [--json]
@@ -335,10 +339,14 @@ def cmd_setup(args: list) -> int:
     if fo_policy.flag_profile_problem(opts.get("--profile")):
         raise SystemExit(fo_policy.flag_profile_problem(opts.get("--profile")))
     data = fo_config.read_file()
-    # The policy in effect, before any work: a bad FO_PROFILE stops setup here, and a valid
+    # The policy flags go into the stored config first, and the result is checked: a bad stored
+    # value that a flag replaces is gone, and one that no flag replaces is the normal config error.
+    # Then the policy in effect, before any work: a bad FO_PROFILE stops setup here, and a valid
     # --profile wins over it (as in every command that has the flag).
+    for k, v in setup_policy_flags(opts).items():
+        data.setdefault("policy", {})[k] = v
+    fo_config.validate_policy(data)
     fo_policy.resolve(data, os.environ, opts.get("--profile"))
-    policy_flags = setup_policy_flags(opts)
     answers = {"--jev": opts.get("--jev"), "--providers": opts.get("--providers"),
                "--telemetry": opts.get("--telemetry")}
     interactive = sys.stdin.isatty() and sys.stdout.isatty() and "--non-interactive" not in opts
@@ -398,8 +406,6 @@ def cmd_setup(args: list) -> int:
         data.setdefault("ledger", {})["log"] = fo_config.clean_path(opts.get("--ledger-log"))
     if opts.get("--upgrade-clis"):
         data.setdefault("refresh", {})["upgrade_clis"] = yes(opts.get("--upgrade-clis"))
-    for k, v in policy_flags.items():
-        data.setdefault("policy", {})[k] = v
     data["version"] = fo_config.SCHEMA_VERSION
     fo_config.validate(fo_config.deep_merge(fo_config.DEFAULTS, data))  # the file itself must be valid
     # The config as it will load (with FO_* environment). Set up its ledger BEFORE the
@@ -614,24 +620,16 @@ def cmd_route(args: list, cfg: dict) -> int:
     enabled = fo_providers.configured_vendors(cfg)
     demo, n = "--demo" in opts, len(spec.get("tasks") or {})
     t0 = time.monotonic()
-    partial = None
     try:
         decisions = fo_route.route(spec, roster, js, enabled=enabled, warn=err, policy=pol)
     except (fo_jev.JevError, fo_route.RouteError, KeyError, ValueError) as e:
-        # A PartialRoute (request 2 failed, request 1 gave a REJECT) is a failed route that still
-        # prints its decisions, REJECT among them, and exits 2.
-        partial = e if isinstance(e, fo_route.PartialRoute) else None
-        cause = partial.cause if partial else e
         fo_telemetry.record("route", {**fo_telemetry.route_props(None, demo, n), "ok": False,
-                                      "error_kind": classify(cause),
+                                      "error_kind": classify(e),
                                       "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
-        err(f"route failed: {cause}")
-        if partial is None:
-            return 1
-        decisions = partial.decisions
-    if partial is None:
-        fo_telemetry.record("route", {**fo_telemetry.route_props(decisions, demo, n), "ok": True, "error_kind": "none",
-                                      "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
+        err(f"route failed: {e}")
+        return 1
+    fo_telemetry.record("route", {**fo_telemetry.route_props(decisions, demo, n), "ok": True, "error_kind": "none",
+                                  "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
     if "--json" in opts:
         print(json.dumps(decisions, indent=1))
     else:

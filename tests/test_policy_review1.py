@@ -60,7 +60,7 @@ class TriageRule(unittest.TestCase):
         d = triage(answer("FINDING | low | introduced | a.py:1 | nit",
                           "Also: finding | blocker | introduced | b.py:2 | lost writes", "VERDICT | request_changes"))
         self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
-        self.assertEqual([i["line"] for i in d["deferred"]], [1])
+        self.assertEqual([i["line"] for i in d["deferred"]], ["1"])
 
     def test_severity_label_without_finding_word_is_prose_and_the_backstop_holds(self):
         for line in ("BLOCKER: b.py:2 loses writes", "**High**: the cache key misses the user", "[critical] | x"):
@@ -251,10 +251,14 @@ class OverCapReason(LedgerBase):
 # ---------- route: tier lookup and ESCALATE ----------
 
 class RouteRules(unittest.TestCase):
-    def test_cap_resolves_exact_ids_and_unknown_fails_closed(self):
+    def test_cap_reads_the_base_name_and_unknown_fails_closed(self):
         r = roster()
-        self.assertEqual((r.cap_tier("claude-fable-5-2"), r.cap_tier("CLAUDE-OPUS-5-5"), r.cap_tier("terra"),
-                          r.cap_tier("gpt-9-new")), ("top", "frontier", "mid", "unknown"))
+        # Ruling R5'': the tier is that of the entry the base name rule (roster id or alias) finds.
+        # An exact id is not a roster name at the base, so its tier is unknown: above every cap.
+        # A roster id matches by exact case, an alias in any case (base Roster.canonical).
+        self.assertEqual((r.cap_tier("fable"), r.cap_tier("opus"), r.cap_tier("OPUS"), r.cap_tier("TERRA"),
+                          r.cap_tier("claude-fable-5-2"), r.cap_tier("gpt-9-new")),
+                         ("top", "frontier", "unknown", "mid", "unknown", "unknown"))
         for cands, want in ((["claude-fable-5-2", "sonnet"], "sonnet"), (["gpt-9-new", "sonnet"], "sonnet")):
             with self.subTest(cands=cands):
                 spec = {"tasks": {"t": {"candidates": cands, "verifiable_by_code": "FULLY"}}}
@@ -264,12 +268,6 @@ class RouteRules(unittest.TestCase):
         d = fo_route.route(spec, r, {"backend": "off"}, policy=pol("cheap"))["t"]
         self.assertEqual(d["model"], "gpt-9-new")  # the guard: never zero candidates
         self.assertIn("left no candidate", d["why"])
-        base = {"tasks": {"t": {"candidates": ["claude-fable-5-2", "sonnet"], "verifiable_by_code": "FULLY"}}}
-        # Ruling R5: the exact id is the roster id fable with no profile too (round 1 kept the spelling,
-        # which ranked as an unknown mid model and won the tie with sonnet at low stakes).
-        alias = {"tasks": {"t": {"candidates": ["fable", "sonnet"], "verifiable_by_code": "FULLY"}}}
-        self.assertEqual(fo_route.route(base, r, {"backend": "off"}), fo_route.route(alias, r, {"backend": "off"}))
-        self.assertEqual(fo_route.route(base, r, {"backend": "off"})["t"]["model"], "sonnet")
 
     def test_cap_never_removes_an_escalate_heuristic(self):
         spec = {"tasks": {"t": {"candidates": ["fable", "gemini-4-argon", "opus"], "verifiable_by_code": "no"}}}
@@ -291,7 +289,7 @@ class RouteRules(unittest.TestCase):
 
     def test_cap_never_removes_an_escalate_jev(self):
         spec = {"tasks": {"t": {"candidates": ["fable", "opus"]}}}
-        # Request 1 (every candidate) is a near-tie; request 2 (capped: opus only) is sure.
+        # One request: the choice over every candidate is a near-tie; the capped choice (opus only) is sure.
         confidences = iter([0.5, 0.99])
 
         def reply(path, body, headers):
@@ -303,11 +301,11 @@ class RouteRules(unittest.TestCase):
 
         with Isolated(), Server(reply) as srv:
             d = fo_route.route(spec, roster(), jev_settings(srv.url), policy=pol("cheap"))["t"]
-            self.assertEqual(len(srv.requests), 2)
+            self.assertEqual(len(srv.requests), 1)
         self.assertEqual((d["model"], d["decision"]), ("opus", "ESCALATE"))
         self.assertIn("without the tier cap: ESCALATE", d["why"])
 
-    def test_second_request_only_when_the_cap_removes_a_candidate(self):
+    def test_one_request_when_the_cap_removes_no_candidate(self):
         spec = {"tasks": {"t": {"candidates": ["opus", "gpt-6.1-sol"]}}}
         for stakes in (0.3, 0.7):
             with self.subTest(stakes=stakes), Isolated(), Server(judge({"t": stakes})) as srv:

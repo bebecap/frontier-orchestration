@@ -31,9 +31,12 @@
 ## Code ship-gate loop
 
 ```
-RECALL -> fo.py policy, once: the round cap is the budget (default 6; a large change sets
+RECALL -> set the profile once for the loop: fo.py config set policy.profile P, or
+          FO_PROFILE=P for the session; pass no --profile to a command inside the loop
+  -> fo.py policy, once: the round cap is the budget (default 6; a large change sets
           policy.max_rounds, up to 50, before the loop starts)
-  -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor);
+  -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor), also with
+     one reviewer (fo.py ask adds no label block, so triage cannot sort its answer);
      the label block asks for one FINDING | severity | origin | file:line | title line per
      finding (origin: introduced or pre-existing) and one VERDICT line
   -> round N above the cap: STOP. Ship with the residue listed in the run note, replace the
@@ -82,10 +85,14 @@ default `frontier`). The values are design defaults, not measured results.
 - The tier cap applies after the independence filter. It never relaxes the independence rule,
   REJECT or ESCALATE: the decision without the cap is the floor, so a near-tie that escalates
   without the cap still escalates. A cap that would leave no candidate keeps the lowest-tier
-  candidates. The judge (`jev`, tier `judge`) is within every cap. The cap finds a model by its roster id, an alias or its exact id; a model of
-  unknown tier counts as above the cap. Two spellings of one model are one candidate. The model,
-  the confidence and `why` come from one engine request, and a REJECT of the first request is
-  the result (no second request).
+  candidates. The judge (`jev`, tier `judge`) is within every cap. The cap reads a model name
+  with the same rule as the rest of the route (the roster id or an alias); any other name, also
+  an exact id, has unknown tier and counts as above the cap.
+- A route is one engine request. With `cheap` or `fast` it asks up to two more questions per task
+  in that request: the choice over each capped set of candidates (below 0.50 stakes,
+  at or above 0.50) that differs from a set already asked. No second request, no added round
+  trip. The stakes answer selects the choice answer; the model, the confidence and `why` come
+  from it. A missing or bad answer fails the route as without a profile (exit 1).
 - `fo.py review --profile P` uses the profile's timeout and effort cap as defaults. An explicit
   `--timeout` or `--effort` wins. It never drops a reviewer that you listed.
 - The fix rule: an introduced finding is fixed in the loop when its severity is at or above the
@@ -95,13 +102,16 @@ default `frontier`). The values are design defaults, not measured results.
   does not reopen the gate. `fix_order` sets the order of the origins inside each list.
 - On the last round (N equal to the round cap) the floor is the stricter of the fix floor and
   high. The last round never fixes more than the rounds before it.
-- `fo.py triage` reads exact lines only. It removes the white space at the start and at the end
-  of a line, and it changes no other character. Then each line is one of four kinds:
+- `fo.py triage` reads exact lines only. It splits the answer into lines with the Python
+  `str.splitlines()` rule (a line feed, a carriage return, the two together, and some other line
+  end characters), removes the white space at the start and at the end of a line, and
+  changes no other character. Then each line is one of four kinds:
   - an exact finding: the whole line is
     `FINDING | <severity> | <origin> | <file>:<line> | <title>`, with one space before and after
     each pipe. The severity is `blocker`, `high`, `medium` or `low`, and the origin is
     `introduced` or `pre-existing`, in lower case. The location has no space and ends with a
-    colon and 1 to 9 digits. The title is not empty and does not contain FINDING or VERDICT in
+    colon and one or more digits. Triage compares the location as exact text, so `app.py:01` and
+    `app.py:1` are two locations. The title is not empty and does not contain FINDING or VERDICT in
     upper case.
   - an exact verdict: the whole line is `VERDICT | approve` or `VERDICT | request_changes`.
   - label-like: any other line that contains FINDING or VERDICT in upper case, at any place (also
@@ -126,7 +136,9 @@ default `frontier`). The values are design defaults, not measured results.
   compared exactly: `./a.py:1` and `a.py:1` are two items.
 - The config keys `policy.max_rounds`, `policy.fix_floor` and `policy.fix_order` override the
   profile's value. `fo.py lessons run-round` uses `FO_PROFILE` or the config (it has no
-  `--profile` flag), so set the profile there when you use `fo.py review --profile`.
+  `--profile` flag). So a loop sets the profile once, with `fo.py config set policy.profile P`
+  or `FO_PROFILE=P` for the session, and passes no `--profile` to `route`, `review` or `triage`.
+  The flag is for a one-off call.
 - `fo.py config get` and `fo.py config show` do not show `FO_PROFILE`. `FO_PROFILE` applies on
   top of the config: `fo.py policy` shows the profile in effect and its source.
 - A flag with a value is read the same way in `route`, `review`, `policy`, `triage`, `setup` and
@@ -152,7 +164,7 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
   -> INTEGRATE one merge at a time; run the tests after each merge
   -> route: read the review tier of the decision
        tests -> run the check, no model review
-       one   -> one different-vendor reviewer
+       one   -> one different-vendor reviewer, also with fo.py review --round N
        two   -> ship gate: blind different-vendor reviewers; launch as many as the
                 `reviewers` field of the decision says (a profile can make it 1)
   -> fo.py review --reviewers ... --round N on the ONE frozen merged commit (all reviewers start

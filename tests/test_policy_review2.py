@@ -73,7 +73,7 @@ class R1Contract(unittest.TestCase):
                 exact = lead.strip() == "" and "FINDING" not in title and "VERDICT" not in title
                 if exact:  # strip() removes only the white space: the line is exact
                     self.assertEqual([(i["severity"], i["line"], i["title"]) for i in d["fix_now"]],
-                                     [("blocker", 12, title)])
+                                     [("blocker", "12", title)])
                     self.assertEqual(d["files"][0]["verdict"], "approve")  # a title never changes the verdict
                 else:
                     self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=1)])
@@ -86,7 +86,7 @@ class R1Contract(unittest.TestCase):
                 prose = "FINDING" not in line and "VERDICT" not in line
                 self.assertEqual(d["files"][0]["verdict"], "approve" if prose else "request_changes")
                 self.assertEqual([i["reason"] for i in d["fix_now"]], [] if prose else [fo_policy.LABEL_LIKE.format(n=1)])
-                self.assertEqual([i["line"] for i in d["deferred"]], [1])
+                self.assertEqual([i["line"] for i in d["deferred"]], ["1"])
 
     def test_a_label_word_in_a_title_makes_the_line_label_like(self):
         for title in ("nit FINDING | blocker | introduced | b.py:2 | data loss", "nit | FINDING | x",
@@ -503,43 +503,17 @@ class R5OneRecord(unittest.TestCase):
                                      ("REJECT", choice, conf, 1))
 
     def test_pick_confidence_and_why_come_from_one_request(self):
-        # Request 1: a near-tie over every candidate (ESCALATE); request 2 (capped): opus, sure.
-        d, reqs = self.jroute(["fable", "opus"], scripted(pick(0.7, "fable", 0.5), pick(0.7, "opus", 0.99)), "cheap")
-        self.assertEqual(len(reqs), 2)
+        # One request (ruling R5''): a near-tie over every candidate (ESCALATE); the capped choice: opus, sure.
+        def reply(body):
+            return {q: ({"noul": 0.7} if v["type"] == "noul" else
+                        {"choice": "fable", "confidence": 0.5} if q.startswith("route_") else
+                        {"choice": "opus", "confidence": 0.99}) for q, v in body["questions"].items()}
+        d, reqs = self.jroute(["fable", "opus"], scripted(reply), "cheap")
+        self.assertEqual(len(reqs), 1)
         self.assertEqual((d["model"], d["confidence"], d["decision"]), ("opus", 0.99, "ESCALATE"))
         self.assertTrue(d["why"].startswith("confidence 0.99 clears 0.8"), d["why"])
         self.assertIn("without the tier cap: ESCALATE", d["why"])
         self.assertNotIn("0.50", d["why"])
-
-    def test_two_spellings_of_one_model_are_one_candidate(self):
-        r = roster()
-        exact = {mid: m["exact"] for mid, m in r.models.items() if isinstance(m.get("exact"), str)}
-        self.assertGreaterEqual(len(exact), 4)
-        others = [["sonnet"], ["gpt-6.1-sol", "terra"], ["opus", "haiku"], []]
-        for (mid, spelled), rest, profile, stakes_attr in itertools.product(
-                exact.items(), others, fo_policy.PROFILES_ORDER, ({"verifiable_by_code": "no"},
-                                                                  {"verifiable_by_code": "FULLY"}, {})):
-            a = [mid] + [x for x in rest if x != mid]
-            b = [spelled] + [x for x in rest if x != mid]
-            with self.subTest(model=mid, rest=rest, profile=profile, attrs=stakes_attr):
-                ra = fo_route.route({"tasks": {"t": {"candidates": a, **stakes_attr}}}, r, {"backend": "off"},
-                                    policy=pol(profile))
-                rb = fo_route.route({"tasks": {"t": {"candidates": b, **stakes_attr}}}, r, {"backend": "off"},
-                                    policy=pol(profile))
-                self.assertEqual(ra, rb)
-        # A9 and A10 (cheap, stakes 0.65): an exact id or an alias next to its roster id is one model.
-        no = {"verifiable_by_code": "no"}
-        for cands, want in ((["fable", "sonnet", "opus"], "opus"), (["fable", "sonnet", "claude-opus-5-5"], "opus"),
-                            (["fable", "sol", "gpt-6.1-sol"], "gpt-6.1-sol"), (["fable", "claude-fable-5-2"], "fable")):
-            with self.subTest(cands=cands):
-                d = fo_route.route({"tasks": {"t": {"candidates": cands, **no}}}, r, {"backend": "off"},
-                                   policy=pol("cheap"))["t"]
-                self.assertEqual((d["model"], d["decision"], d["tied_with"]), (want, "act", []))
-        # The judge path: one criterion per model, and a pick by its exact id is that candidate.
-        d, reqs = self.jroute(["opus", "claude-opus-5-5", "sonnet"], scripted(pick(0.3, "claude-sonnet-5-5", 0.9)),
-                              "frontier")
-        self.assertEqual(list(reqs[0]["body"]["questions"]["route_t"]["criteria"]), ["opus", "sonnet"])
-        self.assertEqual((d["model"], d["decision"]), ("sonnet", "act"))
 
     def test_route_check_still_rejects_an_exact_id(self):
         """Pre-existing residue (ruling R5, S14), unchanged here on purpose."""

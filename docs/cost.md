@@ -22,9 +22,11 @@ The spec's text goes to the engine. The config section is never sent to the engi
 
 ## Policy profiles
 
-A profile caps what a route and a review may spend. Set it with `fo.py route --profile P`,
-`fo.py review --profile P`, `FO_PROFILE`, or `fo.py config set policy.profile P`. `fo.py policy`
-prints the profile in effect and every knob. These values are design defaults, not measured
+A profile caps what a route and a review may spend. For a review loop, set it once:
+`fo.py config set policy.profile P`, or `FO_PROFILE=P` for the session. Then `route`, `review`,
+`triage` and `lessons run-round` all use the same profile. The `--profile P` flag of `route`,
+`review` and `triage` is for a one-off call; do not pass it to a single command inside a loop.
+`fo.py policy` prints the profile in effect and every knob. These values are design defaults, not measured
 results.
 
 | knob | cheap | fast | frontier |
@@ -40,17 +42,18 @@ results.
 
 - The tier cap applies after the independence filter. It never relaxes the independence rule,
   REJECT or ESCALATE. A cap that would leave a task with no candidate keeps the lowest-tier
-  candidates, and `why` says so. The cap finds a model by its roster id, an alias or its exact
-  id (`claude-fable-5-2`). A model of unknown tier counts as above the cap.
+  candidates, and `why` says so. The cap reads a model name with the same rule as the rest of
+  the route: the roster id or an alias. Any other name, also an exact id (`claude-fable-5-2`),
+  has unknown tier and counts as above the cap.
 - The decision without the cap is the floor: when it is ESCALATE (a high-stakes near-tie), the
-  capped decision is ESCALATE too, and `why` says so. The model, the confidence and `why` come
-  from one request.
-- The engine first gets the same request as without a profile. When that request gives REJECT,
-  REJECT is the result and no second call goes. Else a second call (the choice over the capped
-  candidates) goes only for a task where the cap removed a candidate at the stakes that the
-  engine gave. `frontier` always makes one call.
-- Every candidate is read as its roster id first: an alias and the exact id (`claude-opus-5-5`)
-  are the same model as `opus`, and two spellings of one model are one candidate.
+  capped decision is ESCALATE too, and `why` says so. A pick outside the candidates is REJECT, as
+  without a profile.
+- The cost: a route makes one engine request in every profile. With `cheap` or `fast` the request
+  asks up to two more questions per task: the choice over the candidates that the cap keeps below
+  0.50 stakes, and the choice over those it keeps at or above 0.50. A capped set that is the same
+  as a set already asked is not asked again. There is no second request and no added round trip.
+  The stakes answer selects the choice answer that counts; the model, the confidence and `why`
+  come from that one answer. With `frontier` the request is the same as without a profile.
 - `fo.py eval` measures the route without a profile.
 
 ## The evidence

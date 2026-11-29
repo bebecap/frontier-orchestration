@@ -283,9 +283,10 @@ def list_of(severity: str, origin: str, floor: str) -> str:
 
 # ---------- triage ----------
 
-# The grammar (ruling R1'). Each line is read after strip() only: no other character is removed,
-# changed or folded. A line is an exact finding, an exact verdict, label-like or prose.
-_FINDING = re.compile(r"FINDING \| (blocker|high|medium|low) \| (introduced|pre-existing) \| (\S+):([0-9]{1,9}) \| (\S.*)")
+# The grammar (ruling R1'). Lines come from str.splitlines(), and each line is read after strip()
+# only: no other character is removed, changed or folded. A line is an exact finding, an exact
+# verdict, label-like or prose. The location is the exact text: `app.py:01` and `app.py:1` are two.
+_FINDING = re.compile(r"FINDING \| (blocker|high|medium|low) \| (introduced|pre-existing) \| (\S+):([0-9]+) \| (\S.*)")
 VERDICT_LINES = {"VERDICT | approve": "approve", "VERDICT | request_changes": "request_changes"}
 LABEL_WORDS = ("FINDING", "VERDICT")  # upper case, anywhere in a line: such a line is a label or label-like
 QUOTE_LIMIT = 200
@@ -312,13 +313,13 @@ def parse_answer(text: str, reviewer: str) -> tuple:
     other lines are prose. The verdict is approve only when there is an exact verdict line, every
     exact verdict line is approve, and no line is label-like."""
     findings, odd, verdicts = [], [], []
-    for line in (raw.strip() for raw in text.split("\n")):
+    for line in (raw.strip() for raw in text.splitlines()):
         m = _FINDING.fullmatch(line)
         if line in VERDICT_LINES:
             verdicts.append(VERDICT_LINES[line])
         elif m and not any(w in m.group(5) for w in LABEL_WORDS):
             findings.append({"severity": m.group(1), "origin": m.group(2), "file": m.group(3),
-                             "line": int(m.group(4)), "title": m.group(5), "reviewer": reviewer})
+                             "line": m.group(4), "title": m.group(5), "reviewer": reviewer})
         elif any(w in line for w in LABEL_WORDS):
             odd.append(line)
     verdict = "approve" if verdicts and not odd and set(verdicts) == {"approve"} else "request_changes"

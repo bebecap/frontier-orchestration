@@ -60,7 +60,8 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
 - The independence rule stays your duty: a reviewer of the producer's own vendor does not count
   as the independent review.
 - `--profile cheap|fast|frontier` (default: `FO_PROFILE`, then `policy.profile` in the config,
-  then `frontier`) sets the default `--timeout` (1800, 900 or 1800 s) and the default `--effort`
+  then `frontier`) is for a one-off call; a review loop sets the profile once, in the config or
+  with `FO_PROFILE`. It sets the default `--timeout` (1800, 900 or 1800 s) and the default `--effort`
   (`medium`, `low` or none). An explicit `--timeout` or `--effort` wins. Only Codex and Gemini
   through `agy` take an effort. The Claude CLI and the `gemini` CLI have no effort flag, so they
   use their own default; when an effort is set, one stderr line names those reviewers. When you list more
@@ -78,7 +79,8 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   `--no-labels` sends the prompt unchanged. Both flags together are refused.
 - Give as many reviewers as the `reviewers` field of the route (or `fo.py policy`) says. The gate
   closes when every reviewer of that round approves the same commit. Pass `--round N` in every
-  round of a review loop.
+  round of a review loop. Run every review of a loop with `fo.py review`, also with one
+  reviewer: `fo.py ask` adds no label block, and `fo.py triage` needs an answer written under it.
 
 The command lines above cannot be replaced from the config. An earlier `providers.<vendor>.command`
 override was removed: no check could tell reliably whether a custom command line keeps the CLI
