@@ -43,6 +43,10 @@ harness, release.
 - `recall` without `--tags` prints confirmed lessons, then disputed ones (flagged "re-check");
   `--all` adds candidates. With `--tags` it includes matching candidates.
 - `add` refuses a rule that looks like an existing one: reinforce that one instead.
+- `add` refuses a kind outside the list, also with `--force`: `--force` skips only the look-alike check.
+- Add lessons only with `add`. Do not write a lesson file by hand: a hand-written file skips the
+  checks of `add`, and `lint` reports a bad kind. `reinforce`, `contradict` and `retire` keep the
+  kind that a lesson has.
 - `--source` must be a durable path (the ledger or a repository), never a scratch folder.
 - Free text is folded to one line, so it cannot create a heading or a fake frontmatter key.
 - Every write is atomic under one folder lock.

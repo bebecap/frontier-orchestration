@@ -128,6 +128,7 @@ exit 0 when the status is ok; 3 when the --out path cannot be used (no CLI start
   --prompt-file F           read the prompt from file F
   --prompt TEXT             the prompt text
   --model M                 the model id
+                            an id that the shipped roster does not list: one warning, then the ask
   --effort E                the reasoning effort
   --cwd DIR                 the folder the CLI runs in
   --out FILE                write the answer to FILE (default: a private file in the state folder)
@@ -142,6 +143,7 @@ round cap and --over-cap is not given: no reviewer starts)
 a reviewer of the producer's own vendor does not count as the independent review
   --reviewers LIST          comma list of vendor or vendor:model, for example
                             codex:gpt-6.1-sol,gemini (vendors: claude, codex, gemini)
+                            an id that the shipped roster does not list: one warning, then the review
   --prompt-file F           read the prompt from file F
   --prompt TEXT             the prompt text
   --effort E                the reasoning effort for every reviewer
@@ -874,6 +876,7 @@ def cmd_ask(args: list, cfg: dict) -> int:
     host = fo_providers.detect_host()
     model = flag(args, "--model")
     tier = fo_telemetry.ask_tier_value(vendor, model)
+    notice = fo_providers.roster_warning(vendor, tier)  # the same rule as the tier: no second roster read
     t0 = time.monotonic()
 
     def _stop(signum, frame):  # a supervisor's SIGTERM must reach the runner's cleanup too
@@ -882,7 +885,7 @@ def cmd_ask(args: list, cfg: dict) -> int:
     signal.signal(signal.SIGTERM, _stop)
     try:
         r = fo_providers.run(cfg, vendor, prompt, model=model, effort=flag(args, "--effort"),
-                             cwd=cwd, out_file=out, timeout=timeout, host=host)
+                             cwd=cwd, out_file=out, timeout=timeout, host=host, notice=notice)
     except fo_providers.AnswerPathError as e:  # a race after the check, a busy path, or the default folder
         err(f"ask refused: {e}")
         return fo_providers.ANSWER_PATH_EXIT  # bad input: no event
@@ -973,7 +976,7 @@ def main(argv: list) -> int:
         return cmd_ask(args, cfg)
     if cmd == "review":
         stats = {}  # filled only when every reviewer ended and none refused its answer path
-        code = fo_review.run(args, ENTRY, stats, cfg=cfg)
+        code = fo_review.run(args, ENTRY, stats, cfg=cfg, tier_of=fo_telemetry.ask_tier_value)
         if stats:
             fo_telemetry.record("review", fo_telemetry.review_props(stats["rows"], stats["wall"]), cfg)
         return code

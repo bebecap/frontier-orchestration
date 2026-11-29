@@ -111,10 +111,10 @@ class Prompt(unittest.TestCase):
 
     def test_scope_full_changes_nothing(self):
         with ReviewBox() as a, ReviewBox() as b:
-            pa = a.run("--reviewers", "codex:m1", "--prompt", PACKET, "--json")
-            pb = b.run("--reviewers", "codex:m1", "--prompt", PACKET, "--json", "--scope", "full")
+            pa = a.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", PACKET, "--json")
+            pb = b.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", PACKET, "--json", "--scope", "full")
             self.assertEqual((pa.returncode, pb.returncode), (0, 0), pb.stderr)
-            self.assertEqual(a.stdin("m1"), b.stdin("m1"))
+            self.assertEqual(a.stdin("gpt-6.1-sol"), b.stdin("gpt-6.1-sol"))
             self.assertEqual((pa.stderr, pb.stderr), ("", ""))
             import json
             self.assertEqual(sorted(json.loads(pa.stdout)), sorted(json.loads(pb.stdout)))

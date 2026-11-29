@@ -19,7 +19,9 @@ finding label block (--labels, the default). The driver picks the blocks with fl
 the answer differently. Without --run, --round N is the driver's own count. With --run RUN, the cap counts the
 fix rounds of that run note before round N (fo_lessons.fix_rounds_of, read only, no lock): a
 snapshot, so record every row of the earlier rounds first; run-round checks again under the lock.
-It never drops a reviewer that the caller listed: it only advises a count on stderr.
+It never drops a reviewer that the caller listed: it only advises a count on stderr. A reviewer
+model that the shipped roster does not list (the tier rule that fo.py passes in) gets one warning
+line, after the last refusal and before the first child starts; it changes nothing else.
 """
 
 from __future__ import annotations
@@ -386,10 +388,12 @@ def result(k: dict, vendor: str, model: str | None, planned_out: str) -> tuple[d
     return row, (tail or "").strip()[-400:]
 
 
-def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None = None) -> int:
+def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None = None, tier_of=None) -> int:
     """Run the review. When every reviewer ended, put rows and wall into stats (for the parent's
     telemetry). A refusal, a stop, or a reviewer that refused its answer path leaves stats empty.
-    cfg: the config in effect (default: fo_config.load())."""
+    cfg: the config in effect (default: fo_config.load()). tier_of(vendor, model): the roster tier
+    rule (fo.py passes fo_telemetry.ask_tier_value; this module does not import telemetry). A
+    reviewer whose model has the tier `other` gets one warning line before the first child starts."""
     try:
         opts = parse_args(args)
         plan = check(opts, cfg)
@@ -399,6 +403,8 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
     except Refused as e:
         err(f"review refused: {e}")
         return 1
+    warnings = [w for w in (fo_providers.roster_warning(v, tier_of(v, m), i)  # classified once
+                            for i, (v, m) in enumerate(plan["reviewers"], 1)) if w] if tier_of else []
     for line in plan["notices"]:
         err(line)
     try:
@@ -419,6 +425,8 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
     t0 = time.monotonic()
     try:
         prompt_file = write_prompt(plan["prompt"])
+        for line in warnings:  # after the last refusal; best effort: a closed or broken stderr changes nothing
+            fo_providers.warn(line)
         for (vendor, model), out in zip(plan["reviewers"], outs):
             start(child_argv(entry, plan, vendor, model, prompt_file, out), kids, env=child_env())
         wait_all(kids, time.monotonic() + plan["timeout"] + PARENT_MARGIN_S)

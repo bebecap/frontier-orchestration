@@ -76,6 +76,10 @@ The contract:
 - **The model.** `fo.py ask` uses the `--model` flag first. Without the flag, it uses
   `providers.<vendor>.model` from the config. Without both, it gives no model to the CLI, so the
   CLI uses its own default model.
+- **A warning for a model outside the roster.** A `--model` that the shipped roster does not list
+  for that vendor gets one `warning:` line on stderr, and the ask goes on. `fo.py review` prints
+  the same line for each such reviewer. The line names the vendor, not the model. Nothing else
+  changes. An ask with a model outside the roster fails more often.
 - **Only the Claude `host` transport is refused.** On a Claude Code host, Claude is reached
   through the `host` transport, and `fo.py ask claude` refuses it with "you are Claude Code: use
   the Agent tool for Claude". Use the Agent tool for Claude work there.

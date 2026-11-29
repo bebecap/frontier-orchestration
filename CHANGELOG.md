@@ -153,6 +153,14 @@ All notable changes to this project are listed here. The format follows
   only round that closes the gate.
 - `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
   Every listed reviewer still runs.
+- `fo.py ask` and `fo.py review` print one `warning:` line on stderr for a `--model` that the
+  shipped roster does not list for that vendor (the rule of the telemetry tier `other`), and go
+  on. The line names the vendor (and the reviewer position), never the model text. It comes after
+  every check that can refuse, just before the CLI or the first reviewer starts. A closed or
+  broken stderr does not change the result. Exit codes, stdout and telemetry do not change.
+- A clarification in `references/ledger.md`: add lessons only with `lessons add`, which refuses a
+  kind outside the list, also with `--force`. `lint` reports a bad kind in a hand-written file.
+  `lessons add --help` lists the kinds. No code check changed.
 - Telemetry schema 5 (was 4). Every sent property is now a closed list: a name from a fixed list, a
   range or true or false. A count of 0, 1 or 2 may be sent as it is; a larger count only as a range.
   - Removed: `os`, `arch`, `mode`, `judge`, `via_claude`, `via_codex`, `via_gemini`, `tasks`,

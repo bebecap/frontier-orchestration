@@ -765,10 +765,10 @@ class ReviewPolicy(unittest.TestCase):
 
     def test_review_last_round_line(self):
         with ReviewBox() as box:
-            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--round", "6")
+            p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--round", "6")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(p.stderr.splitlines(), [fo_policy.last_round_text(6, pol())])
-            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--round", "5")
+            p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--round", "5")
             self.assertEqual(p.stderr, "")
 
     def test_review_over_cap_rules(self):
@@ -815,12 +815,12 @@ class ReviewPolicy(unittest.TestCase):
 
     def test_review_reviewer_advice_line(self):
         with ReviewBox() as box:
-            p = box.run("--reviewers", "codex:m1,codex:m2", "--prompt", "x", "--profile", "cheap")
+            p = box.run("--reviewers", "codex:gpt-6.1-sol,codex:gpt-6-astra", "--prompt", "x", "--profile", "cheap")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(p.stderr.splitlines(),
                              ["profile cheap advises 1 reviewer (2 when stakes >= 0.80); 2 are listed; all 2 run"])
             self.assertEqual(len(box.ask_args().splitlines()), 2, "a listed reviewer was dropped")
-            p = box.run("--reviewers", "codex:m1,codex:m2", "--prompt", "x")
+            p = box.run("--reviewers", "codex:gpt-6.1-sol,codex:gpt-6-astra", "--prompt", "x")
             self.assertEqual(p.stderr, "")
 
     def test_labels_block_appended_by_default(self):

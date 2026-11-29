@@ -346,7 +346,7 @@ class F6Texts(LedgerBase):
                          "findings at blocker or high reopen the gate; list the rest as residue.")  # Gate A wording
         with ReviewBox() as box:
             write_config(box.home, {"policy": {"max_rounds": 1, "fix_floor": "blocker"}})
-            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--round", "1")
+            p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--round", "1")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(p.stderr.splitlines(), [fo_policy.last_round_text(1, pol(max_rounds=1, fix_floor="blocker"))])
 

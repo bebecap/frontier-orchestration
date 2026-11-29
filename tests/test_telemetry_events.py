@@ -399,14 +399,16 @@ class ReviewEvents(unittest.TestCase):
     def test_review_children_send_nothing(self):
         """Telemetry on, a real review with two reviewers: one fo_review in the audit log and at the
         collector, and no fo_ask. Each reviewer runs fo.py ask, which would send if run() did not
-        pass child_env() (PRIVACY.md: one review is one event)."""
+        pass child_env() (PRIVACY.md: one review is one event). The codex reviewer has a model id
+        that the shipped roster does not list: its warning line adds no event and no field."""
         with Isolated() as iso, Server(lambda p, b, h: (204, {})) as srv:
             env = dict(fake_codex(iso.home), FO_TELEMETRY_ENDPOINT=srv.url + "/api/e", FO_TELEMETRY_KEY="phc_test",
                        FO_JEV_BACKEND="off")
             self.assertEqual(run_fo(iso.home, "telemetry", "on", env_extra=env).returncode, 0)
-            p = run_fo(iso.home, "review", "--reviewers", "codex,gemini", "--prompt", "x", "--out-dir",
+            p = run_fo(iso.home, "review", "--reviewers", "codex:gpt-x,gemini", "--prompt", "x", "--out-dir",
                        os.path.join(iso.home, "answers"), env_extra=env)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertEqual(p.stderr.splitlines(), [fo_providers.roster_warning("codex", "other", 1)])
             self.assertTrue(os.path.exists(os.path.join(iso.home, "codex.ran")))
             self.assertTrue(os.path.exists(os.path.join(iso.home, "agy.ran")))
             self.assertEqual([e["event"] for e in t.read_log()], ["fo_review"])
@@ -415,6 +417,10 @@ class ReviewEvents(unittest.TestCase):
                 time.sleep(0.05)  # the sender is detached
             time.sleep(1.0)  # a child's sender, if any, has time to arrive
             self.assertEqual([r["body"]["event"] for r in srv.requests], ["fo_review"])
+            props = content(srv.requests[0]["body"]["properties"])
+            self.assertEqual(props, {"fo_version": props["fo_version"], "host": "unknown", "ok": True,
+                                     "duration": props["duration"], "n_reviewers": "2", "n_no_verdict": "0",
+                                     "review_claude": "unused", "review_codex": "ok", "review_gemini": "ok"})
 
     def test_child_env(self):
         with mock.patch.dict(os.environ, {"FO_TELEMETRY_DEBUG": "1", "KEEP_ME": "yes"}):

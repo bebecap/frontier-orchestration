@@ -380,7 +380,7 @@ class ReviewRun(unittest.TestCase):
             self.assertFalse(box.ran(), "a reviewer started")
         with ReviewBox() as box:
             self.ledger(box, ["rc", "rc", "ok", "ok", "ok", "ok", "ok"])
-            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "8")
+            p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--run", RUN, "--round", "8")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertTrue(box.ran())
             self.assertEqual(p.stderr.splitlines(), [fo_policy.fix_count_text(8, RUN, 2, 6)])
@@ -389,7 +389,7 @@ class ReviewRun(unittest.TestCase):
         """A12: 5 fix rounds and 2 checks before round 8: round 8 is the last fix round."""
         with ReviewBox() as box:
             self.ledger(box, ["rc"] * 5 + ["ok", "ok"])
-            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "8")
+            p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--run", RUN, "--round", "8")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(p.stderr.splitlines(),
                              [fo_policy.fix_count_text(8, RUN, 5, 6), fo_policy.last_round_text(8, pol())])
@@ -398,7 +398,7 @@ class ReviewRun(unittest.TestCase):
     def test_review_run_over_cap_goes_on(self):
         with ReviewBox() as box:
             self.ledger(box, ["rc"] * 6 + ["ok"])
-            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "8",
+            p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--run", RUN, "--round", "8",
                         "--over-cap", "the owner said so")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(p.stderr.splitlines(),

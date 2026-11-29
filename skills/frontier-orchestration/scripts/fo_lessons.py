@@ -1662,7 +1662,7 @@ def parser() -> tuple:
     r.add_argument("--limit", type=lambda s: max(0, int(s)), default=0, help="0 = no limit (default)")
     ad = subs["add"]
     for k in ("slug", "rule", "why", "kind", "tags", "run", "evidence"):
-        ad.add_argument(f"--{k}", required=True)
+        ad.add_argument(f"--{k}", required=True, help="one of: " + ", ".join(KINDS) if k == "kind" else None)
     ad.add_argument("--source"); ad.add_argument("--apply"); ad.add_argument("--force", action="store_true")
     for name in ("reinforce", "contradict"):
         b = subs[name]; b.add_argument("id"); b.add_argument("--run", required=True)
