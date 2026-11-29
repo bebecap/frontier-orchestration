@@ -51,8 +51,12 @@ POLICY_KEYS = ("profile", "max_rounds", "fix_floor", "fix_order")
 STOP_TEXT = ("STOP: round {n} is above the round cap {cap} (profile {profile}). Do not start another "
              "fix-and-review round. Choose one: ship with the residue listed in the run note; replace "
              "the mechanism instead of patching it; or ask the owner. To go on, pass --over-cap \"REASON\".")
-LAST_ROUND_TEXT = ("last round: round {n} is the round cap {cap} (profile {profile}). Only findings at "
-                   "{severities} reopen the gate; list the rest as residue.")
+LAST_ROUND_TEXT = ("last round: round {n} is the last fix round under the round cap {cap} (profile {profile}). "
+                   "Only findings at {severities} reopen the gate; list the rest as residue.")
+# With a run note (lessons run-round, review --run), the cap counts fix rounds: the earlier rounds
+# of the note with a request_changes row. K = fixes + 1 is the fix round that triage --round needs.
+FIX_COUNT_TEXT = ("Fix rounds before round {n} in run {run}: {fixes} (rounds with a request_changes row); "
+                  "the round cap {cap} counts only these, so this is fix round {k}; pass triage --round {k}.")
 # The marker at the start of a Note cell that only `lessons run-round --over-cap` writes. A row has an
 # over-cap reason only when its Note starts with it: free text such as "over cap: ..." (also in a
 # note from before the round cap existed) never counts as a reason.
@@ -260,6 +264,10 @@ def round_check(n: int, policy: dict) -> str:
 
 def stop_text(n: int, policy: dict) -> str:
     return STOP_TEXT.format(n=n, cap=policy["max_rounds"], profile=policy["profile"])
+
+
+def fix_count_text(n: int, run: str, fixes: int, cap: int) -> str:
+    return FIX_COUNT_TEXT.format(n=n, run=run, fixes=fixes, cap=cap, k=fixes + 1)
 
 
 def last_round_text(n: int, policy: dict) -> str:

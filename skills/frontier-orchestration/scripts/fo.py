@@ -19,8 +19,8 @@
                        [--effort E] [--cwd DIR] [--out FILE] [--timeout S] [--json]
                                           one read-only ask through that vendor's own CLI
     fo.py review       --reviewers LIST [--prompt-file F | --prompt TEXT] [--cwd DIR] [--effort E]
-                       [--timeout S] [--out-dir DIR] [--profile P] [--round N] [--over-cap REASON]
-                       [--labels | --no-labels] [--json]
+                       [--timeout S] [--out-dir DIR] [--profile P] [--round N] [--run RUN]
+                       [--over-cap REASON] [--labels | --no-labels] [--json]
                                           1 to 4 blind read-only reviewers at the same time
     fo.py policy       [--profile P] [--json]
                                           the review policy in effect: profile, round cap, fix floor
@@ -136,7 +136,7 @@ exit 0 when the status is ok; 3 when the --out path cannot be used (no CLI start
     "review": """usage: fo.py review --reviewers LIST [flags]
 send the same prompt to 1 to 4 blind reviewers at the same time and wait for all of them
 (prompt from stdin when no prompt flag); each reviewer is one read-only fo.py ask
-exit 0 only when every reviewer has status ok; else exit 1 (also when --round is above the
+exit 0 only when every reviewer has status ok; else exit 1 (also when the round is above the
 round cap and --over-cap is not given: no reviewer starts)
 a reviewer of the producer's own vendor does not count as the independent review
   --reviewers LIST          comma list of vendor or vendor:model, for example
@@ -152,6 +152,10 @@ a reviewer of the producer's own vendor does not count as the independent review
                             sets the default timeout and effort; it never drops a listed reviewer;
                             for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --round N                 the round number, 1 to 9999; checked against the round cap
+  --run RUN                 count the round cap from this run note: the fix rounds (rounds with a
+                            request_changes row) before --round N; needs --round; prints the
+                            fix round K for triage --round K; a snapshot: record every reviewer
+                            row of the earlier rounds with lessons run-round first
   --over-cap REASON         go on with a round above the round cap; REASON is required text
   --labels                  add the finding label block to the prompt (default)
   --no-labels               send the prompt unchanged
@@ -191,7 +195,8 @@ verdict request_changes. An answer with the verdict request_changes (also one wi
 VERDICT line) always gives at least one fix now item. Prose is never parsed; read only, no network
 exit 0 when every file was read; else exit 1
   FILE                      a reviewer answer file (the reviewer label is its name without .md)
-  --round N                 the round number: on the round cap the fix floor is at least high
+  --round N                 the round number: on the round cap the fix floor is at least high;
+                            after fo.py review --run, give the fix round K that review prints
   --profile P               cheap|fast|frontier (default: FO_PROFILE, then the config, then frontier);
                             for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --json                    print the lists as JSON
@@ -243,7 +248,8 @@ print the last model snapshot; start one background refresh when it is stale
   run-round  RUN --round N --reviewer ID --verdict approve|request_changes|no_verdict
              --cause CAUSE [--findings N] [--held N] [--refuted N]
              [--introduced N --preexisting N] [--fix-design yes|no] [--note TEXT] [--replace]
-             [--over-cap REASON]   a round above the round cap needs --over-cap (fo.py policy)
+             [--over-cap REASON]   the round cap counts fix rounds (rounds with a request_changes
+                                   row); a round above it needs --over-cap (fo.py policy)
   run-close  RUN
   rounds     [--since YYYY-MM-DD] [--json]   rounds per cause, verdicts and reviewers (read only)
   lint                      check every note in the ledger

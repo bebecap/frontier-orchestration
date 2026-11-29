@@ -37,16 +37,21 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
   -> fo.py route: the `reviewers` field of each decision is the reviewer count
   -> fo.py policy, once: the round cap is the budget (default 6; a large change sets
           policy.max_rounds, up to 50, before the loop starts)
-  -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor), also with
-     one reviewer (fo.py ask adds no label block, so triage cannot sort its answer);
-     the label block asks for one FINDING | severity | origin | file:line | title line per
-     finding (origin: introduced or pre-existing) and one VERDICT line
-  -> round N above the cap: STOP. Ship with the residue listed in the run note, replace the
-     mechanism instead of patching it, or ask the owner. Only the owner's go gives
-     --over-cap "REASON"
-  -> round N at the cap: the last round; only findings at the last-round floor (the stricter of
-     the fix floor and high) reopen the gate
-  -> fo.py triage --round N <answer files>: fix only the `fix now` list, in its order; give the
+  -> per round N (the round number of the run note): fo.py review --run RUN --round N on ONE
+     frozen commit (blind, cross-vendor), also with one reviewer (fo.py ask adds no label
+     block, so triage cannot sort its answer); the label block asks for one
+     FINDING | severity | origin | file:line | title line per finding (origin: introduced or
+     pre-existing) and one VERDICT line
+  -> the round cap counts fix rounds: the earlier rounds of the run note with a
+     request_changes row; an approve round (one check) never counts. review --run prints the
+     fix round K on its first stderr line (K is the fix-round count plus 1). It is a
+     snapshot: record every reviewer row of a round before you start the next review
+  -> above the cap (the fix-round count is at the cap or more): STOP. Ship with the residue
+     listed in the run note, replace the mechanism instead of patching it, or ask the owner.
+     Only the owner's go gives --over-cap "REASON"
+  -> K at the cap (the fix-round count is the cap minus 1): the last round; only findings at
+     the last-round floor (the stricter of the fix floor and high) reopen the gate
+  -> fo.py triage --round K <answer files>: fix only the `fix now` list, in its order; give the
      `owner decision` list (pre-existing blocker or high) to the owner; write the `deferred`
      list into the run note. Never fix an item that triage deferred. With max_rounds 1:
      review, triage, fix `fix now`, then the STOP choices
@@ -103,8 +108,18 @@ default `frontier`). The values are design defaults, not measured results.
   never in `fix now`: at blocker or high it goes to the `owner decision` list, else it is
   deferred. An introduced finding below the floor is deferred: it goes into the run note and
   does not reopen the gate. `fix_order` sets the order of the origins inside each list.
-- On the last round (N equal to the round cap) the floor is the stricter of the fix floor and
-  high. The last round never fixes more than the rounds before it.
+- The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row.
+  An approve round, such as one check per round, never counts. `fo.py lessons run-round` and
+  `fo.py lessons rounds` count them from the run note. `fo.py review --run RUN --round N` counts
+  them too, and prints the fix round K (the fix-round count plus 1) on its first stderr line.
+  Without `--run`, `--round N` is your own count of review rounds of this change. Record round N-1
+  with `run-round` before you start the review of round N with `--run`, or the count is short:
+  record every reviewer row of a round with `run-round` before you start the next review. The
+  count of `review --run` is a snapshot; `run-round` counts again under the ledger lock, and that
+  count decides. `fo.py triage` has no `--run`: pass `fo.py triage --round K`.
+- On the last round (K equal to the round cap; without `--run`, N equal to the round cap) the
+  floor is the stricter of the fix floor and high. The last round never fixes more than the
+  rounds before it.
 - `fo.py triage` reads exact lines only. It splits the answer into lines with the Python
   `str.splitlines()` rule (a line feed, a carriage return, the two together, and some other line
   end characters), removes the white space at the start and at the end of a line, and
@@ -172,8 +187,9 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
        one   -> one different-vendor reviewer, also with fo.py review --round N
        two   -> ship gate: blind different-vendor reviewers; launch as many as the
                 `reviewers` field of the decision says (a profile can make it 1)
-  -> fo.py review --reviewers ... --round N on the ONE frozen merged commit (all reviewers start
-     at once; only status ok on every reviewer is a verdict); then fo.py triage --round N
+  -> fo.py review --reviewers ... --run RUN --round N on the ONE frozen merged commit (all
+     reviewers start at once; only status ok on every reviewer is a verdict); then
+     fo.py triage --round K (K: the fix round that review prints)
   -> per finding: verifier agents in parallel (one refuter, one confirmer); the driver decides
      and opens the cited file for every finding it accepts
   -> fix: a failing test first, then the fix; re-review the new frozen commit with --round N+1,

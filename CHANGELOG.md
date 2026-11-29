@@ -125,6 +125,18 @@ All notable changes to this project are listed here. The format follows
 - `fo.py lessons run-round` refuses a round above the round cap (default 6, profile `frontier`)
   unless `--over-cap "REASON"` is given. Notes that already have such rounds still read and lint
   as before.
+- The round cap counts fix rounds, not checks: the earlier rounds of the run note with a
+  request_changes row. An approve round, such as one check per round, never counts, so a run of
+  48 checks that all approve is no longer stopped at round 7. A loop of request_changes rounds
+  stops where it stopped before. `lessons run-round` and `lessons rounds` count from the run note
+  (`rounds` counts on the whole note, also with `--since`). A STOP gives one more sentence with
+  the count. `run-round` refuses, before the ledger lock and with no telemetry event, a run note
+  that is missing, that cannot be read, or that has a malformed round row (run `lessons lint`). A row with the
+  `[fo:over-cap]` marker that is now under the cap keeps its marker.
+- `fo.py review --run RUN` (with `--round N`) reads the same count from the run note and prints
+  the fix round K for `fo.py triage --round K`. The count is a snapshot: record every reviewer row
+  of a round with `run-round` before the next review. Without `--run`, `--round N` is the
+  driver's own count, as before. The last-round line now says "the last fix round".
 - `fo.py review` adds the finding label block to every reviewer prompt by default. `--no-labels`
   sends the prompt unchanged.
 - `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.

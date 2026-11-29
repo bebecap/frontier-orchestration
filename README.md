@@ -191,6 +191,9 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    `FO triage <answer files> --round N`: fix only the `fix now` list, give the `owner decision`
    list to the owner, and write the `deferred` list into the run note. The gate closes when
    every reviewer of that round approves the same commit. Stop at the round cap (`FO policy`).
+   The round cap counts fix rounds: the earlier rounds of the run note with a request_changes
+   row; an approve round never counts. With a run note, add `--run RUN` to `FO review`, and pass
+   the fix round K that it prints to `FO triage --round K`.
 6. Record the run: `FO lessons run-new ...`, `FO lessons run-time RUN --stage <stage> --seconds N`
    per stage, `FO lessons run-round RUN --round N --reviewer <id> --verdict <verdict> --cause <cause>`
    per reviewer per round, then `run-close` and `lint`. Over a week: `FO lessons rounds --since <date>`.

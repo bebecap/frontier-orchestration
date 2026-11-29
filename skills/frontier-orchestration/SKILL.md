@@ -261,20 +261,26 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
           profile, route again
   -> fo.py route: the `reviewers` field of each decision is the reviewer count
   -> fo.py policy, once: the round cap is the budget (profile, max rounds, fix floor)
-  -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor), also with
-     one reviewer: fo.py ask adds no label block, so triage cannot sort its answer;
-     the label block asks for FINDING | severity | origin | file:line | title lines
-  -> fo.py triage on the answer files (with --round N): fix only the `fix now` list, in its
+  -> per round N (the round number of the run note): fo.py review --run RUN --round N on ONE
+     frozen commit (blind, cross-vendor), also with one reviewer: fo.py ask adds no label
+     block, so triage cannot sort its answer; the label block asks for
+     FINDING | severity | origin | file:line | title lines
+  -> the round cap counts fix rounds: the earlier rounds of the run note with a
+     request_changes row; an approve round (one check) never counts. review --run prints the
+     fix round K on its first stderr line (K is the fix-round count plus 1). It is a
+     snapshot: record every reviewer row of a round before you start the next review
+  -> fo.py triage --round K on the answer files: fix only the `fix now` list, in its
      order; give the `owner decision` list (pre-existing blocker or high) to the owner; write
      the `deferred` list into the run note as the residue. Never fix an item that triage
-     deferred. The last round (N equals the cap) is still reviewed and triaged. With
+     deferred. The last round is still reviewed and triaged: the round where the fix-round
+     count reaches the cap minus 1 (K equals the cap; without --run, N equals the cap). With
      max_rounds 1: review, triage, fix `fix now`, then the STOP choices
   -> above the cap: STOP. Do not start round N+1. Ship with the residue listed, replace the
      mechanism instead of patching it, or ask the owner (--over-cap "REASON" only when the
      owner says go on)
   -> the driver opens each cited line; a prescribed fix is a hypothesis
-  -> record each reviewer's row: fo.py lessons run-round (verdict, the cause of the
-     round from a closed list, held, refuted, introduced / pre-existing, fix design)
+  -> record each reviewer's row: fo.py lessons run-round RUN --round N (verdict, the cause
+     of the round from a closed list, held, refuted, introduced / pre-existing, fix design)
   -> a failing test per accepted finding, then the fix
   -> before the next round: sweep the code for the same defect class at other places
   -> prefer removing a mechanism to adding one late in a release

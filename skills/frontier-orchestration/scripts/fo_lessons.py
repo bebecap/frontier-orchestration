@@ -30,8 +30,9 @@ Usage: fo.py lessons <command> (stdlib only)
     run-round  RUN --round N --reviewer ID --verdict VERDICT --cause CAUSE
                [--findings N] [--held N] [--refuted N] [--introduced N --preexisting N]
                [--fix-design yes|no] [--note "..."] [--replace] [--over-cap "..."]
-               (a round above the round cap of fo.py policy needs --over-cap "REASON"; the reason
-               goes into the Note cell after the marker "[fo:over-cap]")
+               (the round cap of fo.py policy counts fix rounds: the earlier rounds of the note
+               with a request_changes row; a round with that many fix rounds before it needs
+               --over-cap "REASON"; the reason goes into the Note cell after the marker "[fo:over-cap]")
     run-close  RUN
     rounds     [--since YYYY-MM-DD] [--json]                (read only)
     lint
@@ -145,7 +146,8 @@ class NoteError(Exception):
 
 class InputRefused(SystemExit):
     """Bad input on the command line (rule "bad input sends nothing"): a typed value or a ledger
-    reference that does not resolve. It keeps the message and exit code 1 of a plain SystemExit.
+    reference that does not resolve, also a run note whose fix rounds cannot be counted for the
+    round cap. It keeps the message and exit code 1 of a plain SystemExit.
     A ledger that cannot be used stays a plain SystemExit, and fo.py counts it as ok=false."""
 
 
@@ -937,10 +939,52 @@ def counted_rounds(body: str, since=None, fallback_day=None) -> tuple:
     return rounds, malformed
 
 
+def fix_rounds(rounds: dict, n: int) -> int:
+    """The fix rounds before round n: the whole-number round keys below n (of a counted_rounds dict)
+    with a request_changes row. The round cap counts only these: an approve round never counts."""
+    return sum(1 for k, rs in rounds.items() if isinstance(k, int) and k < n
+               and any(norm_verdict(r["verdict"]) == "request_changes" for r in rs))
+
+
+def cap_problem(run: str, why: str) -> str:
+    """The refusal for a run note whose fix rounds cannot be counted. It never quotes the note."""
+    return (f"run note fo-run-{run}.md {why}, so the round cap cannot be counted. Run fo.py lessons lint,"
+            " fix the note by hand, then retry")
+
+
+def unread_why(e: Exception) -> str:
+    return "has broken frontmatter" if isinstance(e, NoteError) else "cannot be read"
+
+
+def body_fix_rounds(body: str, run: str, n: int):
+    """(the fix rounds before round n, None), or (None, the refusal) when a round row is malformed."""
+    rounds, bad = counted_rounds(body)
+    if bad:
+        return None, cap_problem(run, f"has {plural(bad, 'malformed round row')}")
+    return fix_rounds(rounds, n), None
+
+
+def fix_rounds_of(run: str, n: int) -> int:
+    """Read only, no lock: the fix rounds before round n in the run note. Fails closed: a missing
+    note, a note that cannot be read (also broken frontmatter) and a malformed round row are each
+    an InputRefused, never a count of 0."""
+    ensure_run(run)
+    try:
+        _, body = read_note(os.path.join(RUNS, f"fo-run-{run}.md"))
+    except (OSError, UnicodeDecodeError, NoteError) as e:
+        raise InputRefused(cap_problem(run, unread_why(e))) from None
+    fixes, why = body_fix_rounds(body, run, n)
+    if why:
+        raise InputRefused(why)
+    return fixes
+
+
 def round_summary(bodies: list, runs=None, since=None, cap=None) -> dict:
     """Counts over the Rounds tables of the given note texts. runs, when given, names each text
     (and gives the fallback day for since: the date at the start of the run id). With cap, also
-    the runs and the rounds above that round cap (a round key that is not a number never counts)."""
+    the runs and the rounds above that round cap: a round is above it when its fix rounds (counted
+    on the whole note, before the since filter) are at or above the cap. A round key that is not a
+    number never counts."""
     keys = CAUSES + (MIXED, UNRECORDED)
     out = {"run_notes": 0, "rounds": 0, "rows": 0, "recorded_rounds": 0, "recorded_rows": 0,
            "unrecorded_rounds": 0, "unrecorded_rows": 0, "avoidable_rounds": 0, "avoidable_rows": 0,
@@ -953,7 +997,8 @@ def round_summary(bodies: list, runs=None, since=None, cap=None) -> dict:
         rounds, bad = counted_rounds(body, since, fallback)
         out["malformed_rows"] += bad
         if cap is not None:
-            over = sum(1 for k in rounds if isinstance(k, int) and k > cap)
+            every = rounds if since is None else counted_rounds(body)[0]
+            over = sum(1 for k in rounds if isinstance(k, int) and fix_rounds(every, k) >= cap)
             out["rounds_over_cap"] += over
             out["runs_over_cap"] += over > 0
         avoidable = 0
@@ -1119,15 +1164,17 @@ def kept_reason(path: str, n: int, reviewer: str) -> bool:
         return False
 
 
-def cap_check(n: int, cap: int, profile: str, reason, kept: bool, locked: bool = False) -> None:
-    """The one rule of the round cap: a round above it needs a reason, from --over-cap now or
-    kept in the row that --replace changes. Else STOP (InputRefused). The check before the lock is
-    best effort and writes nothing; the check under the lock is the one that counts, and by then
-    the lock file or the activity log can exist, so its text says only that the round is not
-    recorded."""
-    if n > cap and reason is None and not kept:
+def cap_check(n: int, fixes: int, cap: int, profile: str, reason, kept: bool, run: str,
+              locked: bool = False) -> None:
+    """The one rule of the round cap: a round with `fixes` fix rounds before it (fix_rounds) at or
+    above the cap needs a reason, from --over-cap now or kept in the row that --replace changes.
+    Else STOP (InputRefused). The check before the lock writes nothing; the check under the lock
+    is the one that counts, and by then the lock file or the activity log can exist, so its text
+    says only that the round is not recorded."""
+    if fixes >= cap and reason is None and not kept:
         tail = " The round was not recorded." if locked else " Nothing was written."
-        raise InputRefused(fo_policy.STOP_TEXT.format(n=n, cap=cap, profile=profile) + tail)
+        raise InputRefused(fo_policy.STOP_TEXT.format(n=n, cap=cap, profile=profile) + " "
+                           + fo_policy.fix_count_text(n, run, fixes, cap) + tail)
 
 
 def write_round_row(body: str, a, n: int, values: dict) -> tuple:
@@ -1219,9 +1266,6 @@ def cmd_run_round(a):
         reason = one_line(a.over_cap).replace("|", "/")
         if cap is None:
             raise InputRefused("--over-cap is only for a round above the round cap, and no round cap is set")
-        if n <= cap:
-            raise InputRefused(f"--over-cap is only for a round above the round cap {cap}")
-    above = cap is not None and n > cap
     note = one_line(a.note).replace("|", "/") if a.note else ""
     if note.startswith(fo_policy.OVER_CAP_MARK.strip()):
         raise InputRefused(f"--note must not start with '{fo_policy.OVER_CAP_MARK.strip()}': only --over-cap "
@@ -1237,20 +1281,37 @@ def cmd_run_round(a):
     if note:
         values["Note"] = note
     p = os.path.join(RUNS, f"fo-run-{a.id}.md")
-    if above and reason is None:  # decided before the ledger lock, the vault check and the log
-        if a.replace:
-            ensure_run(a.id)  # read only
-        cap_check(n, cap, profile, reason, a.replace and kept_reason(p, n, reviewer))
+    above = False
+    if cap is not None:  # decided before the ledger lock, the vault check and the log (read only)
+        fixes = fix_rounds_of(a.id, n)  # fails closed: a note it cannot count is refused here
+        above = fixes >= cap
+        if reason is not None and not above:
+            raise InputRefused(f"--over-cap is only for a round above the round cap {cap}")
+        if above and reason is None:
+            cap_check(n, fixes, cap, profile, reason, a.replace and kept_reason(p, n, reviewer), a.id)
     with FolderLock():
         ensure_run(a.id)
-        meta, body = read_note(p)
+        try:
+            meta, body = read_note(p)
+        except (OSError, UnicodeDecodeError, NoteError) as e:
+            if cap is None:
+                raise
+            refuse_round(cap_problem(a.id, unread_why(e)))
         # One rule for the reason: a row has one only when its Note starts with OVER_CAP_MARK, and
         # only --over-cap writes that marker. A replaced row keeps its reason whatever the cap is
-        # now, and new text goes after it. The check runs again here for a change since the read.
+        # now, and new text goes after it. The count under the lock decides: the note can have
+        # changed since the read before the lock.
         old = replaced_note(body, n, reviewer) if a.replace else ""
         kept = has_reason(old)
-        if above:
-            cap_check(n, cap, profile, reason, kept, locked=True)
+        if cap is not None:
+            fixes, why = body_fix_rounds(body, a.id, n)
+            if why:
+                refuse_round(why)
+            above = fixes >= cap
+            if reason is not None and not above:
+                refuse_round(f"--over-cap is only for a round above the round cap {cap}")
+            if above:
+                cap_check(n, fixes, cap, profile, reason, kept, a.id, locked=True)
         if kept:
             values["Note"] = "; ".join([old] + [x for x in (reason, note) if x])
         elif reason is not None:  # --replace keeps the old Note when no --note is given
@@ -1530,10 +1591,14 @@ round rows by hand. run-close and `rounds` print the rounds per cause and the av
 A second row for the same round and reviewer is refused (a retry cannot count twice). Pass
 --replace to change that row: values you give replace its cells, the other cells stay.
 
-A round above the round cap (fo.py policy; default 6) is refused with a STOP message unless you
-pass --over-cap "REASON". The reason goes into the Note cell as "[fo:over-cap] REASON"; only
---over-cap writes that marker, and only it counts as a reason. A --replace of such a row keeps
-that Note and does not need the reason again. Other text, such as "over cap: ...", is no reason.
+The round cap (fo.py policy; default 6) counts fix rounds: the earlier rounds of this run note
+with a request_changes row. An approve round, such as one check per round, never counts. A
+round with as many fix rounds before it as the cap is above the cap: it is refused with a STOP
+message unless you pass --over-cap "REASON". The reason goes into the Note cell as
+"[fo:over-cap] REASON"; only --over-cap writes that marker, and only it counts as a reason. A
+--replace of such a row keeps that Note and does not need the reason again. Other text, such as
+"over cap: ...", is no reason. Every row is checked against the cap, so a run note that cannot be
+read, or that has a malformed round row, is refused: run lint and fix the note by hand.
 
 Verdicts: """ + ", ".join(VERDICTS) + """
 
@@ -1571,7 +1636,9 @@ The avoidable shares count recorded rounds and rows only. Rows with no cause (ol
 hand rows) count as """ + UNRECORDED + """: the output says how many, and they are in neither
 side of a share.
 
-It also prints the runs and the rounds above the round cap in effect (fo.py policy).
+It also prints the runs and the rounds above the round cap in effect (fo.py policy). The cap
+counts fix rounds: a round is above it when the earlier rounds of its run note with a
+request_changes row (all of them, also those before --since) are at least the cap.
 
 Rule: """ + AVOIDABLE_RULE + """.
 
@@ -1624,7 +1691,8 @@ def parser() -> tuple:
     rr.add_argument("--replace", action="store_true",
                     help="change this reviewer's row in this round; a new cause changes every row of the round")
     rr.add_argument("--over-cap", dest="over_cap",
-                    help="the reason to record a round above the round cap (stored in Note after '[fo:over-cap]')")
+                    help="the reason to record a round above the round cap of fix rounds (stored in Note after "
+                         "'[fo:over-cap]')")
     subs["run-close"].add_argument("id")
     rd = subs["rounds"]; rd.add_argument("--since", help="only rounds of this day or later (YYYY-MM-DD)")
     rd.add_argument("--json", action="store_true", help="print the counts as JSON")

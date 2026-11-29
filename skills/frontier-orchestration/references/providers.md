@@ -75,6 +75,15 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   line says that this is the last round and names the severities that reopen the gate: those at
   the last-round floor (the stricter of the fix floor and high) or above, so `blocker or high`, or
   `blocker` with a `blocker` fix floor.
+- `--run RUN` (needs `--round N`) counts the round cap from the run note: the round cap counts fix
+  rounds, the earlier rounds of the note with a request_changes row, and an approve round never
+  counts. The first stderr line gives the count and the fix round K (the count plus 1); pass
+  `fo.py triage --round K`. The STOP, the `over cap:` line and the last-round line follow that
+  count. The count is a snapshot of the ledger: record every reviewer row of a round with
+  `fo.py lessons run-round` before you start the next review. A run id that is bad, a run note that
+  is missing or cannot be read, and a malformed round row each give one `review refused:` line,
+  exit 1, and no reviewer starts. Without `--run`, `--round N` is your own count of the review
+  rounds of this change.
 - `--labels` (the default) adds a fixed block to the end of every reviewer prompt. It asks for
   one plain line per finding, `FINDING | <severity> | <origin> | <file>:<line> | <title>`, and one
   last line, `VERDICT | approve` or `VERDICT | request_changes`. `fo.py triage` reads only these

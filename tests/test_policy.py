@@ -591,7 +591,8 @@ class RunRoundCap(LedgerBase):
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text.replace(row, row + "\n" + row.replace("| 3 |", "| 8 |", 1)))
             before = read_text(path)
-            p = self.round(iso.home, 8, "--replace", ok=False)
+            # Gate A: 3 fix rounds before round 8, so the cap of cheap (3) applies.
+            p = self.round(iso.home, 8, "--replace", env={"FO_PROFILE": "cheap"}, ok=False)
             self.assertEqual(p.returncode, 1)
             self.assertTrue(p.stderr.startswith("STOP: round 8"), p.stderr)
             self.assertEqual(read_text(path), before)
@@ -1206,6 +1207,10 @@ class NoNewTelemetry(unittest.TestCase):
         with Isolated() as iso:
             self.assertEqual(run_dbg(iso.home, "lessons", "run-new", "--id", RUN, "--project", "demo", "--artefact",
                                      "code", "--title", "t").returncode, 0)
+            for n in range(1, 7):  # Gate A: the cap counts fix rounds, so record 6 of them first
+                self.assertEqual(run_dbg(iso.home, "lessons", "run-round", RUN, "--round", str(n), "--reviewer",
+                                         "codex", "--verdict", "request_changes", "--cause",
+                                         "first_review" if n == 1 else "fix_regression").returncode, 0)
             for argv in (("--round", "7"), ("--round", "2", "--over-cap", "R"), ("--round", "7", "--over-cap", " ")):
                 p = run_dbg(iso.home, "lessons", "run-round", RUN, *argv, "--reviewer", "codex",
                             "--verdict", "approve", "--cause", "fix_regression")
@@ -1217,6 +1222,9 @@ class NoNewTelemetry(unittest.TestCase):
             run_dbg(iso.home, "lessons", "run-new", "--id", RUN, "--project", "demo", "--artefact", "code", "--title", "t")
             plain = run_dbg(iso.home, "lessons", "run-round", RUN, "--round", "1", "--reviewer", "codex",
                             "--verdict", "request_changes", "--cause", "first_review")
+            for n in range(2, 7):  # Gate A: the cap counts fix rounds, so record 6 of them first
+                run_dbg(iso.home, "lessons", "run-round", RUN, "--round", str(n), "--reviewer", "codex",
+                        "--verdict", "request_changes", "--cause", "fix_regression")
             over = run_dbg(iso.home, "lessons", "run-round", RUN, "--round", "7", "--reviewer", "codex",
                            "--verdict", "request_changes", "--cause", "fix_regression", "--over-cap", "R")
             self.assertEqual(over.returncode, 0, over.stderr)
