@@ -1078,7 +1078,9 @@ def table_line(cells: list) -> str:
 
 
 def refuse_round(why: str):
-    raise InputRefused(f"{why}. Nothing was written.")
+    """A refusal under the ledger lock: by then the lock file or the activity log can exist, so the
+    text says only that the round is not recorded."""
+    raise InputRefused(f"{why}. The round was not recorded.")
 
 
 def replace_target(body: str, n: int, reviewer: str):

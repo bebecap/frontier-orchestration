@@ -584,7 +584,6 @@ def read_spec(path: str) -> dict:
 
 
 def cmd_route(args: list, cfg: dict) -> int:
-    roster = fo_route.Roster(fo_config.roster(cfg))
     try:
         opts, rest = fo_args.parse(args, ("--profile",), ("--demo", "--check", "--json"), command="route",
                                    unknown="ignore")
@@ -595,6 +594,7 @@ def cmd_route(args: list, cfg: dict) -> int:
         err(f"route failed: {fo_policy.flag_profile_problem(opts.get('--profile'))}")
         return 1
     pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
+    roster = fo_route.Roster(fo_config.roster(cfg))  # after the arguments and the profile, as in the other commands
     try:
         spec_file = read_spec(rest[0]) if rest and "--demo" not in opts else None
     except InputError as e:

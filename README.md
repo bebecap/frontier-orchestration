@@ -176,11 +176,13 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
 2. `FO doctor --live`, then `FO refresh`, then `FO lessons recall --tags <kind>,<project>`.
 3. For several tasks with `depends_on` and `writes`: `FO plan tasks.json`. Run one wave at a
    time, one worktree per writer task.
-4. `FO route --check tasks.json`, then `FO route tasks.json --json`. Act, escalate or stop.
-   Follow the `review` and `effort` fields of each decision.
-5. Set the profile once for the loop: `FO config set policy.profile P`, or `FO_PROFILE=P` for
-   the session. Do not pass `--profile` to a command inside the loop. Run every review of the
-   loop with `FO review`, also with one reviewer, so that each reviewer gets the label block.
+4. Set the profile once, before the route: `FO config set policy.profile P`, or
+   `export FO_PROFILE=P` for the session. Keep that one profile for route, review, triage and
+   run-round, and do not pass `--profile` to a command inside the loop. To change the profile,
+   route again. Then `FO route --check tasks.json`, then `FO route tasks.json --json`. Act,
+   escalate or stop. Follow the `review` and `effort` fields of each decision.
+5. Run every review of the loop with `FO review`, also with one reviewer, so that each reviewer
+   gets the label block.
    List as many reviewers as the `reviewers` field of the decision says (or `FO policy`). For two
    reviewers and a Claude producer, use
    `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo> --round N`;

@@ -24,12 +24,13 @@ All notable changes to this project are listed here. The format follows
   One request: with `cheap` or `fast` it also asks, per task, the choice over each capped set of
   candidates (up to two more questions per task), and the stakes answer selects the choice answer
   that counts. No second request and no added round trip. With `frontier` the request is the
-  request of today. The JSON of each decision gains
-  `profile`, `tier_cap`, `reviewers`, `max_rounds` and `fix_floor`; the text output ends with one
-  `policy:` line.
+  request of today. A pick outside the candidates is a REJECT as today; for any other task every
+  capped answer that the request asked must be in the reply, or the route fails (exit 1). The
+  JSON of each decision gains `profile`, `tier_cap`, `reviewers`, `max_rounds` and `fix_floor`;
+  the text output ends with one `policy:` line.
 - `fo.py review --profile P --round N --over-cap REASON --labels|--no-labels`: the profile sets the
   default timeout and effort; a round above the cap stops before any reviewer starts; at the cap
-  one line says that it is the last round.
+  one line says that it is the last round and names the severities that reopen the gate.
 - `fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]`: read only, no network. Parses
   only exact label lines of reviewer answers (`FINDING | ...` with five parts and
   `VERDICT | approve` or `VERDICT | request_changes`, plain, after only the white space at the

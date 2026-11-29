@@ -121,7 +121,8 @@ Claude.** Gemini is a third vendor, so it fails differently from both.
 
 ## 3. Ask Jev which model, not yourself
 
-`fo.py route tasks.json` asks Jev two questions per task and applies the gate (§5). `--demo`
+`fo.py route tasks.json` asks Jev two questions per task with `frontier`, and up to four in the
+same request when a `cheap` or `fast` tier cap can bind; then it applies the gate (§5). `--demo`
 runs a worked example; `--check` validates a spec with no network; `--json` gives code-readable
 output. Exit code 1 means the route failed and gave no decision (for example, the independence
 rule left no candidate). Exit code 2 means a REJECT decision: the judge picked a model that is
@@ -163,8 +164,9 @@ is information: it says the choice barely matters.
 
 ## 5. The gate: confidence x stakes
 
-Two questions per route: a **Choice** (which model; gives `confidence`) and a **Noul** (would a
-mistake be expensive or hard to detect; gives `stakes`). Then:
+Two questions per task: a **Choice** (which model; gives `confidence`) and a **Noul** (would a
+mistake be expensive or hard to detect; gives `stakes`). With `cheap` or `fast`, the same request
+can ask up to four per task: one more Choice over each capped set. Then:
 
 ```
 if confidence >= 0.80   -> act on the choice
@@ -188,10 +190,11 @@ questions over the same candidates gave clean numbers.
 next. Both escalated, because stakes stayed high. Routing on confidence alone flaps; routing on
 confidence x stakes is stable. If you must act on a bare confidence, sample it more than once.
 
-**A profile caps the cost, never the rules.** Set the profile once, before a loop:
-`fo.py config set policy.profile cheap|fast|frontier`, or `FO_PROFILE` for the session. Then
-`route`, `review`, `triage` and `lessons run-round` use the same profile. Do not pass `--profile`
-to a single command inside a loop: the flag is for a one-off call. The profile caps the model
+**A profile caps the cost, never the rules.** Set the profile once, before the route step of a
+loop: `fo.py config set policy.profile cheap|fast|frontier`, or `export FO_PROFILE=P` for the
+session. Then `route`, `review`, `triage` and `lessons run-round` use the same profile. Do not
+change it between them, and do not pass `--profile` to a single command inside a loop: the flag
+is for a one-off call. To change the profile, route again. The profile caps the model
 tier after the independence filter, and caps the effort. It never relaxes the independence rule, REJECT or ESCALATE. A cap that
 would leave a task with no candidate keeps the lowest-tier candidates and says so in `why`.
 `frontier` (the default) has no cap. Each decision also gives `reviewers` (how many reviewers the
@@ -253,8 +256,10 @@ refuter + confirmer, then a decider sizes only the work the code shows is missin
 **Code ship-gate loop:**
 
 ```
-RECALL -> set the profile once (fo.py config set policy.profile P, or FO_PROFILE=P);
-          no --profile on a command inside the loop
+RECALL -> set the profile once, before the route (fo.py config set policy.profile P, or
+          export FO_PROFILE=P); no --profile on a command inside the loop; to change the
+          profile, route again
+  -> fo.py route: the `reviewers` field of each decision is the reviewer count
   -> fo.py policy, once: the round cap is the budget (profile, max rounds, fix floor)
   -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor), also with
      one reviewer: fo.py ask adds no label block, so triage cannot sort its answer;

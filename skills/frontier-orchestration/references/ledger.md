@@ -93,13 +93,17 @@ that reviewer's row in that round, and the other cells stay. A second row for th
 reviewer without `--replace` is refused, so a retry cannot count twice.
 
 A round above the round cap (`fo.py policy`; default 6, from `FO_PROFILE` or the `policy`
-section of the config) is refused with a `STOP:` message, and nothing is written. To record it,
+section of the config) is refused with a `STOP:` message, and the round is not recorded. To record it,
 pass `--over-cap "REASON"`: the Note cell then starts with the marker `[fo:over-cap] REASON`. A
 `--replace` of such a row does not need the reason again. The reason stays in the Note on every
 later `--replace`, also when the cap is raised later; new `--note` text goes after it. Only
 `--over-cap` writes the marker, and only the marker counts as a reason: a `--note` must not start
 with `[fo:over-cap]`. Other text, such as a note `over cap: ...` written before the round cap
-existed, is no reason: a `--replace` of that row above the cap needs `--over-cap`. A refused round writes nothing and opens no ledger file. `lint`
+existed, is no reason: a `--replace` of that row above the cap needs `--over-cap`. A refused
+round records nothing. A refused replacement records nothing; its check before the ledger lock
+may read the existing run note. A refusal under the ledger lock (also a `--replace` with no row
+to replace, or a second row) says "The round was not recorded.": the lock file or the activity
+log can exist by then. `lint`
 does not read the cap: an old note with rounds above the cap lints as before. `rounds` prints one
 more line, `over the round cap 6 (profile frontier): 1 run, 2 rounds`, and its JSON has
 `max_rounds`, `profile`, `runs_over_cap` and `rounds_over_cap`.

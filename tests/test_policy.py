@@ -766,7 +766,7 @@ class ReviewPolicy(unittest.TestCase):
         with ReviewBox() as box:
             p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--round", "6")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-            self.assertEqual(p.stderr.splitlines(), [fo_policy.LAST_ROUND_TEXT.format(n=6, cap=6, profile="frontier")])
+            self.assertEqual(p.stderr.splitlines(), [fo_policy.last_round_text(6, pol())])
             p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--round", "5")
             self.assertEqual(p.stderr, "")
 

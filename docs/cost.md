@@ -22,9 +22,10 @@ The spec's text goes to the engine. The config section is never sent to the engi
 
 ## Policy profiles
 
-A profile caps what a route and a review may spend. For a review loop, set it once:
-`fo.py config set policy.profile P`, or `FO_PROFILE=P` for the session. Then `route`, `review`,
-`triage` and `lessons run-round` all use the same profile. The `--profile P` flag of `route`,
+A profile caps what a route and a review may spend. For a review loop, set it once, before the
+route: `fo.py config set policy.profile P`, or `export FO_PROFILE=P` for the session. Then `route`,
+`review`, `triage` and `lessons run-round` all use the same profile. To change the profile, route
+again. The `--profile P` flag of `route`,
 `review` and `triage` is for a one-off call; do not pass it to a single command inside a loop.
 `fo.py policy` prints the profile in effect and every knob. These values are design defaults, not measured
 results.

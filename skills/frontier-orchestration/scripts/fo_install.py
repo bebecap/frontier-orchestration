@@ -684,7 +684,9 @@ def run_installer() -> int:
         options = [(p, p, PROFILE_HINTS[p]) for p in PROFILE_CHOICES]
         profile = ui.select("Which review profile should this skill use?", options,
                             initial=PROFILE_CHOICES.index(stored) if stored in PROFILE_CHOICES else 0)
-        default_ledger = fo_config.ledger_paths(fo_config.load())[0]
+        # From the config that already holds the selected profile: it replaces a bad stored one.
+        selected = {**data, "policy": {**(data.get("policy") or {}), "profile": profile}}
+        default_ledger = fo_config.ledger_paths(fo_config.effective(selected))[0]
         # One normal form (no surrounding spaces) for the check, the saved value and the folder.
         ledger = os.path.expanduser(fo_config.clean_path(ui.text("Where should the learning ledger live?",
                                                                  default=ui.short_path(default_ledger),

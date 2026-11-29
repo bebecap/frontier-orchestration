@@ -23,6 +23,7 @@ Input (tasks.json):
 Why TWO questions per task: Choice confidence measures how concentrated the distribution is,
 NOT whether the answer is right. Pruning obviously-wrong options makes confidence FALL while the
 routing gets better. So a low-confidence route matters only when the task is also high-stakes.
+(With the `cheap` or `fast` profile, a task can have up to four: one more Choice per capped set.)
 
 Each decision also has two fields that say what to do next with the task:
   review  "tests" (low stakes and FULLY verifiable by code: the checks are the review), "one" (low
@@ -97,8 +98,8 @@ class Roster:
     def cap_tier(self, candidate: str) -> str:
         """The tier name for the tier cap: the tier of the entry that canonical() finds (the one
         name rule of the route). "unknown" when no entry or no known tier is found."""
-        m = self.entry(candidate)
-        return m.get("tier") if m.get("tier") in TIER_RANK else "unknown"
+        t = self.entry(candidate).get("tier")
+        return t if isinstance(t, str) and t in TIER_RANK else "unknown"  # a tier that is not a string is unknown
 
     def cap_rank(self, candidate: str) -> int:
         """The tier rank for the tier cap. A model of unknown tier ranks above every tier, so a cap
@@ -215,13 +216,14 @@ def heuristic_stakes(attrs: dict) -> float:
     return max(0.0, min(1.0, round(s, 2)))
 
 
-def cap_task(roster: Roster, tid: str, cands: list, stakes: float, policy: dict, warn=None) -> tuple:
+def cap_task(roster: Roster, tid: str, cands: list, stakes: float, policy: dict, warn=None, rank=None) -> tuple:
     """(capped candidates, the cap name or None, guard used). The profile's tier cap for these
-    stakes, applied to candidates that already passed the independence filter."""
+    stakes, applied to candidates that already passed the independence filter. `rank` gives the
+    tier rank of a candidate (default roster.cap_rank): route() reads each rank once per task."""
     cap = fo_policy.tier_cap(policy, stakes)
     if cap is None:
         return list(cands), None, False
-    kept, removed, guard = fo_policy.cap_candidates(cands, roster.cap_rank, TIER_RANK[cap])
+    kept, removed, guard = fo_policy.cap_candidates(cands, rank or roster.cap_rank, TIER_RANK[cap])
     for c in removed:
         if warn:
             warn(f"capped: {tid}: candidate {c} is tier {roster.cap_tier(c)}, above the cap {cap} "
@@ -311,12 +313,13 @@ def build_questions(roster: Roster, tasks: dict, allowed: dict) -> dict:
     return questions
 
 
-def capped_questions(roster: Roster, tid: str, attrs: dict, cands: list, policy: dict, questions: dict) -> dict:
+def capped_questions(roster: Roster, tid: str, attrs: dict, cands: list, policy: dict, questions: dict,
+                     rank=None) -> dict:
     """{candidate set: question key} of one task. Adds to `questions` one choice question for each
     capped set (stakes below the line, stakes at or above it) that no question of the task asks."""
     keys = {tuple(cands): f"route_{tid}"}
     for name, stakes in (("low", 0.0), ("high", fo_policy.LOW_TIER_LINE)):
-        kept = tuple(cap_task(roster, tid, cands, stakes, policy)[0])
+        kept = tuple(cap_task(roster, tid, cands, stakes, policy, rank=rank)[0])
         if kept not in keys:
             keys[kept] = f"capped_{name}_{tid}"
             questions[keys[kept]] = choice_question(roster, tid, attrs, list(kept))
@@ -331,8 +334,11 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
     profiles existed. No profile relaxes the independence rule, REJECT or ESCALATE.
 
     One request. When a cap can remove a candidate, the request also asks, per task, the choice
-    over each capped set. The stakes answer selects the choice answer to use; the choice over every
-    allowed candidate stays the floor for REJECT and ESCALATE (no_relax)."""
+    over each capped set. After the reply, per task: the stakes and the choice over every allowed
+    candidate are read as at the base. A pick outside the candidates is a REJECT, final, as at the
+    base. Else every capped choice asked for the task must be in the reply, and the stakes answer
+    selects the one to use; the choice over every allowed candidate stays the floor for ESCALATE
+    (no_relax)."""
     tasks = spec.get("tasks") or {}
     if not tasks:
         raise RouteError("spec has no tasks")
@@ -354,7 +360,8 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
              "models": {c: roster.describe(c) for cs in allowed.values() for c in cs},
              "tasks": tasks}
     questions = build_questions(roster, tasks, allowed)
-    keys = {tid: capped_questions(roster, tid, tasks[tid], allowed[tid], policy, questions)
+    ranks = {tid: {c: roster.cap_rank(c) for c in allowed[tid]} for tid in tasks} if policy is not None else {}
+    keys = {tid: capped_questions(roster, tid, tasks[tid], allowed[tid], policy, questions, ranks[tid].__getitem__)
             for tid in tasks} if policy is not None else {}
     answers = fo_jev.ask(jev_settings, state, questions)["answers"]
     if not isinstance(answers, dict):
@@ -369,15 +376,17 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
         pick, decision, why = judged(roster, choice, conf, stakes, allowed[tid], allowed[tid], policy)
         cap = None
         if policy is not None:
-            cands, cap, guard = cap_task(roster, tid, allowed[tid], stakes, policy, warn)
+            cands, cap, guard = cap_task(roster, tid, allowed[tid], stakes, policy, warn, ranks[tid].__getitem__)
             key = keys[tid][tuple(cands)]
-            if key != f"route_{tid}":  # the choice over the capped set that these stakes select
-                choice = answers.get(key)
-                if not isinstance(choice, dict):
+            capped = [k for k in keys[tid].values() if k != f"route_{tid}"]
+            if decision != "REJECT":  # a pick outside the candidates is final, as at the base
+                if not all(isinstance(answers.get(k), dict) for k in capped):  # every capped answer asked
                     raise RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
-                conf = probability(choice.get("confidence"), f"{key}.confidence")
-                pick, decision, why = no_relax(decision, judged(roster, choice, conf, stakes, cands,
-                                                                allowed[tid], policy))
+                if key != f"route_{tid}":  # the choice over the capped set that these stakes select
+                    choice = answers[key]
+                    conf = probability(choice.get("confidence"), f"{key}.confidence")
+                    pick, decision, why = no_relax(decision, judged(roster, choice, conf, stakes, cands,
+                                                                    allowed[tid], policy))
             if guard:
                 why += guard_note(cap, policy)
         # A REJECT has no usable pick, so there is no next step for it.

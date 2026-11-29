@@ -31,8 +31,10 @@
 ## Code ship-gate loop
 
 ```
-RECALL -> set the profile once for the loop: fo.py config set policy.profile P, or
-          FO_PROFILE=P for the session; pass no --profile to a command inside the loop
+RECALL -> set the profile once, before the route: fo.py config set policy.profile P, or
+          export FO_PROFILE=P for the session; pass no --profile to a command inside the loop;
+          keep the profile for route, review, triage and run-round; to change it, route again
+  -> fo.py route: the `reviewers` field of each decision is the reviewer count
   -> fo.py policy, once: the round cap is the budget (default 6; a large change sets
           policy.max_rounds, up to 50, before the loop starts)
   -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor), also with
@@ -42,7 +44,8 @@ RECALL -> set the profile once for the loop: fo.py config set policy.profile P, 
   -> round N above the cap: STOP. Ship with the residue listed in the run note, replace the
      mechanism instead of patching it, or ask the owner. Only the owner's go gives
      --over-cap "REASON"
-  -> round N at the cap: the last round; only blocker or high findings reopen the gate
+  -> round N at the cap: the last round; only findings at the last-round floor (the stricter of
+     the fix floor and high) reopen the gate
   -> fo.py triage --round N <answer files>: fix only the `fix now` list, in its order; give the
      `owner decision` list (pre-existing blocker or high) to the owner; write the `deferred`
      list into the run note. Never fix an item that triage deferred. With max_rounds 1:
@@ -136,9 +139,11 @@ default `frontier`). The values are design defaults, not measured results.
   compared exactly: `./a.py:1` and `a.py:1` are two items.
 - The config keys `policy.max_rounds`, `policy.fix_floor` and `policy.fix_order` override the
   profile's value. `fo.py lessons run-round` uses `FO_PROFILE` or the config (it has no
-  `--profile` flag). So a loop sets the profile once, with `fo.py config set policy.profile P`
-  or `FO_PROFILE=P` for the session, and passes no `--profile` to `route`, `review` or `triage`.
-  The flag is for a one-off call.
+  `--profile` flag). So a loop sets the profile once, before the route, with
+  `fo.py config set policy.profile P` or `export FO_PROFILE=P` for the session, and passes no
+  `--profile` to `route`, `review` or `triage`. The flag is for a one-off call. To change the
+  profile, route again. Without `export`, the value does not reach the commands that the shell
+  starts.
 - `fo.py config get` and `fo.py config show` do not show `FO_PROFILE`. `FO_PROFILE` applies on
   top of the config: `fo.py policy` shows the profile in effect and its source.
 - A flag with a value is read the same way in `route`, `review`, `policy`, `triage`, `setup` and

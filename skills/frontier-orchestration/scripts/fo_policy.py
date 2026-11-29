@@ -52,7 +52,7 @@ STOP_TEXT = ("STOP: round {n} is above the round cap {cap} (profile {profile}). 
              "fix-and-review round. Choose one: ship with the residue listed in the run note; replace "
              "the mechanism instead of patching it; or ask the owner. To go on, pass --over-cap \"REASON\".")
 LAST_ROUND_TEXT = ("last round: round {n} is the round cap {cap} (profile {profile}). Only findings at "
-                   "blocker or high reopen the gate; list the rest as residue.")
+                   "{severities} reopen the gate; list the rest as residue.")
 # The marker at the start of a Note cell that only `lessons run-round --over-cap` writes. A row has an
 # over-cap reason only when its Note starts with it: free text such as "over cap: ..." (also in a
 # note from before the round cap existed) never counts as a reason.
@@ -83,8 +83,11 @@ TIER_RANK = {"top": 4, "frontier": 3, "mid": 2, "small": 1, "judge": 0}  # the f
 
 # ---------- validation (fo_config uses these) ----------
 
+# Each check reads the JSON type first, then the value: a stored value of a wrong type (a list, an
+# object, a number) gives the field's own words, never a TypeError.
+
 def profile_problem(v):
-    if v is None or v in PROFILES:
+    if v is None or (isinstance(v, str) and v in PROFILES):
         return None
     return f"policy.profile must be cheap, fast or frontier, not {str(repr(v))[:40]}"
 
@@ -96,13 +99,14 @@ def max_rounds_problem(v):
 
 
 def fix_floor_problem(v):
-    if v is None or v in SEVERITIES:
+    if v is None or (isinstance(v, str) and v in SEVERITIES):
         return None
     return "policy.fix_floor must be blocker, high, medium or low, or null for the profile default"
 
 
 def fix_order_problem(v):
-    if v is None or (isinstance(v, list) and len(v) == len(ORIGINS) and sorted(v) == sorted(ORIGINS)):
+    if v is None or (isinstance(v, list) and all(isinstance(x, str) for x in v) and len(v) == len(ORIGINS)
+                     and sorted(v) == sorted(ORIGINS)):
         return None
     return "policy.fix_order must list introduced and pre-existing, each once, or be null"
 
@@ -206,12 +210,13 @@ def cap_candidates(cands: list, tier_of, cap_rank: int) -> tuple:
     within every cap. A cap never leaves a task with no candidate: when it would, the candidates
     of the lowest tier are kept instead (the guard). Only members of `cands` are ever returned, so
     a candidate that the independence filter dropped can never come back."""
-    kept = [c for c in cands if tier_of(c) <= cap_rank]
-    guard = not kept and bool(cands)
+    ranks = [tier_of(c) for c in cands]  # once per candidate: the guard is linear, not quadratic
+    keep = [r <= cap_rank for r in ranks]
+    guard = not any(keep) and bool(cands)
     if guard:
-        kept = [c for c in cands if tier_of(c) == min(tier_of(c) for c in cands)]
-    removed = [c for c in cands if c not in kept]
-    return kept, removed, guard
+        low = min(ranks)
+        keep = [r == low for r in ranks]
+    return [c for c, k in zip(cands, keep) if k], [c for c, k in zip(cands, keep) if not k], guard
 
 
 def cap_effort(effort, stakes: float, policy: dict):
@@ -258,7 +263,11 @@ def stop_text(n: int, policy: dict) -> str:
 
 
 def last_round_text(n: int, policy: dict) -> str:
-    return LAST_ROUND_TEXT.format(n=n, cap=policy["max_rounds"], profile=policy["profile"])
+    """The notice of the last round. It names the severities at or above the floor of the last
+    round (the stricter of the configured floor and high): "blocker or high", or "blocker"."""
+    floor = stricter(policy["fix_floor"], "high")
+    return LAST_ROUND_TEXT.format(n=n, cap=policy["max_rounds"], profile=policy["profile"],
+                                  severities=" or ".join(SEVERITIES[:SEVERITIES.index(floor) + 1]))
 
 
 # ---------- fix priority ----------

@@ -58,7 +58,7 @@ flowchart TD
     E -- "no" --> ERR["Route error (exit 1)"]
     E -- "yes" --> F{"Engine is off?"}
     F -- "yes" --> H["Local heuristic: rule-based stakes, tier rule, no confidence"]
-    F -- "no" --> Q["Ask the engine two questions: Choice (pick + confidence), Noul (stakes)"]
+    F -- "no" --> Q["Ask the engine per task: Choice (pick + confidence), Noul (stakes); up to four with a cheap or fast cap"]
     Q --> P{"Pick is an allowed candidate?"}
     P -- "no" --> REJ["REJECT (exit 2)"]
     P -- "yes" --> G["The gate"]
@@ -74,7 +74,8 @@ Step by step:
    This fails closed: a model whose vendor it cannot check is never kept. If
    `needs_independence` is yes but `producer_vendor` is missing, the route stops with an error.
 2. **Ask.** The engine gets the purpose, the policy, a description of each allowed model and
-   the task attributes. It answers two questions for each task:
+   the task attributes. With `frontier` it answers two questions for each task (with `cheap` or
+   `fast`, up to four in the same request: one more Choice over each capped set):
    - a **Choice**: which model should do the task. It returns a pick and a confidence.
    - a **Noul** (a yes/no probability): would a mistake be expensive or hard to detect? It
      returns the stakes probability.

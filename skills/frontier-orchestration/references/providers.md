@@ -60,8 +60,9 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
 - The independence rule stays your duty: a reviewer of the producer's own vendor does not count
   as the independent review.
 - `--profile cheap|fast|frontier` (default: `FO_PROFILE`, then `policy.profile` in the config,
-  then `frontier`) is for a one-off call; a review loop sets the profile once, in the config or
-  with `FO_PROFILE`. It sets the default `--timeout` (1800, 900 or 1800 s) and the default `--effort`
+  then `frontier`) is for a one-off call; a review loop sets the profile once, before the route,
+  in the config or with `export FO_PROFILE=P`. To change the profile, route again. It sets the
+  default `--timeout` (1800, 900 or 1800 s) and the default `--effort`
   (`medium`, `low` or none). An explicit `--timeout` or `--effort` wins. Only Codex and Gemini
   through `agy` take an effort. The Claude CLI and the `gemini` CLI have no effort flag, so they
   use their own default; when an effort is set, one stderr line names those reviewers. When you list more
@@ -71,7 +72,9 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   cap, the command stops before any reviewer starts: stderr starts with `STOP:` and names the
   three choices (ship with the residue listed, replace the mechanism, or ask the owner), and the
   exit is 1. `--over-cap "REASON"` goes on and prints one `over cap:` line. At the cap, one stderr
-  line says that this is the last round: only blocker or high findings reopen the gate.
+  line says that this is the last round and names the severities that reopen the gate: those at
+  the last-round floor (the stricter of the fix floor and high) or above, so `blocker or high`, or
+  `blocker` with a `blocker` fix floor.
 - `--labels` (the default) adds a fixed block to the end of every reviewer prompt. It asks for
   one plain line per finding, `FINDING | <severity> | <origin> | <file>:<line> | <title>`, and one
   last line, `VERDICT | approve` or `VERDICT | request_changes`. `fo.py triage` reads only these
