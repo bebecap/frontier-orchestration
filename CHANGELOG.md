@@ -28,11 +28,14 @@ All notable changes to this project are listed here. The format follows
   default timeout and effort; a round above the cap stops before any reviewer starts; at the cap
   one line says that it is the last round.
 - `fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]`: read only, no network. Parses
-  the `FINDING` and `VERDICT` label lines of reviewer answers (prose is never parsed), merges the
-  same `file:line` and origin, and prints `fix now`, `owner decision` (pre-existing blocker or
-  high) and `deferred`. A pre-existing finding is never in `fix now`. A FINDING line that does not
-  parse goes to `fix now` as unlabelled. An answer with the verdict `request_changes` (also one
-  with no VERDICT line) always gives at least one `fix now` item.
+  only exact label lines of reviewer answers (`FINDING | ...` with five parts and
+  `VERDICT | approve` or `VERDICT | request_changes`, plain, after only the white space at the
+  ends is removed), merges the same `file:line` and origin, and prints `fix now`, `owner
+  decision` (pre-existing blocker or high) and `deferred`. A pre-existing finding is never in
+  `fix now`. Any other line with FINDING or VERDICT in upper case is label-like: it gives one
+  unlabelled `fix now` item per answer and the verdict `request_changes`. Prose is never parsed.
+  An answer with the verdict `request_changes` (also one with no VERDICT line) always gives at
+  least one `fix now` item.
 - `fo.py lessons run-round --over-cap REASON` (the Note starts with the marker `[fo:over-cap]`;
   only that marker counts as a reason, and it stays on every later `--replace`), and one
   `over the round cap` line in

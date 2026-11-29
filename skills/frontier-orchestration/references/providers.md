@@ -72,8 +72,9 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   exit is 1. `--over-cap "REASON"` goes on and prints one `over cap:` line. At the cap, one stderr
   line says that this is the last round: only blocker or high findings reopen the gate.
 - `--labels` (the default) adds a fixed block to the end of every reviewer prompt. It asks for
-  one line per finding, `FINDING | <severity> | <origin> | <file>:<line> | <title>`, and one last
-  line, `VERDICT | approve` or `VERDICT | request_changes`. `fo.py triage` reads these lines.
+  one plain line per finding, `FINDING | <severity> | <origin> | <file>:<line> | <title>`, and one
+  last line, `VERDICT | approve` or `VERDICT | request_changes`. `fo.py triage` reads only these
+  exact lines; a line that looks like a label but is not exact fails closed.
   `--no-labels` sends the prompt unchanged. Both flags together are refused.
 - Give as many reviewers as the `reviewers` field of the route (or `fo.py policy`) says. The gate
   closes when every reviewer of that round approves the same commit. Pass `--round N` in every

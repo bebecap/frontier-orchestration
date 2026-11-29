@@ -176,12 +176,16 @@ exit 0; exit 1 on a bad flag or a config error
   --json                    print the policy as JSON
   -h, --help                show this help and exit""",
     "triage": """usage: fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]
-read 1 to 16 reviewer answer files, parse their label lines (a line whose first cell is FINDING
-or VERDICT; fo.py review --labels asks for them; prose is never parsed), merge the same file:line
-and origin, and print three lists: fix now, owner decision (pre-existing blocker or high) and
-deferred. A pre-existing finding is never in fix now. Fails closed: a FINDING line that does not
-parse goes to fix now as unlabelled, and an answer with the verdict request_changes (also one
-with no VERDICT line) always gives at least one fix now item; read only, no network
+read 1 to 16 reviewer answer files and parse only their exact label lines, after only the white
+space at the ends of a line is removed (fo.py review --labels asks for them):
+  FINDING | blocker|high|medium|low | introduced|pre-existing | <file>:<line> | <title>
+  VERDICT | approve      or      VERDICT | request_changes
+merge the same file:line and origin, and print three lists: fix now, owner decision (pre-existing
+blocker or high) and deferred. A pre-existing finding is never in fix now. Fails closed: any other
+line with FINDING or VERDICT in upper case is label-like (also in Markdown: a table, a list
+marker, bold, a quote); an answer with label-like lines gives one unlabelled fix now item and the
+verdict request_changes. An answer with the verdict request_changes (also one with no exact
+VERDICT line) always gives at least one fix now item. Prose is never parsed; read only, no network
 exit 0 when every file was read; else exit 1
   FILE                      a reviewer answer file (the reviewer label is its name without .md)
   --round N                 the round number: on the round cap the fix floor is at least high
@@ -345,11 +349,11 @@ def cmd_setup(args: list) -> int:
     if missing and interactive:
         for q in missing:
             print(q["question"])
-            opts = list(q["options"])
+            choices = list(q["options"])  # not `opts`: the parsed flags are read again below
             for i, (k, v) in enumerate(q["options"].items(), 1):
                 print(f"  {i}. {k:22} {v}")
-            pick = input(f"choose 1-{len(opts)} [1]: ").strip() or "1"
-            answers[q["key"]] = opts[int(pick) - 1] if pick.isdigit() and 0 < int(pick) <= len(opts) else pick
+            pick = input(f"choose 1-{len(choices)} [1]: ").strip() or "1"
+            answers[q["key"]] = choices[int(pick) - 1] if pick.isdigit() and 0 < int(pick) <= len(choices) else pick
         missing = []
     if missing:
         print("SETUP NEEDS ANSWERS. Ask the user these questions (one at a time, with these options),")
@@ -610,16 +614,24 @@ def cmd_route(args: list, cfg: dict) -> int:
     enabled = fo_providers.configured_vendors(cfg)
     demo, n = "--demo" in opts, len(spec.get("tasks") or {})
     t0 = time.monotonic()
+    partial = None
     try:
         decisions = fo_route.route(spec, roster, js, enabled=enabled, warn=err, policy=pol)
     except (fo_jev.JevError, fo_route.RouteError, KeyError, ValueError) as e:
+        # A PartialRoute (request 2 failed, request 1 gave a REJECT) is a failed route that still
+        # prints its decisions, REJECT among them, and exits 2.
+        partial = e if isinstance(e, fo_route.PartialRoute) else None
+        cause = partial.cause if partial else e
         fo_telemetry.record("route", {**fo_telemetry.route_props(None, demo, n), "ok": False,
-                                      "error_kind": classify(e),
+                                      "error_kind": classify(cause),
                                       "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
-        err(f"route failed: {e}")
-        return 1
-    fo_telemetry.record("route", {**fo_telemetry.route_props(decisions, demo, n), "ok": True, "error_kind": "none",
-                                  "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
+        err(f"route failed: {cause}")
+        if partial is None:
+            return 1
+        decisions = partial.decisions
+    if partial is None:
+        fo_telemetry.record("route", {**fo_telemetry.route_props(decisions, demo, n), "ok": True, "error_kind": "none",
+                                      "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
     if "--json" in opts:
         print(json.dumps(decisions, indent=1))
     else:
@@ -896,6 +908,7 @@ def main(argv: list) -> int:
         print(fo_config.VERSION)
         return 0
     if cmd == "install":
+        fo_policy.env_profile(os.environ)  # a bad FO_PROFILE stops the installer before any work (PolicyError)
         import fo_install
         return fo_install.run_installer()
     if cmd == "setup":

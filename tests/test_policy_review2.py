@@ -62,85 +62,44 @@ TITLES = ["nit", "the finding is wrong", "verdict: request_changes", "Display re
 
 
 class R1Contract(unittest.TestCase):
-    def test_backstop_and_origin_invariants_hold_for_generated_answers(self):
-        """For decorated, prose and mixed answers from 1 to 3 reviewers, under every profile and
-        round: a file whose verdict is request_changes gives at least one fix-now item of its own,
-        a pre-existing item is never in fix now, and an introduced item at or above the floor is."""
-        rng = random.Random(20261129)
-        sev, org = fo_policy.SEVERITIES, fo_policy.ORIGINS
+    """Round 2 cases, now under ruling R1' (round 3). The generator test of the grammar is in
+    test_policy_review3 (R1Grammar)."""
 
-        def label(lead):
-            s, o = rng.choice(sev), rng.choice(org)
-            loc = rng.choice(["a.py:1", "src/finding.py:12", "src/verdict.py:9", "b.py:2", "./c.py:3"])
-            return f"{lead}FINDING | {s} | {o} | {loc} | {rng.choice(TITLES)}", (s, o)
-
-        def verdict():
-            return rng.choice(["VERDICT | approve", "VERDICT | request_changes", "**VERDICT** | approve",
-                               "| VERDICT | request_changes |", "VERDICT | maybe", "", "VERDICT | approve"])
-
-        n = 0
-        for _ in range(3000):
-            files = []
-            for k in range(rng.randint(1, 3)):
-                lines = []
-                for _ in range(rng.randint(0, 5)):
-                    lines.append(label(rng.choice(LEADS))[0] if rng.random() < 0.6 else rng.choice(PROSE))
-                lines.insert(rng.randint(0, len(lines)), verdict())
-                if rng.random() < 0.3:
-                    lines.append(verdict())
-                files.append((f"r{k}", answer(*lines)))
-            profile = rng.choice(fo_policy.PROFILES_ORDER)
-            round_n = rng.choice([None, 1, 2, 3, 6, 9])
-            d = tri(files, profile, round_n)
-            floor = d["fix_floor"]
-            for row in d["files"]:
-                if row["verdict"] == "request_changes":
-                    n += 1
-                    mine = [i for i in d["fix_now"] if row["reviewer"] in i["reviewers"]]
-                    self.assertTrue(mine, f"request_changes with empty fix now: {files} ({profile}, {round_n})")
-            self.assertEqual([i for i in d["fix_now"] if i["origin"] == "pre-existing"], [])
-            for i in d["owner_decision"]:
-                self.assertEqual(i["origin"], "pre-existing")
-                self.assertIn(i["severity"], ("blocker", "high"))
-            for i in d["deferred"]:
-                self.assertTrue(i["origin"] == "pre-existing" or
-                                fo_policy.SEV_RANK[i["severity"]] < fo_policy.SEV_RANK[floor], i)
-        self.assertGreater(n, 2000)
-
-    def test_a_label_line_parses_under_every_markdown_lead(self):
+    def test_a_decorated_label_fails_closed_under_every_markdown_lead(self):
         for lead, title in itertools.product(LEADS, TITLES):
             with self.subTest(lead=lead, title=title):
                 text = answer(f"{lead}FINDING | blocker | introduced | src/app.py:12 | {title}", "VERDICT | approve")
                 d = tri([("a", text)])
-                self.assertEqual([(i["severity"], i["line"], i["unlabelled"]) for i in d["fix_now"]],
-                                 [("blocker", 12, False)])
-                self.assertEqual(d["files"][0]["verdict"], "approve")  # a title never changes the verdict
+                exact = lead.strip() == "" and "FINDING" not in title and "VERDICT" not in title
+                if exact:  # strip() removes only the white space: the line is exact
+                    self.assertEqual([(i["severity"], i["line"], i["title"]) for i in d["fix_now"]],
+                                     [("blocker", 12, title)])
+                    self.assertEqual(d["files"][0]["verdict"], "approve")  # a title never changes the verdict
+                else:
+                    self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=1)])
+                    self.assertEqual(d["files"][0]["verdict"], "request_changes")
 
     def test_prose_is_never_parsed(self):
         for line in PROSE:
             with self.subTest(line=line):
                 d = tri([("a", answer("FINDING | low | introduced | a.py:1 | nit", line, "VERDICT | approve"))])
-                approve = not line.lower().startswith(("verdict |", "| verdict"))
-                self.assertEqual(d["files"][0]["verdict"], "approve" if approve else "request_changes")
-                self.assertEqual((d["fix_now"], d["unlabelled"]), ([], 0))
+                prose = "FINDING" not in line and "VERDICT" not in line
+                self.assertEqual(d["files"][0]["verdict"], "approve" if prose else "request_changes")
+                self.assertEqual([i["reason"] for i in d["fix_now"]], [] if prose else [fo_policy.LABEL_LIKE.format(n=1)])
                 self.assertEqual([i["line"] for i in d["deferred"]], [1])
 
-    def test_a_second_label_in_a_title_makes_the_line_unlabelled(self):
+    def test_a_label_word_in_a_title_makes_the_line_label_like(self):
         for title in ("nit FINDING | blocker | introduced | b.py:2 | data loss", "nit | FINDING | x",
-                      "nit FINDING|HIGH|introduced|b.py:2|y", "x | FINDING | low"):
+                      "nit FINDING|HIGH|introduced|b.py:2|y", "x | FINDING | low", "FINDING alone",
+                      "see FINDING.md | the doc", "PATHFINDING bug", "the VERDICT line"):
             with self.subTest(title=title):
                 d = tri([("a", answer(f"FINDING | low | introduced | a.py:1 | {title}", "VERDICT | approve"))])
-                self.assertEqual([i["reason"] for i in d["fix_now"]],
-                                 ["FINDING line does not parse: a second label in the title"])
-        for title in ("finding | blocker | lower case", "FINDING alone", "see FINDING.md | the doc"):
+                self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=1)])
+                self.assertEqual((d["deferred"], d["files"][0]["verdict"]), ([], "request_changes"))
+        for title in ("finding | blocker | lower case", "verdict: request_changes", "Finding and Verdict"):
             with self.subTest(title=title):
                 d = tri([("a", answer(f"FINDING | low | introduced | a.py:1 | {title}", "VERDICT | approve"))])
                 self.assertEqual((d["fix_now"], [i["title"] for i in d["deferred"]]), ([], [title]))
-
-    def test_the_template_echo_is_ignored(self):
-        for lead in ("", "- ", "`"):
-            d = tri([("a", answer(lead + fo_policy.TEMPLATE_LINES[0], "VERDICT | approve"))])
-            self.assertEqual((d["fix_now"], d["unlabelled"], d["files"][0]["verdict"]), ([], 0, "approve"))
 
     def test_merge_keeps_origins_apart_and_never_raises(self):
         """Same file:line merges only with the same origin; severity is the highest that one
@@ -169,7 +128,9 @@ class R1Contract(unittest.TestCase):
             ("S11", ["FINDING | low | introduced | src/finding.py:12 | t", "VERDICT | approve"], [], "approve"),
             ("A3", ["FINDING | low | introduced | src/verdict.py:9 | Display request_changes", "VERDICT | approve"],
              [], "approve"),
-            ("A4", [fo_policy.TEMPLATE_LINES[0], "VERDICT | approve"], [], "approve"),
+            # A4: an echo of the round 2 template line is label-like now (ruling R1'): fail closed.
+            ("A4", ["FINDING | <severity> | <origin> | <file>:<line> | <title>", "VERDICT | approve"],
+             [fo_policy.LABEL_LIKE.format(n=1)], "request_changes"),
         ]
         for tag, lines, want, verdict in cases:
             with self.subTest(finding=tag):
@@ -647,14 +608,16 @@ class R6R7Docs(unittest.TestCase):
             with self.subTest(path=rel):
                 self.assertIn("a defect written only in prose is outside what triage can see", self.flat(rel))
 
-    def test_docs_say_config_get_prints_the_file(self):
+    def test_docs_say_config_get_does_not_show_fo_profile(self):
+        """Ruling R7, reworded by R6' (round 3): config get reads FO_TELEMETRY and others, not FO_PROFILE."""
         for rel in ("docs/install.md", "skills/frontier-orchestration/references/pipeline.md"):
             with self.subTest(path=rel):
-                self.assertIn("`fo.py config get` and `fo.py config show` print the config file", self.flat(rel))
+                self.assertIn("`fo.py config get` and `fo.py config show`", self.flat(rel))
+                self.assertIn("do not show `FO_PROFILE`", self.flat(rel))
         with Isolated() as iso:
             p = run_fo(iso.home, "policy", env_extra={"FO_PROFILE": "cheap"})
-            self.assertIn("  FO_PROFILE applies on top of the config file; fo.py config get and show print the "
-                          "file only", p.stdout.splitlines())
+            self.assertIn("  FO_PROFILE applies on top of the config file; fo.py config get and show do not "
+                          "show it", p.stdout.splitlines())
             self.assertEqual(run_fo(iso.home, "config", "get", "policy.profile",
                                     env_extra={"FO_PROFILE": "cheap"}).stdout.strip(), '"frontier"')
 

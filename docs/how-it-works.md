@@ -165,11 +165,15 @@ many reviewers a `two` decision gets. Each decision of `fo.py route` then has th
 `tier_cap`, `reviewers`, `max_rounds` and `fix_floor`. The default profile, `frontier`, caps
 nothing. See [cost.md](cost.md#policy-profiles).
 
-`fo.py triage` sorts the labelled lines of reviewer answers (`FINDING | ...` and `VERDICT | ...`)
-into `fix now`, `owner decision` and `deferred`. It never reads prose: a defect written only in
-prose is outside what triage can see, so the driver still reads every answer. An answer with the
-verdict `request_changes` always gives at least one `fix now` item. A pre-existing finding is
-never in `fix now`. See the
+`fo.py triage` sorts the exact label lines of reviewer answers
+(`FINDING | <severity> | <origin> | <file>:<line> | <title>` and `VERDICT | approve` or
+`VERDICT | request_changes`, as plain lines) into `fix now`, `owner decision` and `deferred`. Any
+other line with FINDING or VERDICT in upper case is label-like: lines that look like labels but
+are not exact give one unlabelled `fix now` item, and the verdict is `request_changes`. So a
+label in Markdown (a table, a list marker, bold, a quote) fails closed. It never reads prose: a
+defect written only in prose is outside what triage can see, so the driver still reads every
+answer. An answer with the verdict `request_changes` always gives at least one `fix now` item. A
+pre-existing finding is never in `fix now`. See the
 [pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles).
 
 `fo.py route tasks.json --json` prints the decisions as JSON for code.

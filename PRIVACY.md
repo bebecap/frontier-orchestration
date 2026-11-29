@@ -74,11 +74,12 @@ A command that stops with an error before it starts its work sends nothing. Thes
    whole review sends nothing.
 
 Of the commands that send an event, only `lessons` and `review` refuse a flag or a word that they
-do not know. `review` also refuses a flag that you give two times. `lessons` uses the last copy
-of a flag that you give two times. The other commands that send an event ignore a flag that they
-do not know and extra words after the words that they use. They use the first copy of a flag that
-you give two times. Such a run does its work and sends its event, the same as the run without the
-ignored words. The text of a flag or a word is never sent.
+do not know. The other commands that send an event ignore a flag that they do not know and extra
+words after the words that they use. Such a run does its work and sends its event, the same as
+the run without the ignored words. `review`, `route`, `setup` and `lessons run-round` refuse a
+flag with a value that you give two times: the run stops before its work and sends nothing. The
+other `lessons` commands use the last copy of a flag that you give two times, and the other
+commands use the first copy. The text of a flag or a word is never sent.
 
 A result of the work is counted with a closed kind. Examples: the graph check of a readable plan
 (`plan_refusal`), a route rule or a Jev reply (`error_kind`), an ask that the provider layer

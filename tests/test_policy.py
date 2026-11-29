@@ -183,7 +183,7 @@ POLICY_TEXT_DEFAULT = """policy: profile frontier (from default)
   fix floor: medium (profile default); on the last round: high
   list order: introduced, pre-existing; then blocker, high, medium, low
   pre-existing findings: never fixed in the loop; blocker or high go to the owner (owner decision)
-  FO_PROFILE applies on top of the config file; fo.py config get and show print the file only
+  FO_PROFILE applies on top of the config file; fo.py config get and show do not show it
 next: pass --round N to fo.py review; run fo.py triage on the answers
 """
 
@@ -197,7 +197,7 @@ POLICY_TEXT_CHEAP = """policy: profile cheap (from config)
   fix floor: high (profile default); on the last round: high
   list order: introduced, pre-existing; then blocker, high, medium, low
   pre-existing findings: never fixed in the loop; blocker or high go to the owner (owner decision)
-  FO_PROFILE applies on top of the config file; fo.py config get and show print the file only
+  FO_PROFILE applies on top of the config file; fo.py config get and show do not show it
 next: pass --round N to fo.py review; run fo.py triage on the answers
 """
 
@@ -831,14 +831,11 @@ class ReviewPolicy(unittest.TestCase):
 
     def test_labels_block_constant(self):
         block = fo_policy.LABELS_BLOCK
-        self.assertIn("FINDING | <severity> | <origin> | <file>:<line> | <title>", block.splitlines())
-        self.assertIn("`VERDICT | approve`", block)
-        self.assertIn("`VERDICT | request_changes`", block)
-        for word in fo_policy.SEVERITIES + fo_policy.ORIGINS:
+        for word in fo_policy.SEVERITIES + fo_policy.ORIGINS + ("approve", "request_changes", '" | "'):
             self.assertIn(word, block)
-        self.assertEqual(block.splitlines()[-1], "Start no other line with the word FINDING or VERDICT.")
-        # Ruling R1: the template line is ignored and the other lines are prose; with no VERDICT line
-        # the verdict is request_changes, so triage adds its one backstop item.
+        # Ruling R1': the block never holds the two label words in upper case, so every line of it
+        # is prose; with no verdict line the verdict is request_changes, so triage adds its backstop.
+        self.assertFalse(any(w in block for w in fo_policy.LABEL_WORDS))
         self.assertEqual(fo_policy.parse_answer(block, "x"), ([], [], "request_changes"))
         d = fo_policy.triage([{"file": "a", "reviewer": "x", "read": True, "text": block, "reason": None}], pol())
         self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
@@ -907,7 +904,7 @@ class Triage(unittest.TestCase):
     def test_triage_merges_same_location(self):
         """Ruling R1.6: only the same file:line AND origin merge (round 1 merged across origins)."""
         a = self.file("rev-a.md", answer("FINDING | medium | introduced | src/app.py:12 | key misses user", "VERDICT | request_changes"))
-        b = self.file("rev-b.md", answer("- FINDING | high | pre-existing | ./src/app.py:12 | cache key wrong",
+        b = self.file("rev-b.md", answer("FINDING | high | pre-existing | src/app.py:12 | cache key wrong",
                                          "VERDICT | request_changes"))
         c = self.file("rev-c.md", answer("FINDING | high | introduced | src/app.py:12 | cache key wrong",
                                          "VERDICT | request_changes"))
@@ -962,24 +959,27 @@ class Triage(unittest.TestCase):
         self.assertEqual(fo_policy.effective_floor(pol("frontier", fix_floor="low"), 6), "high")
 
     def test_triage_unparsable_finding_is_unlabelled(self):
+        """Ruling R1': every line with FINDING or VERDICT that is not exact is label-like; a file
+        gives ONE unlabelled item for all of them, which quotes the first one."""
         a = self.file("a.md", answer(
             "FINDING | major | introduced | src/a.py:1 | bad severity",
             "FINDING | high | new | src/a.py:2 | bad origin",
             "FINDING | high | introduced | src/a.py | no line number",
             "FINDING | high | introduced | src/a.py:4",
             "FINDING | high | introduced | src/a.py:5 |  ",
-            "Finding: the cache is wrong",  # prose (ruling R1.4): its first cell is not the word FINDING
+            "Finding: the cache is wrong",  # prose: no upper case FINDING
             "FINDING | high | introduced | src/a.py:7 | a good one",
             "VERDICT | request_changes"))
         p, d = self.triage(a)
-        reasons = [i["reason"] for i in d["fix_now"] if i["unlabelled"]]
-        self.assertEqual(reasons, [f"FINDING line does not parse: {c}"
-                                   for c in ("severity", "origin", "location", "form", "title")])
+        self.assertEqual([i["reason"] for i in d["fix_now"] if i["unlabelled"]],
+                         [fo_policy.LABEL_LIKE.format(n=5)])
+        self.assertEqual(d["fix_now"][0]["text"], "FINDING | major | introduced | src/a.py:1 | bad severity")
         self.assertEqual(d["fix_now"][-1]["line"], 7)
-        self.assertEqual(d["unlabelled"], 5)
+        self.assertEqual(d["unlabelled"], 1)
         p = run_fo(self.home, "triage", a)
-        self.assertIn("note: 5 unlabelled items are in fix now", p.stdout)
-        self.assertIn('1. unlabelled  a: FINDING line does not parse: severity: "FINDING | major | introduced', p.stdout)
+        self.assertIn("note: 1 unlabelled item is in fix now", p.stdout)
+        self.assertIn('1. unlabelled  a: 5 line(s) look like labels but are not exact: read the answer: '
+                      '"FINDING | major | introduced', p.stdout)
 
     def test_triage_request_changes_without_findings_is_unlabelled(self):
         a = self.file("a.md", answer("I do not like it.", "VERDICT | request_changes"))
@@ -997,11 +997,13 @@ class Triage(unittest.TestCase):
         self.assertEqual(len(d["deferred"]), 1)
 
     def test_triage_bad_verdict_line_is_request_changes(self):
-        a = self.file("a.md", answer("VERDICT | looks fine", "VERDICT | approve"))
-        _, d = self.triage(a)
-        self.assertEqual(d["files"][0]["verdict"], "request_changes")
-        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
-        prose = self.file("p.md", answer("VERDICT: looks fine", "VERDICT | approve"))  # prose, ruling R1.4
+        for bad in ("VERDICT | looks fine", "VERDICT: looks fine", "VERDICT | approve.", "VERDICT | Approve"):
+            with self.subTest(line=bad):
+                a = self.file("a.md", answer(bad, "VERDICT | approve"))
+                _, d = self.triage(a)
+                self.assertEqual(d["files"][0]["verdict"], "request_changes")
+                self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=1)])
+        prose = self.file("p.md", answer("Verdict: looks fine", "VERDICT | approve"))  # no upper case word: prose
         _, d = self.triage(prose)
         self.assertEqual((d["files"][0]["verdict"], d["fix_now"]), ("approve", []))
         b = self.file("b.md", answer("FINDING | high | introduced | src/a.py:1 | x", "VERDICT | approve",
@@ -1009,7 +1011,9 @@ class Triage(unittest.TestCase):
         _, d = self.triage(b)
         self.assertEqual(d["files"][0]["verdict"], "request_changes")
 
-    def test_triage_markdown_wrappers_parse(self):
+    def test_triage_markdown_wrappers_fail_closed(self):
+        """Ruling R1': a label in Markdown (list marker, backticks, quote) is not exact: it is
+        label-like, so the file gives one unlabelled item and its verdict is request_changes."""
         a = self.file("a.md", answer(
             "- FINDING | high | introduced | src/a.py:1 | dash",
             "`FINDING | high | introduced | `src/a.py:2` | ticks`",
@@ -1017,10 +1021,10 @@ class Triage(unittest.TestCase):
             "2. FINDING | high | introduced | src/a.py:4 | numbered",
             "  * VERDICT | Request_Changes  "))
         _, d = self.triage(a)
-        self.assertEqual([i["line"] for i in d["fix_now"]], [1, 2, 3, 4])
-        self.assertEqual(d["unlabelled"], 0)
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=5)])
+        self.assertEqual((d["unlabelled"], d["files"][0]["verdict"]), (1, "request_changes"))
 
-    def test_triage_table_bold_heading_checkbox_parse(self):
+    def test_triage_table_bold_heading_checkbox_fail_closed(self):
         a = self.file("a.md", answer(
             "| FINDING | blocker | introduced | src/app.py:12 | The cache key misses the user id |",
             "**FINDING** | blocker | introduced | src/app.py:20 | Token is logged",
@@ -1030,14 +1034,14 @@ class Triage(unittest.TestCase):
             "| **VERDICT** | approve |"))
         p, d = self.triage(a)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual([(i["line"], i["title"]) for i in d["fix_now"]],
-                         [(12, "The cache key misses the user id"), (20, "Token is logged"), (30, "Race on write"),
-                          (31, "box"), (32, "underscores")])
-        self.assertEqual((d["unlabelled"], d["files"][0]["verdict"]), (0, "approve"))
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=6)])
+        self.assertEqual(d["fix_now"][0]["text"],
+                         "| FINDING | blocker | introduced | src/app.py:12 | The cache key misses the user id |")
+        self.assertEqual((d["unlabelled"], d["files"][0]["verdict"]), (1, "request_changes"))
 
-    def test_triage_lookalikes_are_prose_and_the_backstop_holds(self):
-        """Ruling R1.3/R1.4: a line whose first cell is not FINDING is prose; request_changes still
-        gives one fix-now item (round 1 made each lookalike an unlabelled item)."""
+    def test_triage_lookalikes_are_label_like_and_prose_is_ignored(self):
+        """Ruling R1': a line with upper case FINDING that is not exact is label-like (one item);
+        a line without the upper case words is prose and is ignored."""
         a = self.file("a.md", answer(
             "FINDING | low | introduced | src/app.py:5 | nit",
             "FINDINGS | blocker | introduced | src/app.py:12 | plural",
@@ -1046,8 +1050,12 @@ class Triage(unittest.TestCase):
             "VERDICT | request_changes"))
         p, d = self.triage(a, "--profile", "cheap")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=2)])
         self.assertEqual([i["line"] for i in d["deferred"]], [5])
+        prose = self.file("b.md", answer("FINDING | low | introduced | src/app.py:5 | nit",
+                                         "The finding at line 9 is a nit.", "VERDICT | request_changes"))
+        _, d = self.triage(prose, "--profile", "cheap")
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
 
     def test_triage_text_strips_control_characters(self):
         a = self.file("rev\x1b[31m.md", answer(
@@ -1059,8 +1067,8 @@ class Triage(unittest.TestCase):
         self.assertNotIn("\x1b", p.stdout)
         self.assertNotIn("\x07", p.stdout)
         self.assertIn("src/?[2Ja.py:3  title ?]0;x? here  [rev?[31m]", p.stdout)
-        self.assertIn("unlabelled  rev?[31m: FINDING line does not parse: severity", p.stdout)
-        self.assertIn("bad ?[2J", p.stdout)
+        self.assertIn("unlabelled  rev?[31m: 1 line(s) look like labels but are not exact", p.stdout)
+        self.assertIn('"FINDING | major | introduced | src/a.py:4 | bad [2J"', p.stdout)  # quote: control characters removed
 
     def test_triage_unreadable_file_exit_1(self):
         good = self.file("good.md", answer("FINDING | high | introduced | src/a.py:1 | x", "VERDICT | request_changes"))
@@ -1112,7 +1120,8 @@ class Triage(unittest.TestCase):
         self.assertEqual(p.stdout.splitlines(), [
             "triage: 2 answer files, round 3 of 3 (last round), profile cheap (flag), fix floor high",
             "fix now (2):",
-            '  1. unlabelled  reviewer-b: FINDING line does not parse: severity: "FINDING | major | introduced | src/app.py:1 | x"',
+            '  1. unlabelled  reviewer-b: 1 line(s) look like labels but are not exact: read the answer: '
+            '"FINDING | major | introduced | src/app.py:1 | x"',
             "  2. high introduced src/app.py:12  The cache key misses the user id  [reviewer-a, reviewer-b]",
             "       also: same",
             "owner decision (0):",

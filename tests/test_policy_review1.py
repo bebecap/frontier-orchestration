@@ -50,10 +50,11 @@ def triage(text: str, profile: str = "frontier", round_n=None) -> dict:
 # ---------- triage: the structural rule ----------
 
 class TriageRule(unittest.TestCase):
-    """Round 1 cases, now under ruling R1 (round 2): only label lines are parsed; prose is never
-    parsed; a request_changes answer always gives one fix-now item (the backstop). Where round 1
-    expected an unlabelled item for a prose line, the backstop item takes its place, and an approve
-    answer with prose only gives nothing (outside what triage can see; the driver reads it)."""
+    """Round 1 cases, now under ruling R1' (round 3): only exact lines are parsed; a line with
+    upper case FINDING or VERDICT that is not exact is label-like (one unlabelled item per file,
+    verdict request_changes); other prose is never parsed; a request_changes answer always gives
+    one fix-now item (the backstop). An approve answer with prose only gives nothing (outside what
+    triage can see; the driver reads it)."""
 
     def test_inline_lowercase_finding_is_prose_and_the_backstop_holds(self):
         d = triage(answer("FINDING | low | introduced | a.py:1 | nit",
@@ -72,27 +73,24 @@ class TriageRule(unittest.TestCase):
     def test_second_finding_on_one_line_is_unlabelled(self):
         d = triage(answer("FINDING | low | introduced | a.py:1 | nit FINDING | blocker | introduced | b.py:2 | data loss",
                           "VERDICT | request_changes"))
-        self.assertEqual([i["reason"] for i in d["fix_now"]],
-                         ["FINDING line does not parse: a second label in the title"])
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=1)])
         self.assertEqual(d["deferred"], [])
 
-    def test_prefixed_verdict_is_prose(self):
-        d = triage(answer("FINDING | low | introduced | a.py:1 | nit", "VERDICT | approve",
-                          "Final: VERDICT | request_changes"))
-        self.assertEqual((d["files"][0]["verdict"], d["fix_now"]), ("approve", []))
-        d = triage(answer("FINDING | low | introduced | a.py:1 | nit", "VERDICT | approve",
-                          "- **VERDICT** | request_changes"))
-        self.assertEqual(d["files"][0]["verdict"], "request_changes")
-        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
+    def test_prefixed_verdict_is_label_like(self):
+        for line in ("Final: VERDICT | request_changes", "- **VERDICT** | request_changes", "Final: VERDICT | approve"):
+            with self.subTest(line=line):
+                d = triage(answer("FINDING | low | introduced | a.py:1 | nit", "VERDICT | approve", line))
+                self.assertEqual(d["files"][0]["verdict"], "request_changes")
+                self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.LABEL_LIKE.format(n=1)])
 
     def test_prose_with_a_label_word_is_prose(self):
         d = triage(answer("No further findings.", "VERDICT | approve"))
         self.assertEqual(d["fix_now"], [])
 
-    def test_clean_label_lines_still_parse(self):
+    def test_table_and_bold_labels_fail_closed(self):
         d = triage(answer("| FINDING | blocker | introduced | src/a.py:1 | t |", "**VERDICT** | approve"))
-        self.assertEqual((d["unlabelled"], [i["line"] for i in d["fix_now"]], d["files"][0]["verdict"]),
-                         (0, [1], "approve"))
+        self.assertEqual((d["unlabelled"], [i["reason"] for i in d["fix_now"]], d["files"][0]["verdict"]),
+                         (1, [fo_policy.LABEL_LIKE.format(n=2)], "request_changes"))
 
 
 class TriageMerge(unittest.TestCase):
@@ -381,8 +379,8 @@ class DocsAndCollector(unittest.TestCase):
             return " ".join(read_text(os.path.join(*rel)).split())
         self.assertIn("have no effort flag", flat(SKILL, "references", "providers.md"))
         self.assertIn("effort is not passed", flat(ROOT, "docs", "providers.md"))
-        # Rulings R1 and R4 (round 2) changed these two rules; the docs follow them.
-        self.assertIn("`fo.py triage` sorts LABELLED lines only", flat(SKILL, "references", "pipeline.md"))
+        # Rulings R1' (round 3) and R4 (round 2) changed these two rules; the docs follow them.
+        self.assertIn("`fo.py triage` reads exact lines only", flat(SKILL, "references", "pipeline.md"))
         self.assertIn("a `--note` must not start with `[fo:over-cap]`", flat(SKILL, "references", "ledger.md"))
 
 

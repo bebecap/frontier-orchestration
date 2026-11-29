@@ -54,6 +54,16 @@ class RouteError(Exception):
     pass
 
 
+class PartialRoute(RouteError):
+    """Request 2 failed or left out a task while request 1 gave a REJECT. `decisions` holds every
+    decision that was made (each REJECT of request 1 among them); `cause` is the failure of the
+    other tasks, reported as a failed route is reported. fo.py exits 2 (a REJECT)."""
+
+    def __init__(self, decisions: dict, cause: Exception):
+        super().__init__(str(cause))
+        self.decisions, self.cause = decisions, cause
+
+
 class Roster:
     def __init__(self, data: dict):
         self.models = data.get("models", {})
@@ -372,11 +382,14 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
     # did not REJECT (a REJECT stays the result: no second request can undo it): the choice again,
     # over the capped candidates only.
     need = [tid for tid in tasks if len(capped[tid][0]) < len(allowed[tid]) and first[tid][2][1] != "REJECT"]
-    second = {}
+    second, failed = {}, None
     if need:
         state2 = dict(state, models={c: roster.describe(c) for tid in need for c in capped[tid][0]})
-        second = ask_answers(jev_settings, state2, {f"route_{tid}": choice_question(roster, tid, tasks[tid], capped[tid][0])
-                                                    for tid in need})
+        try:
+            second = ask_answers(jev_settings, state2, {f"route_{tid}": choice_question(roster, tid, tasks[tid],
+                                                                                        capped[tid][0]) for tid in need})
+        except (fo_jev.JevError, RouteError) as e:  # a first-request REJECT stays the result (below)
+            failed = e
     out = {}
     for tid in tasks:
         stakes, conf, (pick, decision, why) = first[tid]
@@ -384,10 +397,14 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
         if policy is not None and cap is None:
             cap = fo_policy.tier_cap(policy, stakes)  # a cap that binds no candidate is still reported
         if tid in need:
-            choice = second.get(f"route_{tid}")
-            if not isinstance(choice, dict):
-                raise RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
-            conf = probability(choice.get("confidence"), f"route_{tid}.confidence")
+            try:  # a task that request 2 failed or left out gets no decision
+                choice = second.get(f"route_{tid}") if failed is None else None
+                if not isinstance(choice, dict):
+                    raise failed or RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
+                conf = probability(choice.get("confidence"), f"route_{tid}.confidence")
+            except (fo_jev.JevError, RouteError) as e:
+                failed = e
+                continue
             pick, decision, why = no_relax(decision, judged(roster, choice, conf, stakes, cands, allowed[tid], policy))
         if guard:
             why += guard_note(cap, policy)
@@ -399,6 +416,10 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
                     "decision": decision, "why": why, "judge": jev_settings.get("model") or "jev", **step}
         if policy is not None:
             out[tid].update(policy_fields(step, stakes, cap, policy))
+    if failed is not None:  # without a REJECT, the base result of a failed route: no decision
+        if any(d["decision"] == "REJECT" for d in out.values()):
+            raise PartialRoute(out, failed)
+        raise failed
     return out
 
 

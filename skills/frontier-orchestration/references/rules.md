@@ -60,14 +60,14 @@ Apply: Reviewing an estimate ledger -> include all delta files that re-price it.
 
 ## review-loop
 
-**Ship only when both blind reviewers approve the same final commit.**
+**Ship only when every reviewer of the round approves the same commit.**
 Why: Verdicts flipped between rounds. One reviewer approved a build the other broke. Later rounds kept finding real defects, including one after an approval, in an unsafe follow-up change.
-Apply: After every fix round, and after any change made after an approval -> run a new round. Stop when a round finds only documentation-level items.
+Apply: The count of reviewers is the `reviewers` value of the route or `fo.py policy`. After every fix round, and after any change made after an approval -> run a new round, up to the round cap. Stop when a round finds only documentation-level items.
 (x30 runs, ledger id FO-L006)
 
 **Make reviewers label each finding INTRODUCED or PRE-EXISTING.**
 Why: Without labels one loop stayed at REJECT for six rounds. Each fix to shared code surfaced old debt. With labels, loops converged. Old gaps went to the owner.
-Apply: Round 1 -> tell each reviewer to label every finding. Block the gate only on introduced high or medium findings. Send each pre-existing item to the owner as a separate decision, or as a pilot-first rollout with a tracked fix.
+Apply: Round 1 -> tell each reviewer to label every finding. Block on introduced findings at or above the fix floor (`fo.py policy`) only. Send each pre-existing item to the owner as a separate decision, or as a pilot-first rollout with a tracked fix.
 (x21 runs, ledger id FO-L001)
 
 **Replace case-by-case patches with one principle.**

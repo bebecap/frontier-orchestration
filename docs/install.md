@@ -271,8 +271,11 @@ fo.py config set policy.fix_order '["introduced","pre-existing"]'   # the order 
 fo.py policy                                       # the policy in effect, and where it came from
 ```
 
-`fo.py config get` and `fo.py config show` print the config file. An environment value, such as
-`FO_PROFILE`, applies on top of it: `fo.py policy` shows the profile in effect and its source.
+`fo.py config get` and `fo.py config show` print the defaults, the config file and these
+environment variables: `FO_JEV_BACKEND`, `FO_JEV_BASE_URL`, `FO_JEV_MODEL`, `FO_LEDGER`,
+`FO_LEDGER_LOG` and `FO_TELEMETRY` (off only). They do not show `FO_PROFILE`: `fo.py policy`
+shows the profile in effect and its source. To see the telemetry choice in the file, run
+`fo.py config get telemetry.enabled` without `FO_TELEMETRY` set.
 
 `config set` checks the whole config after the change. It refuses `null` for a whole section
 (for example `config set policy null`), because no command could read that file. With two broken keys (for example a
