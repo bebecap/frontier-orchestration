@@ -126,12 +126,18 @@ All notable changes to this project are listed here. The format follows
   unless `--over-cap "REASON"` is given. Notes that already have such rounds still read and lint
   as before.
 - The round cap counts fix rounds, not checks: the earlier rounds of the run note with a
-  request_changes row. An approve round, such as one check per round, never counts, so a run of
+  request_changes row or a held finding (a Held value above 0, which a `fix now` item under an
+  approve verdict gives). An approve round with nothing held, such as one check per round, never
+  counts, so a run of
   48 checks that all approve is no longer stopped at round 7. A loop of request_changes rounds
   stops where it stopped before. `lessons run-round` and `lessons rounds` count from the run note
   (`rounds` counts on the whole note, also with `--since`). A STOP gives one more sentence with
   the count. `run-round` refuses, before the ledger lock and with no telemetry event, a run note
-  that is missing, that cannot be read, or that has a malformed round row (run `lessons lint`). A row with the
+  that is missing, that cannot be read, or that has a malformed round row (run `lessons lint`). A line with a
+  `|` outside the Rounds table is a malformed row, and an empty `Verdict` cell of a table from before
+  that column reads the third cell. A cap refusal under the ledger lock also sends no event: the
+  ledger folder and the log are checked after the cap decision. A runs folder that cannot be listed
+  is a refusal, not a crash. A row with the
   `[fo:over-cap]` marker that is now under the cap keeps its marker.
 - `fo.py review --run RUN` (with `--round N`) reads the same count from the run note and prints
   the fix round K for `fo.py triage --round K`. The count is a snapshot: record every reviewer row

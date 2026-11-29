@@ -87,9 +87,9 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   the last-round floor (the stricter of the fix floor and high) or above, so `blocker or high`, or
   `blocker` with a `blocker` fix floor.
 - `--run RUN` (needs `--round N`) counts the round cap from the run note: the round cap counts fix
-  rounds, the earlier rounds of the note with a request_changes row, and an approve round never
-  counts. The first stderr line gives the count and the fix round K (the count plus 1); pass
-  `fo.py triage --round K`. The STOP, the `over cap:` line and the last-round line follow that
+  rounds, the earlier rounds of the note with a request_changes row or a held finding, and an
+  approve round with nothing held never counts. The first stderr line gives the count and the
+  fix round K (the count plus 1); pass `fo.py triage --round K`. The STOP, the `over cap:` line and the last-round line follow that
   count. The count is a snapshot of the ledger: record every reviewer row of a round with
   `fo.py lessons run-round` before you start the next review. A run id that is bad, a run note that
   is missing or cannot be read, and a malformed round row each give one `review refused:` line,

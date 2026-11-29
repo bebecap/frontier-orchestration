@@ -96,18 +96,26 @@ to fix a row, run `run-round` again with `--replace`: the values you give replac
 that reviewer's row in that round, and the other cells stay. A second row for the same round and
 reviewer without `--replace` is refused, so a retry cannot count twice.
 
-The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row.
-An approve round, such as one check per round, never counts. A hand row counts by its verdict
-cell (`Request changes` counts too); a row that a later recorded row replaces does not count. A
+The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row
+or a held finding (a Held value above 0). An approve round with nothing held, such as one check
+per round, never counts. A hand row counts by its verdict cell (`Request changes` counts too)
+and its Held cell; a row that a later recorded row replaces does not count. In a table from before the
+`Verdict` column, the third cell holds the verdict: when `run-round` adds the `Verdict` column at
+the end, an empty `Verdict` cell still reads the third cell, so a new row never lowers the count.
+The Rounds section is trusted only when each line is understood: a line with a `|` outside the
+table (after a blank line, indented, quoted, or in a second table) is a malformed row, because it
+can hide a round. Text with no `|` (prose, a list, a sub-heading) is allowed. A
 round with as many fix rounds before it as the round cap (`fo.py policy`; default 6, from
 `FO_PROFILE` or the `policy` section of the config) is above the cap. It is refused with a
 `STOP:` message, then one sentence with the count, and the round is not recorded. Every row is
 checked against the cap, so `run-round` refuses a run note that cannot be read, that has broken
 frontmatter, or that has a malformed round row: run `fo.py lessons lint` and fix the note by
 hand. Such a refusal sends no telemetry event. `run-round` counts before the ledger lock and
-again under it, and the count under the lock decides. `fo.py review --run RUN --round N` reads
-the same count, but only as a snapshot: record every reviewer row of a round with `run-round`
-before you start the next review. To record a round above the cap,
+again under it, and the count under the lock decides. It checks the ledger folder and the log
+only after that decision, so a cap refusal never sends an event; a round that passes the cap
+and then finds a ledger that cannot be written is `ok=false`, as before.
+`fo.py review --run RUN --round N` reads the same count, but only as a snapshot: record every
+reviewer row of a round with `run-round` before you start the next review. To record a round above the cap,
 pass `--over-cap "REASON"`: the Note cell then starts with the marker `[fo:over-cap] REASON`. A
 `--replace` of such a row does not need the reason again. The reason stays in the Note on every
 later `--replace`, also when the cap is raised later; new `--note` text goes after it. Only

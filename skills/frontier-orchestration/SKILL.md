@@ -276,7 +276,8 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
      block, so triage cannot sort its answer; the label block asks for
      FINDING | severity | origin | file:line | title lines
   -> the round cap counts fix rounds: the earlier rounds of the run note with a
-     request_changes row; an approve round (one check) never counts. review --run prints the
+     request_changes row or a held finding; an approve round with nothing held (one check)
+     never counts. review --run prints the
      fix round K on its first stderr line (K is the fix-round count plus 1). It is a
      snapshot: record every reviewer row of a round before you start the next review
   -> fo.py triage --round K on the answer files: fix only the `fix now` list, in its

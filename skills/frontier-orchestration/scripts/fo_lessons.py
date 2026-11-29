@@ -31,8 +31,9 @@ Usage: fo.py lessons <command> (stdlib only)
                [--findings N] [--held N] [--refuted N] [--introduced N --preexisting N]
                [--fix-design yes|no] [--note "..."] [--replace] [--over-cap "..."]
                (the round cap of fo.py policy counts fix rounds: the earlier rounds of the note
-               with a request_changes row; a round with that many fix rounds before it needs
-               --over-cap "REASON"; the reason goes into the Note cell after the marker "[fo:over-cap]")
+               with a request_changes row or a held finding; a round with that many fix rounds
+               before it needs --over-cap "REASON"; the reason goes into the Note cell after the
+               marker "[fo:over-cap]")
     run-close  RUN
     rounds     [--since YYYY-MM-DD] [--json]                (read only)
     lint
@@ -293,6 +294,13 @@ def _create_log() -> None:
 
 
 class FolderLock:
+    """The ledger lock. vault=False leaves require_vault() to the caller, still under the lock:
+    run-round makes its round cap decision first, so a ledger that cannot be used never turns a
+    cap refusal (no event) into an ok=false event."""
+
+    def __init__(self, vault: bool = True):
+        self.vault = vault
+
     def __enter__(self):
         if not ROOT:
             raise SystemExit("ledger not configured (internal error: call configure first)")
@@ -300,7 +308,8 @@ class FolderLock:
         self.f = open(os.path.join(ROOT, ".fo-lock"), "w")
         fcntl.flock(self.f, fcntl.LOCK_EX)
         try:
-            require_vault()  # first-use set-up runs under the lock: two writers cannot race it
+            if self.vault:
+                require_vault()  # first-use set-up runs under the lock: two writers cannot race it
         except BaseException:
             self.__exit__()
             raise
@@ -401,7 +410,12 @@ def ensure_run(run: str) -> None:
     if not RUN_RE.fullmatch(run):
         raise InputRefused(f"bad run id {run!r}: use lower-case YYYY-MM-DD-project-slug-name")
     name = f"fo-run-{run}.md"
-    if not os.path.isdir(RUNS) or name not in os.listdir(RUNS):
+    try:
+        names = os.listdir(RUNS) if os.path.isdir(RUNS) else []
+    except OSError as e:  # never a crash: the same refusal (no event) for every subcommand
+        raise InputRefused(f"the runs folder cannot be listed ({e.strerror or type(e).__name__}), so run note "
+                           f"{name} cannot be found") from None
+    if name not in names:
         raise InputRefused(f"run note {name} does not exist (exact name); create it first with run-new")
 
 
@@ -814,12 +828,22 @@ def rule_problem(n, verdict: str, cause: str, held, dash: str = ""):
     return None
 
 
+OUTSIDE_TABLE = ("is outside the table: a line with a '|' after a blank line, an indented or quoted row, or a"
+                 " second table can hide a round. Move the row into the table, or remove the '|'")
+
+
 def parse_rows(body: str) -> tuple:
     """(header cells or None, [row]) of the Rounds table. Each row is a dict:
     n (line in the section), cells, round (int or None), key (the round key for grouping),
     reviewer, verdict, cause ("" = unrecorded), date (a valid day or None), counts, and
     bad (why the row cannot be counted, or None) and why (a rule it breaks, or None).
-    A reason never quotes the row: its text came from a person."""
+    A reason never quotes the row: its text came from a person.
+
+    The section is trusted only when every line of it is understood: a line outside the table
+    that has a '|' is a bad row (OUTSIDE_TABLE), so it is malformed and never silently dropped.
+    Text with no '|' (prose, a list, a sub-heading) is allowed. The verdict is the Verdict cell;
+    when that cell is empty, it is the third cell, which held the verdict in a table from before
+    the Verdict column (run-round adds that column at the end, so a new row never hides it)."""
     header, rows = round_rows(body)
     out = []
     for n, cells in rows:
@@ -828,7 +852,8 @@ def parse_rows(body: str) -> tuple:
             return cells[i] if i is not None and i < len(cells) else ""
         raw = get("Round", 0)
         r = {"n": n, "cells": cells, "round": parse_round(raw), "reviewer": get("Reviewer", 1),
-             "verdict": get("Verdict", 2), "cause": get("Cause"), "date": None, "bad": None, "why": None}
+             "verdict": get("Verdict", 2) or (cells[2] if len(cells) > 2 else ""), "cause": get("Cause"),
+             "date": None, "bad": None, "why": None}
         for k in ("Findings", "Held", "Refuted"):
             r[k.lower()] = parse_whole(get(k), 0, 999999)
         r["key"] = r["round"] if r["round"] is not None else (raw.lower() if raw else ("row", n))
@@ -846,6 +871,15 @@ def parse_rows(body: str) -> tuple:
                 r["why"] = rule_problem(r["round"], r["verdict"], r["cause"], r["held"])
             r["date"] = valid_day(day)
         out.append(r)
+    found = rounds_block(body)
+    if found:
+        _, lines, first, end = found
+        for n, line in enumerate(lines):
+            if n and "|" in line and not (first is not None and first <= n < end):
+                out.append({"n": n, "cells": [], "round": None, "key": ("row", n), "reviewer": "", "verdict": "",
+                            "cause": "", "date": None, "findings": None, "held": None, "refuted": None,
+                            "bad": OUTSIDE_TABLE, "why": None})
+    out.sort(key=lambda r: r["n"])
     return header, out
 
 
@@ -939,11 +973,17 @@ def counted_rounds(body: str, since=None, fallback_day=None) -> tuple:
     return rounds, malformed
 
 
+def is_fix_row(r: dict) -> bool:
+    """A row that makes its round a fix round: the verdict request_changes, or a Held value above 0
+    (triage can give `fix now` items under an approve verdict, and the driver fixes them)."""
+    return norm_verdict(r["verdict"]) == "request_changes" or (r["held"] or 0) > 0
+
+
 def fix_rounds(rounds: dict, n: int) -> int:
     """The fix rounds before round n: the whole-number round keys below n (of a counted_rounds dict)
-    with a request_changes row. The round cap counts only these: an approve round never counts."""
-    return sum(1 for k, rs in rounds.items() if isinstance(k, int) and k < n
-               and any(norm_verdict(r["verdict"]) == "request_changes" for r in rs))
+    with a request_changes row or a row with a held finding. The round cap counts only these: a
+    check round (approve, nothing held) never counts. A round counts once, whatever its row count."""
+    return sum(1 for k, rs in rounds.items() if isinstance(k, int) and k < n and any(is_fix_row(r) for r in rs))
 
 
 def cap_problem(run: str, why: str) -> str:
@@ -1289,7 +1329,9 @@ def cmd_run_round(a):
             raise InputRefused(f"--over-cap is only for a round above the round cap {cap}")
         if above and reason is None:
             cap_check(n, fixes, cap, profile, reason, a.replace and kept_reason(p, n, reviewer), a.id)
-    with FolderLock():
+    # With a cap, every failure up to the locked cap decision is an input refusal (no event), so
+    # the vault check (require_vault) comes after that decision, still under the lock.
+    with FolderLock(vault=cap is None):
         ensure_run(a.id)
         try:
             meta, body = read_note(p)
@@ -1312,6 +1354,7 @@ def cmd_run_round(a):
                 refuse_round(f"--over-cap is only for a round above the round cap {cap}")
             if above:
                 cap_check(n, fixes, cap, profile, reason, kept, a.id, locked=True)
+            require_vault()  # a ledger that cannot be used: a plain SystemExit (ok=false), as before
         if kept:
             values["Note"] = "; ".join([old] + [x for x in (reason, note) if x])
         elif reason is not None:  # --replace keeps the old Note when no --note is given
@@ -1493,7 +1536,7 @@ def lint_run_tables(run_files) -> int:
             where = (f" ({'line' if len(lines) == 1 else 'lines'} {', '.join(map(str, lines))} of the Rounds"
                      " section)") if lines else ""
             print(f"{p}: round row{where} {why}"); problems += 1
-        unrecorded = sum(1 for r in rows if not r["cause"])
+        unrecorded = sum(1 for r in rows if not r["cause"] and not r["bad"])
         if unrecorded and "Cause" not in header:
             print(f"hint: {p}: {unrecorded} round row(s) and no Cause column; `rounds` counts them as "
                   f"{UNRECORDED}. Record new rounds with run-round: it adds the column.")
@@ -1592,13 +1635,15 @@ A second row for the same round and reviewer is refused (a retry cannot count tw
 --replace to change that row: values you give replace its cells, the other cells stay.
 
 The round cap (fo.py policy; default 6) counts fix rounds: the earlier rounds of this run note
-with a request_changes row. An approve round, such as one check per round, never counts. A
+with a request_changes row or a held finding (--held above 0). An approve round with nothing
+held, such as one check per round, never counts. A
 round with as many fix rounds before it as the cap is above the cap: it is refused with a STOP
 message unless you pass --over-cap "REASON". The reason goes into the Note cell as
 "[fo:over-cap] REASON"; only --over-cap writes that marker, and only it counts as a reason. A
 --replace of such a row keeps that Note and does not need the reason again. Other text, such as
 "over cap: ...", is no reason. Every row is checked against the cap, so a run note that cannot be
-read, or that has a malformed round row, is refused: run lint and fix the note by hand.
+read, or that has a malformed round row (also a line with a "|" outside the Rounds table), is
+refused: run lint and fix the note by hand.
 
 Verdicts: """ + ", ".join(VERDICTS) + """
 
@@ -1638,7 +1683,7 @@ side of a share.
 
 It also prints the runs and the rounds above the round cap in effect (fo.py policy). The cap
 counts fix rounds: a round is above it when the earlier rounds of its run note with a
-request_changes row (all of them, also those before --since) are at least the cap.
+request_changes row or a held finding (all of them, also those before --since) are at least the cap.
 
 Rule: """ + AVOIDABLE_RULE + """.
 

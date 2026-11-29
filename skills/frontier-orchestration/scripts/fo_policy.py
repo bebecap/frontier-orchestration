@@ -54,8 +54,10 @@ STOP_TEXT = ("STOP: round {n} is above the round cap {cap} (profile {profile}). 
 LAST_ROUND_TEXT = ("last round: round {n} is the last fix round under the round cap {cap} (profile {profile}). "
                    "Only findings at {severities} reopen the gate; list the rest as residue.")
 # With a run note (lessons run-round, review --run), the cap counts fix rounds: the earlier rounds
-# of the note with a request_changes row. K = fixes + 1 is the fix round that triage --round needs.
-FIX_COUNT_TEXT = ("Fix rounds before round {n} in run {run}: {fixes} (rounds with a request_changes row); "
+# of the note with a request_changes row or a held finding. K = fixes + 1 is the fix round that
+# triage --round needs.
+FIX_COUNT_TEXT = ("Fix rounds before round {n} in run {run}: {fixes} (rounds with a request_changes row or a "
+                  "held finding); "
                   "the round cap {cap} counts only these, so this is fix round {k}; pass triage --round {k}.")
 # The marker at the start of a Note cell that only `lessons run-round --over-cap` writes. A row has an
 # over-cap reason only when its Note starts with it: free text such as "over cap: ..." (also in a

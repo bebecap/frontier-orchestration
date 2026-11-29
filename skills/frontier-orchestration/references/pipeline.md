@@ -52,7 +52,8 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
      FINDING | severity | origin | file:line | title line per finding (origin: introduced or
      pre-existing) and one VERDICT line
   -> the round cap counts fix rounds: the earlier rounds of the run note with a
-     request_changes row; an approve round (one check) never counts. review --run prints the
+     request_changes row or a held finding; an approve round with nothing held (one check)
+     never counts. review --run prints the
      fix round K on its first stderr line (K is the fix-round count plus 1). It is a
      snapshot: record every reviewer row of a round before you start the next review
   -> above the cap (the fix-round count is at the cap or more): STOP. Ship with the residue
@@ -142,10 +143,11 @@ default `frontier`). The values are design defaults, not measured results.
   never in `fix now`: at blocker or high it goes to the `owner decision` list, else it is
   deferred. An introduced finding below the floor is deferred: it goes into the run note and
   does not reopen the gate. `fix_order` sets the order of the origins inside each list.
-- The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row.
-  An approve round, such as one check per round, never counts. `fo.py lessons run-round` and
-  `fo.py lessons rounds` count them from the run note. `fo.py review --run RUN --round N` counts
-  them too, and prints the fix round K (the fix-round count plus 1) on its first stderr line.
+- The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row
+  or a held finding (a Held value above 0). An approve round with nothing held, such as one check
+  per round, never counts. `fo.py lessons run-round` and `fo.py lessons rounds` count them from
+  the run note. `fo.py review --run RUN --round N` counts them too, and prints the fix round K
+  (the fix-round count plus 1) on its first stderr line.
   Without `--run`, `--round N` is your own count of review rounds of this change. Record round N-1
   with `run-round` before you start the review of round N with `--run`, or the count is short:
   record every reviewer row of a round with `run-round` before you start the next review. The
@@ -238,13 +240,17 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
      fo.py triage --round K (K: the fix round that review prints)
   -> per finding: verifier agents in parallel (one refuter, one confirmer); the driver decides
      and opens the cited file for every finding it accepts
+  -> record each reviewer's row now, before the next review:
+     fo.py lessons run-round RUN --round N (verdict, cause, held, refuted); the next
+     review --run counts from these rows
   -> fix: a failing test first, then the fix; then fix rounds on the new frozen commit
-     (--scope fix, --round N+1, ONE different-vendor reviewer) until the fix reviewer approves
+     (--scope fix, --round N+1, ONE different-vendor reviewer) until the fix reviewer approves;
+     record the rows of each round with run-round before the next review
   -> ONE final full-scope round on the final commit, with the reviewer count of the decision,
      until every reviewer of that round approves the same commit. With max_rounds 1: review,
      triage, fix `fix now`, then the STOP choices (no round 2)
--> RETRO      stage times (fo.py lessons run-time) and round causes (fo.py lessons run-round);
-             run-close shows the slowest stage and the avoidable rounds
+-> RETRO      stage times (fo.py lessons run-time); run-close shows the slowest stage and the
+             avoidable rounds
 ```
 
 Research behind the shape (links only; no number from them is used here):

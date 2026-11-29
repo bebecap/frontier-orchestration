@@ -192,7 +192,7 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    list to the owner, and write the `deferred` list into the run note. The gate closes when
    every reviewer of that round approves the same commit, in a full-scope round. Stop at the round cap (`FO policy`).
    The round cap counts fix rounds: the earlier rounds of the run note with a request_changes
-   row; an approve round never counts. With a run note, add `--run RUN` to `FO review`, and pass
+   row or a held finding; an approve round with nothing held never counts. With a run note, add `--run RUN` to `FO review`, and pass
    the fix round K that it prints to `FO triage --round K`. Before the build, do one design pass
    on the spec and triage it. Round 1 has the full scope. Rounds 2 and later are fix rounds with
    `--scope fix` and one different-vendor reviewer; known residue that the owner accepted goes in

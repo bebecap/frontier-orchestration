@@ -156,9 +156,10 @@ a reviewer of the producer's own vendor does not count as the independent review
                             for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --round N                 the round number, 1 to 9999; checked against the round cap
   --run RUN                 count the round cap from this run note: the fix rounds (rounds with a
-                            request_changes row) before --round N; needs --round; prints the
-                            fix round K for triage --round K; a snapshot: record every reviewer
-                            row of the earlier rounds with lessons run-round first
+                            request_changes row or a held finding) before --round N; needs
+                            --round; prints the fix round K for triage --round K; a snapshot:
+                            record every reviewer row of the earlier rounds with lessons
+                            run-round first
   --over-cap REASON         go on with a round above the round cap; REASON is required text
   --scope full|fix          full (default): review the whole change; fix: add a block that
                             limits the review to the fix diff and the closure list in the packet

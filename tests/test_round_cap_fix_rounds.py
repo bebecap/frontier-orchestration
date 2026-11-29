@@ -1,10 +1,11 @@
 """The round cap counts fix rounds, not checks (Gate A).
 
 A fix round is an earlier round of the same run note with at least one counted request_changes
-row. `lessons run-round`, `lessons rounds` and `review --run` count the same number from the run
+row or a row with a held finding (ruling A1). `lessons run-round`, `lessons rounds` and `review --run` count the same number from the run
 note; `review --round N` without `--run` keeps the driver's own count. A cap input that cannot be
 read or trusted (a missing or unreadable note, broken frontmatter, any malformed round row) is
-refused before any write, child or event. Vendor CLIs are fake shell scripts; no test calls a
+refused before any write, child or event; so is a Rounds section with a line that holds a "|"
+outside the table (ruling A2). Vendor CLIs are fake shell scripts; no test calls a
 real vendor.
 """
 
@@ -15,13 +16,14 @@ import fcntl
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import unittest
 
 from helpers import FO, SKILL, Isolated, clean_env, read_text, run_fo
-from test_policy import RUN, LedgerBase, ReviewBox, events, pol, run_dbg
+from test_policy import RUN, LedgerBase, ReviewBox, events, pol, run_dbg, write_config
 from test_policy_review2 import home_tree
 
 import fo_lessons
@@ -29,8 +31,9 @@ import fo_policy
 import fo_review
 
 DAY = "2026-11-20"
-RULE = ("The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row. "
-        "An approve round, such as one check per round, never counts.")
+RULE = ("The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row "
+        "or a held finding (a Held value above 0). An approve round with nothing held, such as one check "
+        "per round, never counts.")
 
 
 def row(n, verdict, cause=None, reviewer="codex", date=DAY, note=""):
@@ -500,8 +503,9 @@ class Texts(unittest.TestCase):
                          "last round: round 6 is the last fix round under the round cap 6 (profile frontier). "
                          "Only findings at blocker or high reopen the gate; list the rest as residue.")
         self.assertEqual(fo_policy.fix_count_text(9, RUN, 5, 6),
-                         f"Fix rounds before round 9 in run {RUN}: 5 (rounds with a request_changes row); the "
-                         "round cap 6 counts only these, so this is fix round 6; pass triage --round 6.")
+                         f"Fix rounds before round 9 in run {RUN}: 5 (rounds with a request_changes row or a "
+                         "held finding); the round cap 6 counts only these, so this is fix round 6; pass "
+                         "triage --round 6.")
         for rel in ("ledger.md", "pipeline.md"):
             with self.subTest(doc=rel):
                 text = flat(SKILL, "references", rel)
@@ -519,6 +523,364 @@ class Texts(unittest.TestCase):
                 self.assertIn("fo.py triage --round K", text)
                 self.assertIn("fo.py lessons run-round RUN --round N", text)
                 self.assertIn("K is the fix-round count plus 1", text)
+
+
+
+# ---------- after round 1 of the review (rulings A1 to A7) ----------
+
+def held_row(n, verdict, held, reviewer="codex", cause=None):
+    """A recorded row with Findings and Held equal to `held`."""
+    if cause is None:
+        cause = "first_review" if n == 1 else "fix_regression"
+    return f"| {n} | {reviewer} | {verdict} | {cause} | {held} | {held} |  |  |  | {DAY} |  |\n"
+
+
+def box_note(box, run=RUN):
+    return os.path.join(box.home, ".local", "share", "frontier-orchestration", "ledger", "runs", f"fo-run-{run}.md")
+
+
+def code_block(text, start):
+    """The first fenced code block after the text `start`."""
+    at = text.index(start)
+    first = text.index("```\n", at) + 4
+    return text[first:text.index("```", first)]
+
+
+class HeldFindingsCount(Base):
+    """Ruling A1: a round counts when any of its rows has the verdict request_changes or a Held
+    value above 0. A check round (approve, nothing held) never counts."""
+
+    def rr2(self, home, n, reviewer, verdict, cause, *extra, env=None):
+        return run_dbg(home, "lessons", "run-round", RUN, "--round", str(n), "--reviewer", reviewer,
+                       "--verdict", verdict, "--cause", cause, *extra, env=env)
+
+    def test_approve_rounds_with_held_findings_reach_the_cap(self):
+        """Triage can give `fix now` under approve; the driver records --held and fixes it."""
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            for n in (1, 2, 3):
+                cause = "first_review" if n == 1 else "fix_regression"
+                p = self.rr(iso.home, n, "approve", cause, "--findings", "1", "--held", "1", env=self.CHEAP)
+                self.assertEqual(p.returncode, 0, p.stderr)
+            before = home_tree(iso.home)
+            p = self.rr(iso.home, 4, "approve", "other", "--held", "0", env=self.CHEAP)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertTrue(p.stderr.startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), p.stderr)
+            self.assertIn(f"Fix rounds before round 4 in run {RUN}: 3 ", p.stderr)
+            self.assertEqual(events(p.stderr), [])
+            self.assertEqual(home_tree(iso.home), before)
+
+    def test_approve_rounds_with_nothing_held_never_count(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            self.assertEqual(self.rr(iso.home, 1, "approve", "first_review", "--held", "0",
+                                     env=self.CHEAP).returncode, 0)
+            for n in range(2, 10):
+                p = self.rr(iso.home, n, "approve", "other", "--findings", "2", "--held", "0", "--refuted", "2",
+                            env=self.CHEAP)
+                self.assertEqual(p.returncode, 0, f"round {n}: {p.stderr}")
+                self.assertNotIn("over cap", p.stdout)
+
+    def test_a_round_counts_once_whichever_row_dissents(self):
+        """The reviewers' mutations: counting rows gives 4, reading only the first row gives 1."""
+        body = ("## Rounds\n" + fo_lessons.ROUNDS_HEAD
+                + held_row(1, "approve", 0, "a") + held_row(1, "request_changes", 1, "b")
+                + held_row(2, "request_changes", 1, "a") + held_row(2, "request_changes", 2, "b")
+                + held_row(3, "approve", 0, "a") + held_row(3, "approve", 2, "b")
+                + held_row(4, "approve", 0, "a", "other") + held_row(4, "approve", 0, "b", "other"))
+        rounds, bad = fo_lessons.counted_rounds(body)
+        self.assertEqual(bad, 0)
+        self.assertEqual([fo_lessons.fix_rounds(rounds, n) for n in range(1, 6)], [0, 1, 2, 3, 3])
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            for n in (1, 2, 3):  # reviewer a approves, the second reviewer b asks for changes
+                cause = "first_review" if n == 1 else "fix_regression"
+                self.assertEqual(self.rr2(iso.home, n, "a", "approve", cause, env=self.CHEAP).returncode, 0)
+                self.assertEqual(self.rr2(iso.home, n, "b", "request_changes", cause, env=self.CHEAP).returncode, 0)
+            p = self.rr2(iso.home, 4, "a", "approve", "other", env=self.CHEAP)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn(f"Fix rounds before round 4 in run {RUN}: 3 ", p.stderr)
+
+    def test_review_run_counts_held_findings(self):
+        with ReviewBox(FO_PROFILE="cheap") as box:
+            ReviewRun.ledger(self, box, [])
+            put_rows(box_note(box), [held_row(1, "approve", 1), held_row(2, "approve", 1),
+                                                  held_row(3, "approve", 0, cause="other")])
+            p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--run", RUN, "--round", "4")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertEqual(p.stderr.splitlines()[0], fo_policy.fix_count_text(4, RUN, 2, 3))
+        with ReviewBox(FO_PROFILE="cheap") as box:
+            ReviewRun.ledger(self, box, [])
+            put_rows(box_note(box), [held_row(n, "approve", 1) for n in (1, 2, 3)])
+            p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--run", RUN, "--round", "4")
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertTrue(p.stderr.startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), p.stderr)
+            self.assertIn(fo_policy.fix_count_text(4, RUN, 3, 3), p.stderr)
+            self.assertFalse(box.ran())
+
+
+class RoundsSectionTrust(Base):
+    """Ruling A2: the Rounds section is trusted only when every line of it is understood. A line
+    outside the table that holds a "|" can be a hidden row, so it is malformed. Text with no "|"
+    (prose, a list, a sub-heading) is allowed: the survey of a real ledger found it under the
+    table in 9 notes."""
+
+    ROWS = pattern(["rc", "rc", "rc"])
+    HIDDEN = {
+        "a blank line splits the table": ROWS[0] + "\n" + ROWS[1] + ROWS[2],
+        "an indented row": ROWS[0] + " " + ROWS[1] + ROWS[2],
+        "a second table": ROWS[0] + "\n### more\n" + fo_lessons.ROUNDS_HEAD + ROWS[1] + ROWS[2],
+        "a row with no leading pipe": ROWS[0] + ROWS[1] + "\n" + ROWS[2][1:],
+        "a quoted row": ROWS[0] + "\n> " + ROWS[1] + "> " + ROWS[2],
+    }
+
+    def test_a_table_line_outside_the_table_is_malformed(self):
+        for name, rows in self.HIDDEN.items():
+            with self.subTest(case=name):
+                rounds, bad = fo_lessons.counted_rounds("## Rounds\n" + fo_lessons.ROUNDS_HEAD + rows)
+                self.assertGreater(bad, 0)
+                with Isolated() as iso:
+                    self.new_run(iso.home)
+                    put_rows(self.note(iso.home), [rows])
+                    before = home_tree(iso.home)
+                    for n in (2, 4):  # under the cap and above it
+                        p = self.rr(iso.home, n, "request_changes", env=self.CHEAP)
+                        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+                        self.assertTrue(p.stderr.startswith(f"run note fo-run-{RUN}.md has "), p.stderr)
+                        self.assertIn("the round cap cannot be counted", p.stderr)
+                        self.assertIn("fo.py lessons lint", p.stderr)
+                        self.assertEqual(events(p.stderr), [])
+                        self.assertEqual(home_tree(iso.home), before)
+                    p = self.fo(iso.home, "lint")  # the advice leads somewhere: lint names the line
+                    self.assertNotEqual(p.returncode, 0, p.stdout)
+                    self.assertIn("is outside the table", p.stdout)
+                    self.assertIn("of the Rounds section)", p.stdout)
+                    p = self.fo(iso.home, "rounds", env=self.CHEAP)
+                    self.assertIn("malformed", p.stdout)
+
+    def test_text_with_no_pipe_is_allowed(self):
+        body = ("Each reviewer has one row.\n" + fo_lessons.ROUNDS_HEAD + "".join(self.ROWS)
+                + "\nShared findings: both reviewers saw the cache defect.\n- a list item\n\n### Notes\nMore text.\n")
+        _, bad = fo_lessons.counted_rounds("## Rounds\n" + body)
+        self.assertEqual(bad, 0)
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            path = self.note(iso.home)
+            text = read_text(path)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace("## Rounds\n" + fo_lessons.ROUNDS_HEAD, "## Rounds\n" + body))
+            p = self.rr(iso.home, 4, "request_changes", env=self.CHEAP)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertTrue(p.stderr.startswith("STOP: round 4 is above the round cap 3"), p.stderr)
+            p = self.fo(iso.home, "lint")
+            self.assertNotIn("Rounds section", p.stdout)
+
+    def test_review_run_refuses_a_split_table(self):
+        with ReviewBox(FO_PROFILE="cheap", FO_TELEMETRY_DEBUG="1") as box:
+            ReviewRun.ledger(self, box, [])
+            put_rows(box_note(box), [self.HIDDEN["a blank line splits the table"]])
+            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "4")
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertTrue(p.stderr.startswith("review refused: run note "), p.stderr)
+            self.assertIn("fo.py lessons lint", p.stderr)
+            self.assertEqual(events(p.stderr), [])
+            self.assertFalse(box.ran())
+
+
+class LegacyVerdictColumn(Base):
+    """Ruling A3: a row's verdict is its Verdict cell when that is not empty, else the older
+    column that held the verdict. Writing a new row never lowers the earlier fix-round count."""
+
+    LEGACY = "| Round | Reviewer | Decision |\n|---|---|---|\n| 1 | a | request_changes |\n| 2 | a | request_changes |\n"
+
+    def test_a_new_verdict_column_never_lowers_the_count(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            path = self.note(iso.home)
+            text = read_text(path)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace("## Rounds\n" + fo_lessons.ROUNDS_HEAD, "## Rounds\n" + self.LEGACY))
+            self.assertEqual(fo_lessons.fix_rounds(fo_lessons.counted_rounds(read_text(path))[0], 3), 2)
+            p = self.rr(iso.home, 3, "request_changes", env=self.CHEAP)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("| Decision |", read_text(path))
+            self.assertEqual(fo_lessons.fix_rounds(fo_lessons.counted_rounds(read_text(path))[0], 4), 3)
+            p = self.rr(iso.home, 4, "request_changes", env=self.CHEAP)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn(f"Fix rounds before round 4 in run {RUN}: 3 ", p.stderr)
+
+    def test_an_empty_verdict_of_a_recorded_row_stays_malformed(self):
+        body = "## Rounds\n" + fo_lessons.ROUNDS_HEAD + row(1, "")
+        _, rows = fo_lessons.parse_rows(body)
+        self.assertTrue(rows[0]["bad"])
+
+
+class CapPathRefusalsUnderTheLock(Base):
+    """Ruling A4: in run-round, a failure between the start and the locked cap decision is an input
+    refusal (no event). The vault check comes after the locked decision, so a vault that cannot be
+    used never turns a cap refusal into an event; it is still ok=false for a round that passes."""
+
+    def held_writer(self, home, n, env, change):
+        path = self.note(home)
+        lock_path = os.path.join(os.path.dirname(os.path.dirname(path)), ".fo-lock")
+        with open(lock_path, "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            full = clean_env(home, FO_PROFILE="cheap", FO_TELEMETRY_DEBUG="1", **env)
+            proc = subprocess.Popen([sys.executable, "-I", FO, "lessons", "run-round", RUN, "--round", str(n),
+                                     "--reviewer", "codex", "--verdict", "request_changes", "--cause",
+                                     "fix_regression"], cwd=home, env=full, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True)
+            try:
+                time.sleep(1.5)
+                self.assertIsNone(proc.poll(), "run-round did not wait for the folder lock")
+                change(path)
+                after = read_text(path)
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            out, err = proc.communicate(timeout=60)
+        return proc.returncode, out, err, after
+
+    def missing_log(self, home):
+        return {"FO_LEDGER_LOG": os.path.join(home, "elsewhere", "log.md")}
+
+    def test_history_crosses_the_cap_while_the_writer_waits_with_a_missing_log(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            for n in (1, 2):
+                self.assertEqual(self.rr(iso.home, n, "request_changes", env=self.CHEAP).returncode, 0)
+            code, out, err, after = self.held_writer(iso.home, 4, self.missing_log(iso.home),
+                                                     lambda p: put_rows(p, [row(3, "request_changes")]))
+            self.assertEqual(code, 1, out + err)
+            self.assertTrue(err.startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), err)
+            self.assertIn(f"Fix rounds before round 4 in run {RUN}: 3 ", err)
+            self.assertTrue(err.rstrip().endswith("The round was not recorded."), err)
+            self.assertEqual(events(err), [])
+            self.assertEqual(read_text(self.note(iso.home)), after)
+            self.assertFalse(os.path.exists(os.path.join(iso.home, "elsewhere")))
+
+    def test_malformed_row_added_while_the_writer_waits_with_a_missing_log(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            self.assertEqual(self.rr(iso.home, 1, "request_changes", env=self.CHEAP).returncode, 0)
+            code, out, err, after = self.held_writer(iso.home, 2, self.missing_log(iso.home),
+                                                     lambda p: put_rows(p, [row(2, "approve", "lazy")]))
+            self.assertEqual(code, 1, out + err)
+            self.assertIn("the round cap cannot be counted", err)
+            self.assertIn("fo.py lessons lint", err)
+            self.assertEqual(events(err), [])
+            self.assertEqual(read_text(self.note(iso.home)), after)
+
+    def test_a_round_that_passes_the_cap_with_a_missing_log_is_ok_false(self):
+        """The control: a ledger that cannot be written stays an ok=false event (PRIVACY.md)."""
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            self.assertEqual(self.rr(iso.home, 1, "request_changes", env=self.CHEAP).returncode, 0)
+            before = read_text(self.note(iso.home))
+            p = self.rr(iso.home, 2, "request_changes", env={**self.CHEAP, **self.missing_log(iso.home)})
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn("refusing to start a new log in the wrong place", p.stderr)
+            ev = events(p.stderr)
+            self.assertEqual([(e["event"], e["properties"]["ok"]) for e in ev], [("fo_lessons", False)])
+            self.assertEqual(read_text(self.note(iso.home)), before)
+
+
+@unittest.skipIf(os.geteuid() == 0, "root can list any folder")
+class RunsFolderCannotBeListed(Base):
+    """Ruling A5: a runs folder that cannot be listed is an input refusal, never `fo.py failed`."""
+
+    def test_run_round_and_review_run_refuse(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            self.assertEqual(self.rr(iso.home, 1, "request_changes").returncode, 0)
+            runs = os.path.dirname(self.note(iso.home))
+            os.chmod(runs, 0o311)  # it can be entered, not listed
+            try:
+                p = self.rr(iso.home, 2, "request_changes")
+            finally:
+                os.chmod(runs, 0o755)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertNotIn("fo.py failed", p.stderr)
+            self.assertTrue(p.stderr.startswith("the runs folder cannot be listed"), p.stderr)
+            self.assertIn(f"run note fo-run-{RUN}.md cannot be found", p.stderr)
+            self.assertNotIn(iso.home, p.stderr)
+            self.assertEqual(events(p.stderr), [])
+        with ReviewBox(FO_TELEMETRY_DEBUG="1") as box:
+            ReviewRun.ledger(self, box, ["rc"])
+            runs = os.path.dirname(box_note(box))
+            os.chmod(runs, 0o311)
+            try:
+                p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "2")
+            finally:
+                os.chmod(runs, 0o755)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
+            self.assertTrue(p.stderr.startswith("review refused: the runs folder cannot be listed"), p.stderr)
+            self.assertEqual(events(p.stderr), [])
+            self.assertFalse(box.ran())
+
+
+class OneReadThroughTheCli(unittest.TestCase):
+    """Ruling A7: fo.run hands its one config read to review; the first snapshot names a custom
+    ledger that holds the history, and the second (never read) names the default one."""
+
+    def test_review_run_uses_the_ledger_of_the_one_read(self):
+        import fo
+        import fo_config
+        with Isolated() as iso:
+            custom = os.path.join(iso.home, "custom-ledger")
+            write_config(iso.home, {"ledger": {"path": custom}})
+            p = run_fo(iso.home, "lessons", "run-new", "--id", RUN, "--project", "demo", "--artefact", "code",
+                       "--title", "t")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            put_rows(os.path.join(custom, "runs", f"fo-run-{RUN}.md"), pattern(["rc", "rc", "rc"]))
+            snaps = [{"version": 1, "policy": {"profile": "cheap"}, "ledger": {"path": custom}},
+                     {"version": 1, "policy": {"profile": "frontier"}}]
+            calls = []
+            real = fo_config.read_file
+
+            def changing_file(path=None):
+                calls.append(path)
+                return json.loads(json.dumps(snaps[min(len(calls) - 1, 1)]))
+
+            fo_config.read_file = changing_file
+            err = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    code = fo.run(["review", "--reviewers", "codex", "--prompt", "x", "--run", RUN, "--round", "4"])
+            finally:
+                fo_config.read_file = real
+        self.assertEqual(code, 1, err.getvalue())
+        self.assertEqual(len(calls), 1)
+        stop = [line for line in err.getvalue().splitlines() if line.startswith("STOP: ")]  # in-process: no warnings
+        self.assertEqual(len(stop), 1, err.getvalue())
+        self.assertTrue(stop[0].startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), stop)
+        self.assertIn(f"Fix rounds before round 4 in run {RUN}: 3 ", stop[0])
+
+
+class RecipeOrder(unittest.TestCase):
+    """Ruling A6: in each recipe block the rows of a round are recorded before the next
+    `review --run`, and triage gets K, never the ledger round N."""
+
+    def test_triage_gets_k_in_every_recipe_block(self):
+        pipe = read_text(os.path.join(SKILL, "references", "pipeline.md"))
+        blocks = {"SKILL ship gate": code_block(read_text(os.path.join(SKILL, "SKILL.md")), "**Code ship-gate loop:**"),
+                  "pipeline ship gate": code_block(pipe, "## Code ship-gate loop"),
+                  "parallel graph": code_block(pipe, "## Parallel feature graph")}
+        for name, block in blocks.items():
+            with self.subTest(block=name):
+                words = re.findall(r"fo\.py triage --round (\S+)", block)
+                self.assertTrue(words, block)
+                self.assertEqual(set(words), {"K"}, words)
+
+    def test_the_parallel_graph_records_rows_before_the_next_review(self):
+        block = code_block(read_text(os.path.join(SKILL, "references", "pipeline.md")), "## Parallel feature graph")
+        review = block.index("--run RUN --round N")
+        record = block.index("fo.py lessons run-round RUN --round N")
+        fix = block.index("fix rounds on the new frozen commit")
+        self.assertLess(review, record)
+        self.assertLess(record, fix)
+        retro = block[block.index("-> RETRO"):]
+        self.assertNotIn("run-round", retro)
 
 
 if __name__ == "__main__":
