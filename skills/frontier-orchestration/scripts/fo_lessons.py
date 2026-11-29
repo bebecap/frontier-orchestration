@@ -31,7 +31,7 @@ Usage: fo.py lessons <command> (stdlib only)
                [--findings N] [--held N] [--refuted N] [--introduced N --preexisting N]
                [--fix-design yes|no] [--note "..."] [--replace] [--over-cap "..."]
                (a round above the round cap of fo.py policy needs --over-cap "REASON"; the reason
-               goes into the Note cell after "over cap: ")
+               goes into the Note cell after the marker "[fo:over-cap]")
     run-close  RUN
     rounds     [--since YYYY-MM-DD] [--json]                (read only)
     lint
@@ -52,14 +52,14 @@ import re
 import sys
 import tempfile
 
+import fo_args
 import fo_policy
 
 ROOT = LESSONS = RUNS = LOG = ""
 LOG_INSIDE = True
-# The round cap that run-round enforces and rounds reports. fo.py sets it from the policy in effect
-# (set_round_cap); None (a direct call of main) means no cap.
-ROUND_CAP = None
-ROUND_CAP_PROFILE = None
+# The policy in effect, as a function (fo_policy.resolve); run-round and rounds call it first, for
+# the round cap. fo.py sets it (configure_policy); None (a direct call of main) means no cap.
+POLICY = None
 LOG_HEADER = "# frontier-orchestration ledger log\n\nNewest entries first.\n\n"
 
 
@@ -73,10 +73,18 @@ def configure(root: str, log: str) -> None:
     LOG_INSIDE = os.path.dirname(LOG) == ROOT
 
 
-def set_round_cap(cap, profile) -> None:
-    """The round cap of the policy in effect. Called by fo.py after configure()."""
-    global ROUND_CAP, ROUND_CAP_PROFILE
-    ROUND_CAP, ROUND_CAP_PROFILE = cap, profile
+def configure_policy(get) -> None:
+    """get(): the policy in effect (fo_policy.resolve), or None for no round cap. Called by fo.py."""
+    global POLICY
+    POLICY = get
+
+
+def round_cap() -> tuple:
+    """(the round cap, its profile), or (None, None) when no policy is set."""
+    if POLICY is None:
+        return None, None
+    pol = POLICY()
+    return pol["max_rounds"], pol["profile"]
 KINDS = ["routing", "reviewer-prior", "review-loop", "fix-design", "verification",
          "estimating", "scheduling", "harness", "release"]
 ARTEFACTS = ["estimate-raw", "estimate-verified", "code", "schedule", "content", "other"]
@@ -1088,6 +1096,34 @@ def row_note(body: str, row: dict) -> str:
     return row["cells"][i] if i is not None and i < len(row["cells"]) else ""
 
 
+def replaced_note(body: str, n: int, reviewer: str) -> str:
+    """The Note cell of the row that --replace changes ("" when there is no such row)."""
+    target = replace_target(body, n, reviewer)
+    return row_note(body, target) if target is not None else ""
+
+
+def has_reason(note: str) -> bool:
+    """The one test for an over-cap reason: the Note starts with OVER_CAP_MARK, which only
+    --over-cap writes. Other text (also "over cap: ..." from before the round cap) is no reason."""
+    return note.startswith(fo_policy.OVER_CAP_MARK)
+
+
+def kept_reason(path: str, n: int, reviewer: str) -> bool:
+    """Read only, no lock: True when the row that --replace would change has an over-cap reason.
+    A note that cannot be read has none."""
+    try:
+        return has_reason(replaced_note(read_note(path)[1], n, reviewer))
+    except (OSError, UnicodeDecodeError, NoteError):
+        return False
+
+
+def cap_check(n: int, cap: int, profile: str, reason, kept: bool) -> None:
+    """The one rule of the round cap: a round above it needs a reason, from --over-cap now or
+    kept in the row that --replace changes. Else STOP (InputRefused, nothing written)."""
+    if n > cap and reason is None and not kept:
+        raise InputRefused(fo_policy.STOP_TEXT.format(n=n, cap=cap, profile=profile) + " Nothing was written.")
+
+
 def write_round_row(body: str, a, n: int, values: dict) -> tuple:
     """(new body, number of rows whose cause changed) with this reviewer's row added or replaced.
 
@@ -1144,6 +1180,7 @@ def write_round_row(body: str, a, n: int, values: dict) -> tuple:
 
 
 def cmd_run_round(a):
+    cap, profile = round_cap()  # first: a bad FO_PROFILE stops before any work
     if a.verdict not in VERDICTS:
         raise InputRefused(f"--verdict must be one of {list(VERDICTS)}")
     if a.cause not in CAUSES:
@@ -1174,21 +1211,15 @@ def cmd_run_round(a):
     reason = None
     if a.over_cap is not None:
         reason = one_line(a.over_cap).replace("|", "/")
-        if not reason or a.over_cap.startswith("--"):
-            raise InputRefused("--over-cap needs a reason")
-        if ROUND_CAP is None:
+        if cap is None:
             raise InputRefused("--over-cap is only for a round above the round cap, and no round cap is set")
-        if n <= ROUND_CAP:
-            raise InputRefused(f"--over-cap is only for a round above the round cap {ROUND_CAP}")
-    above = ROUND_CAP is not None and n > ROUND_CAP
-    stop = (fo_policy.STOP_TEXT.format(n=n, cap=ROUND_CAP, profile=ROUND_CAP_PROFILE) + " Nothing was written."
-            if above else "")
-    if above and reason is None and not a.replace:  # before the ledger is opened: a refusal records nothing
-        raise InputRefused(stop)
+        if n <= cap:
+            raise InputRefused(f"--over-cap is only for a round above the round cap {cap}")
+    above = cap is not None and n > cap
     note = one_line(a.note).replace("|", "/") if a.note else ""
-    if note.lower().startswith(fo_policy.OVER_CAP_PREFIX.strip()):
-        raise InputRefused(f"--note must not start with '{fo_policy.OVER_CAP_PREFIX.strip()}': only --over-cap "
-                           "writes that prefix")
+    if note.startswith(fo_policy.OVER_CAP_MARK.strip()):
+        raise InputRefused(f"--note must not start with '{fo_policy.OVER_CAP_MARK.strip()}': only --over-cap "
+                           "writes that marker")
     values = {"Round": str(n), "Reviewer": reviewer, "Verdict": a.verdict, "Cause": a.cause, "Date": today()}
     for k in ("findings", "held", "refuted"):
         if counts[k] is not None:
@@ -1197,27 +1228,28 @@ def cmd_run_round(a):
         values["Introduced / pre-existing"] = f"{counts['introduced']} / {counts['preexisting']}"
     if a.fix_design is not None:
         values["Fix design given"] = a.fix_design
-    if a.note:  # as before profiles: --note " " clears the Note of a replaced row
+    if note:
         values["Note"] = note
+    p = os.path.join(RUNS, f"fo-run-{a.id}.md")
+    if above and reason is None:  # decided before the ledger lock, the vault check and the log
+        if a.replace:
+            ensure_run(a.id)  # read only
+        cap_check(n, cap, profile, reason, a.replace and kept_reason(p, n, reviewer))
     with FolderLock():
         ensure_run(a.id)
-        p = os.path.join(RUNS, f"fo-run-{a.id}.md")
         meta, body = read_note(p)
-        # One rule for the reason. A Note that starts with "over cap: " holds a reason; only
-        # --over-cap writes that prefix (a --note cannot start with it). A replaced row keeps its
-        # reason whatever the cap is now, and new text goes after it. A round above the cap needs
-        # a reason: a new one, or the one that the replaced row already has.
-        target = replace_target(body, n, reviewer) if a.replace else None
-        old = row_note(body, target) if target is not None else ""
-        kept = old.startswith(fo_policy.OVER_CAP_PREFIX)
-        if above and reason is None and not kept:
-            raise InputRefused(stop)
+        # One rule for the reason: a row has one only when its Note starts with OVER_CAP_MARK, and
+        # only --over-cap writes that marker. A replaced row keeps its reason whatever the cap is
+        # now, and new text goes after it. The check runs again here for a change since the read.
+        old = replaced_note(body, n, reviewer) if a.replace else ""
+        kept = has_reason(old)
+        if above:
+            cap_check(n, cap, profile, reason, kept)
         if kept:
-            extra = [x for x in (reason, note) if x]
-            values["Note"] = "; ".join([old] + extra)
+            values["Note"] = "; ".join([old] + [x for x in (reason, note) if x])
         elif reason is not None:  # --replace keeps the old Note when no --note is given
             rest = note or old
-            values["Note"] = fo_policy.OVER_CAP_PREFIX + reason + (f"; {rest}" if rest else "")
+            values["Note"] = fo_policy.OVER_CAP_MARK + reason + (f"; {rest}" if rest else "")
         body, moved = write_round_row(body, a, n, values)
         meta["updated"] = today()
         atomic_write(p, render(meta, body))
@@ -1226,7 +1258,7 @@ def cmd_run_round(a):
                   + (["Replaced: yes"] if a.replace else []) + (["Over cap: yes"] if above else []))
     print(a.id, "round", n, a.verdict, a.cause)
     if above:
-        print(f"over cap: round {n} is above the round cap {ROUND_CAP} (profile {ROUND_CAP_PROFILE})")
+        print(f"over cap: round {n} is above the round cap {cap} (profile {profile})")
     if moved:
         print(f"round {n} cause is now {a.cause} on {plural(moved + 1, 'row')}")
 
@@ -1237,6 +1269,7 @@ DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 def cmd_rounds(a):
     """Read only: no lock, no write, no log entry. A round counts by the newest Date of its rows;
     a round with no Date (a hand row) counts by the date in the run id (the day the run started)."""
+    cap, profile = round_cap()  # first: a bad FO_PROFILE stops before any work
     since = None
     if a.since is not None:
         since = valid_day(a.since)
@@ -1253,8 +1286,8 @@ def cmd_rounds(a):
             unreadable += 1
             continue
         runs.append(name[len("fo-run-"):-len(".md")])
-    s = round_summary(bodies, runs, since, ROUND_CAP)
-    over = {"max_rounds": ROUND_CAP, "profile": ROUND_CAP_PROFILE,
+    s = round_summary(bodies, runs, since, cap)
+    over = {"max_rounds": cap, "profile": profile,
             "runs_over_cap": s.pop("runs_over_cap", None), "rounds_over_cap": s.pop("rounds_over_cap", None)}
     top = sorted((r for r in s.pop("per_run") if r["rounds"]), key=lambda r: (-r["rounds"], r["run"]))[:5]
     if a.json:
@@ -1281,8 +1314,8 @@ def cmd_rounds(a):
         print(f"  ({unreadable} run note(s) could not be read)")
     for line in avoidable_lines(s):
         print(line)
-    if ROUND_CAP is not None:
-        print(f"over the round cap {ROUND_CAP} (profile {ROUND_CAP_PROFILE}): "
+    if cap is not None:
+        print(f"over the round cap {cap} (profile {profile}): "
               f"{plural(over['runs_over_cap'], 'run')}, {plural(over['rounds_over_cap'], 'round')}")
     if s["recorded_rows"]:
         print("verdicts (recorded rows): " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items()))
@@ -1492,8 +1525,9 @@ A second row for the same round and reviewer is refused (a retry cannot count tw
 --replace to change that row: values you give replace its cells, the other cells stay.
 
 A round above the round cap (fo.py policy; default 6) is refused with a STOP message unless you
-pass --over-cap "REASON". The reason goes into the Note cell as "over cap: REASON". A --replace
-of such a row keeps that Note and does not need the reason again.
+pass --over-cap "REASON". The reason goes into the Note cell as "[fo:over-cap] REASON"; only
+--over-cap writes that marker, and only it counts as a reason. A --replace of such a row keeps
+that Note and does not need the reason again. Other text, such as "over cap: ...", is no reason.
 
 Verdicts: """ + ", ".join(VERDICTS) + """
 
@@ -1584,7 +1618,7 @@ def parser() -> tuple:
     rr.add_argument("--replace", action="store_true",
                     help="change this reviewer's row in this round; a new cause changes every row of the round")
     rr.add_argument("--over-cap", dest="over_cap",
-                    help="the reason to record a round above the round cap (stored in Note after 'over cap: ')")
+                    help="the reason to record a round above the round cap (stored in Note after '[fo:over-cap]')")
     subs["run-close"].add_argument("id")
     rd = subs["rounds"]; rd.add_argument("--since", help="only rounds of this day or later (YYYY-MM-DD)")
     rd.add_argument("--json", action="store_true", help="print the counts as JSON")
@@ -1600,8 +1634,16 @@ def main(argv=None, stats=None) -> int:
     """Run one lessons command. stats (for fo.py telemetry) gets "subcommand" only after the
     command line parsed, and the detail keys only after the work that they describe."""
     stats = {} if stats is None else stats
-    ap, _ = parser()
+    ap, subs = parser()
     a = ap.parse_args(argv)
+    if a.cmd == "run-round":  # the one rule for flag values (fo_args), before any work
+        acts = subs["run-round"]._actions
+        try:
+            fo_args.parse(sys.argv[1:] if argv is None else argv,
+                          tuple(o for x in acts if x.nargs != 0 for o in x.option_strings),
+                          tuple(o for x in acts if x.nargs == 0 for o in x.option_strings), command="lessons run-round")
+        except fo_args.ArgError as e:
+            raise InputRefused(str(e))
     stats["subcommand"] = a.cmd
     try:
         if a.cmd == "recall":

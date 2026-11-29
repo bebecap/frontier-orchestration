@@ -42,11 +42,15 @@ results.
   REJECT or ESCALATE. A cap that would leave a task with no candidate keeps the lowest-tier
   candidates, and `why` says so. The cap finds a model by its roster id, an alias or its exact
   id (`claude-fable-5-2`). A model of unknown tier counts as above the cap.
-- The decision without the cap is the floor: when it is ESCALATE (a high-stakes near-tie) or
-  REJECT, the capped decision is the same, and `why` says so.
-- The engine first gets the same request as without a profile. A second call (the choice over
-  the capped candidates) goes only for a task where the cap removed a candidate at the stakes
-  that the engine gave. `frontier` always makes one call.
+- The decision without the cap is the floor: when it is ESCALATE (a high-stakes near-tie), the
+  capped decision is ESCALATE too, and `why` says so. The model, the confidence and `why` come
+  from one request.
+- The engine first gets the same request as without a profile. When that request gives REJECT,
+  REJECT is the result and no second call goes. Else a second call (the choice over the capped
+  candidates) goes only for a task where the cap removed a candidate at the stakes that the
+  engine gave. `frontier` always makes one call.
+- Every candidate is read as its roster id first: an alias and the exact id (`claude-opus-5-5`)
+  are the same model as `opus`, and two spellings of one model are one candidate.
 - `fo.py eval` measures the route without a profile.
 
 ## The evidence

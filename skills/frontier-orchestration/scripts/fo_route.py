@@ -59,7 +59,7 @@ class Roster:
         self.models = data.get("models", {})
         self.checked = data.get("checked", "")
         self.alias = {}
-        self.exact = {}  # the full name that the vendor CLI takes (claude-...): only the tier cap reads it
+        self.exact = {}  # the full name that the vendor CLI takes (claude-...): resolve() reads it
         for mid, m in self.models.items():
             for a in m.get("aliases", []) or []:
                 self.alias[a.lower()] = mid
@@ -69,6 +69,14 @@ class Roster:
     def canonical(self, candidate: str) -> str:
         c = str(candidate).strip()
         return self.alias.get(c.lower(), c)
+
+    def resolve(self, candidate: str) -> str:
+        """The roster id of a candidate or a judge pick: an alias or the exact id (the full name
+        that the vendor CLI takes) finds its entry. Two spellings of one model are one id. Any
+        other text stays as canonical() gives it. route() resolves every candidate with this
+        before dedupe, tier lookup, tie detection and the tier cap."""
+        c = self.canonical(candidate)
+        return c if c in self.models else self.exact.get(c.lower(), c)
 
     def vendor_of(self, candidate: str) -> str:
         c = self.canonical(candidate)
@@ -98,10 +106,8 @@ class Roster:
         return self.models.get(self.canonical(candidate)) or {}
 
     def cap_tier(self, candidate: str) -> str:
-        """The tier name for the tier cap: the roster id, an alias or the exact id all find the
-        entry (as the telemetry tier does). "unknown" when no entry or no known tier is found."""
-        c = self.canonical(candidate)
-        m = self.models.get(c) or self.models.get(self.exact.get(c.lower(), "")) or {}
+        """The tier name for the tier cap. "unknown" when no entry or no known tier is found."""
+        m = self.models.get(self.resolve(candidate)) or {}
         return m.get("tier") if m.get("tier") in TIER_RANK else "unknown"
 
     def cap_rank(self, candidate: str) -> int:
@@ -128,7 +134,8 @@ def needs_independence(attrs: dict) -> bool:
 
 def independent_candidates(roster: Roster, tid: str, attrs: dict, enabled: set | None = None):
     """(allowed candidates, problems). Drops the producer's vendor, unknown vendors and disabled vendors."""
-    cands = [roster.canonical(c) for c in (attrs.get("candidates") or list(roster.models))]
+    # One id per model: two spellings (an alias, the exact id) are one candidate.
+    cands = list(dict.fromkeys(roster.resolve(c) for c in (attrs.get("candidates") or list(roster.models))))
     problems = []
     if enabled is not None:
         kept = [c for c in cands if roster.vendor_of(c) in enabled or roster.vendor_of(c) == "jev"]
@@ -238,13 +245,13 @@ def guard_note(cap: str, policy: dict) -> str:
             "candidates were kept")
 
 
-def no_relax(free: tuple, capped: tuple) -> tuple:
-    """(model, decision, why) of the capped choice, but never less strict than the decision
-    without the cap (`free`): a profile cannot turn an ESCALATE or a REJECT into act."""
-    if STRICTNESS.index(free[1]) <= STRICTNESS.index(capped[1]):
+def no_relax(free_decision: str, capped: tuple) -> tuple:
+    """(model, decision, why) of the capped choice, with its decision never less strict than the
+    decision without the cap: a profile cannot turn an ESCALATE into act. The model and the why
+    stay those of the capped choice (one answer set); only a note is added."""
+    if STRICTNESS.index(free_decision) <= STRICTNESS.index(capped[1]):
         return capped
-    model = free[0] if free[1] == "REJECT" else capped[0]
-    return model, free[1], f"{capped[2]}; without the tier cap: {free[1]}, {free[2]}; a profile never relaxes it"
+    return capped[0], free_decision, f"{capped[2]}; without the tier cap: {free_decision}; a profile never relaxes it"
 
 
 def policy_fields(step: dict, stakes: float, cap, policy: dict) -> dict:
@@ -276,11 +283,8 @@ def heuristic_route(roster: Roster, tasks: dict, allowed: dict, policy: dict | N
         if policy is not None:
             cands, cap, guard = cap_task(roster, tid, cands, stakes, policy, warn)
         top, decision, why = heuristic_pick(roster, cands, stakes)
-        if len(cands) < len(allowed[tid]):
-            free_top, free_decision, free_why = heuristic_pick(roster, allowed[tid], stakes)
-            if len(free_top) > 1:
-                free_why += f", tied {', '.join(free_top)}"
-            _, decision, why = no_relax((free_top[0], free_decision, free_why), (top[0], decision, why))
+        if len(cands) < len(allowed[tid]):  # the decision without the cap is the floor
+            _, decision, why = no_relax(heuristic_pick(roster, allowed[tid], stakes)[1], (top[0], decision, why))
         if guard:
             why += guard_note(cap, policy)
         step = next_step(stakes, attrs, roster.entry(top[0]))
@@ -364,9 +368,10 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
         first[tid] = (stakes, conf, judged(roster, choice, conf, stakes, allowed[tid], allowed[tid], policy))
         capped[tid] = (cap_task(roster, tid, allowed[tid], stakes, policy, warn) if policy is not None
                        else (allowed[tid], None, False))
-    # Request 2 only for the tasks where the cap removed a candidate at these stakes: the choice
-    # again, over the capped candidates only.
-    need = [tid for tid in tasks if len(capped[tid][0]) < len(allowed[tid])]
+    # Request 2 only for the tasks where the cap removed a candidate at these stakes and request 1
+    # did not REJECT (a REJECT stays the result: no second request can undo it): the choice again,
+    # over the capped candidates only.
+    need = [tid for tid in tasks if len(capped[tid][0]) < len(allowed[tid]) and first[tid][2][1] != "REJECT"]
     second = {}
     if need:
         state2 = dict(state, models={c: roster.describe(c) for tid in need for c in capped[tid][0]})
@@ -383,8 +388,7 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
             if not isinstance(choice, dict):
                 raise RouteError(f"invalid judge reply: missing or malformed answers for task {tid}")
             conf = probability(choice.get("confidence"), f"route_{tid}.confidence")
-            pick, decision, why = no_relax((pick, decision, why),
-                                           judged(roster, choice, conf, stakes, cands, allowed[tid], policy))
+            pick, decision, why = no_relax(decision, judged(roster, choice, conf, stakes, cands, allowed[tid], policy))
         if guard:
             why += guard_note(cap, policy)
         # A REJECT has no usable pick, so there is no next step for it.
@@ -401,7 +405,7 @@ def route(spec: dict, roster: Roster, jev_settings: dict, enabled: set | None = 
 def judged(roster: Roster, choice: dict, conf: float, stakes: float, cands: list, allowed: list, policy) -> tuple:
     """(model, decision, why) of one judge choice over `cands`. A pick outside `cands` is a REJECT."""
     raw = choice.get("choice")
-    pick = roster.canonical(raw) if isinstance(raw, str) else ""
+    pick = roster.resolve(raw) if isinstance(raw, str) else ""
     if pick in cands:
         return (pick,) + gate(conf, stakes)
     # Show the pick only when it is a roster id: any other text came from the server.

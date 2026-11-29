@@ -252,10 +252,10 @@ class RunRoundRefusals(Base):
                 ({"--round": "-1"}, "--round must be a whole number of 1 or more"),
                 ({"--round": "1.5"}, "--round must be a whole number of 1 or more"),
                 ({"--round": "x"}, "--round must be a whole number of 1 or more"),
-                ({"--round": ""}, "--round must be a whole number of 1 or more"),
+                ({"--round": ""}, "--round needs a value"),  # one rule for a blank flag value (fo_args)
                 ({"--round": "+2"}, "--round must be a whole number of 1 or more"),
                 ({"--round": "100000"}, "--round must be a whole number of 1 or more"),
-                ({"--reviewer": "  "}, "--reviewer is empty"),
+                ({"--reviewer": "  "}, "--reviewer needs a value"),
                 ({"--findings": "-1"}, "--findings must be a whole number of 0 or more"),
                 ({"--held": "two"}, "--held must be a whole number of 0 or more"),
                 ({"--refuted": "1e3"}, "--refuted must be a whole number of 0 or more"),

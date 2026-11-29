@@ -29,6 +29,7 @@ import sys
 import tempfile
 import time
 
+import fo_args
 import fo_config
 import fo_policy
 import fo_providers
@@ -46,7 +47,6 @@ STOP_GRACE_S = 10
 VALUE_FLAGS = ("--reviewers", "--prompt-file", "--prompt", "--cwd", "--effort", "--timeout", "--out-dir",
                "--profile", "--round", "--over-cap")
 BOOL_FLAGS = ("--json", "--labels", "--no-labels")
-POLICY_FLAGS = ("--profile", "--round", "--over-cap")  # a value that is blank or the next flag is refused
 
 
 class Refused(Exception):
@@ -62,25 +62,12 @@ def err(msg: str) -> None:
 
 
 def parse_args(args: list) -> dict:
-    opts = {f: False for f in BOOL_FLAGS}
-    i = 0
-    while i < len(args):
-        a = args[i]
-        if a in BOOL_FLAGS:
-            opts[a] = True
-            i += 1
-        elif a in VALUE_FLAGS:
-            if i + 1 >= len(args):
-                raise Refused(f"{a} needs a value")
-            if a in opts:
-                raise Refused(f"{a} is given more than once")
-            if a in POLICY_FLAGS and fo_policy.flag_value_problem(a, args[i + 1]):
-                raise Refused(fo_policy.flag_value_problem(a, args[i + 1]))
-            opts[a] = args[i + 1]
-            i += 2
-        else:  # an unknown word is never echoed: it may be private text
-            raise Refused(f"unknown argument number {i + 1}; run fo.py review --help")
-    return opts
+    """The flags (fo_args: the one rule for a flag value). An unknown word is never echoed."""
+    try:
+        opts, _ = fo_args.parse(args, VALUE_FLAGS, BOOL_FLAGS, command="review", positionals=False)
+    except fo_args.ArgError as e:
+        raise Refused(str(e))
+    return {**{f: False for f in BOOL_FLAGS}, **opts}
 
 
 def parse_reviewers(text: str | None) -> list:
@@ -141,8 +128,6 @@ def policy_checks(opts: dict, plan: dict, cfg: dict) -> dict:
     reason = opts.get("--over-cap")
     if reason is not None and n is None:
         raise Refused("--over-cap needs --round")
-    if reason is not None and not reason.strip():
-        raise Refused("--over-cap needs a reason")
     pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
     plan["notices"] = []
     if n is not None:

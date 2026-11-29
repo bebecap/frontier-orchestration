@@ -102,7 +102,7 @@ Prompts and repository content go to the vendor you call, under that vendor's te
 reviewer is blind: it does not see the other answers.
 
 ```bash
-fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-file packet.md --cwd /path/to/repo
+fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-file packet.md --cwd /path/to/repo --round 1
 ```
 
 Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--profile P`, `--round N`,
@@ -110,7 +110,7 @@ Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--profile P`, `--round N
 default timeout and effort. Only Codex and Gemini through `agy` take an effort; for Claude and
 the `gemini` CLI one stderr line says that the effort is not passed. `--round N` above the round cap stops before any reviewer starts.
 `--labels` asks each reviewer for `FINDING` and `VERDICT` lines that `fo.py triage` sorts into
-`fix now` and `deferred` (see the
+`fix now`, `owner decision` and `deferred` (see the
 [pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles)).
 It prints one line per reviewer
 with its status, then the wall-clock seconds and the sum of the reviewer times. It exits 0 only

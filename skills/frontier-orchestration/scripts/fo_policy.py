@@ -53,17 +53,20 @@ STOP_TEXT = ("STOP: round {n} is above the round cap {cap} (profile {profile}). 
              "the mechanism instead of patching it; or ask the owner. To go on, pass --over-cap \"REASON\".")
 LAST_ROUND_TEXT = ("last round: round {n} is the round cap {cap} (profile {profile}). Only findings at "
                    "blocker or high reopen the gate; list the rest as residue.")
-OVER_CAP_PREFIX = "over cap: "
+# The marker at the start of a Note cell that only `lessons run-round --over-cap` writes. A row has an
+# over-cap reason only when its Note starts with it: free text such as "over cap: ..." (also in a
+# note from before the round cap existed) never counts as a reason.
+OVER_CAP_MARK = "[fo:over-cap] "
 
 # The block that fo.py review adds to every reviewer prompt (unless --no-labels). It is the only
-# copy. Triage ignores its template line; any other line of it that an answer repeats is unlabelled.
+# copy. Triage ignores an exact copy of its template line; the other lines of it are prose.
 LABELS_BLOCK = """---
 Label every finding. Write one line per finding, in exactly this form:
 FINDING | <severity> | <origin> | <file>:<line> | <title>
 severity: blocker, high, medium or low.
 origin: introduced (this change made it) or pre-existing (it was there before this change).
 After the findings, write one last line, `VERDICT | approve` or `VERDICT | request_changes`.
-Do not write the word FINDING or VERDICT on any other line."""
+Start no other line with the word FINDING or VERDICT."""
 TEMPLATE_LINES = ("FINDING | <severity> | <origin> | <file>:<line> | <title>",)
 
 SEV_RANK = {s: len(SEVERITIES) - 1 - i for i, s in enumerate(SEVERITIES)}  # blocker 3 ... low 0
@@ -119,16 +122,6 @@ def flag_profile_problem(v, flag: str = "--profile"):
     return None if v is None or v in PROFILES else f"{flag} must be cheap, fast or frontier"
 
 
-def flag_value_problem(name: str, value):
-    """The words for a missing value of a policy flag (--profile, --round, --over-cap, --max-rounds,
-    --fix-floor): a blank value, or the next flag (`--over-cap --json`) read as the value."""
-    if value is None:
-        return None
-    if not str(value).strip() or str(value).startswith("--"):
-        return f"{name} needs a value"
-    return None
-
-
 class PolicyError(ValueError):
     """A bad FO_PROFILE. fo.py prints it as a config error (exit 1) before any work or event."""
 
@@ -155,7 +148,8 @@ def resolve(cfg: dict, env=None, flag=None) -> dict:
     file: the knobs from its `policy` section, and the profile's source from `cfg.file` (the file
     as read for it). A plain dict without `file` counts as the file itself. A bad FO_PROFILE is an
     error only when no flag is given (PolicyError)."""
-    section = (cfg or {}).get("policy") or {}
+    section = (cfg or {}).get("policy")
+    section = section if isinstance(section, dict) else {}
     stored = getattr(cfg, "file", cfg) or {}
     stored = stored.get("policy") if isinstance(stored.get("policy"), dict) else {}
     if flag is not None:
@@ -272,12 +266,13 @@ def effective_floor(policy: dict, round_n=None) -> str:
     return floor
 
 
-def fixes_now(severity: str, origin: str, floor: str) -> bool:
-    """True when a finding is fixed in this loop; False when it is deferred to the residue list.
-    A pre-existing finding (not caused by this change) is fixed only at blocker or high."""
-    if SEV_RANK[severity] < SEV_RANK[floor]:
-        return False
-    return origin == "introduced" or SEV_RANK[severity] >= SEV_RANK["high"]
+def list_of(severity: str, origin: str, floor: str) -> str:
+    """The one rule for a labelled finding: "fix_now", "owner_decision" or "deferred". A
+    pre-existing finding (not caused by this change) never reopens the gate: at blocker or high
+    it goes to the owner, else it is deferred."""
+    if origin == "pre-existing":
+        return "owner_decision" if SEV_RANK[severity] >= SEV_RANK["high"] else "deferred"
+    return "fix_now" if SEV_RANK[severity] >= SEV_RANK[floor] else "deferred"
 
 
 # ---------- triage ----------
@@ -286,14 +281,10 @@ def fixes_now(severity: str, origin: str, floor: str) -> bool:
 # pipe, bold or italic marks and backticks.
 _LEAD = re.compile(r"^(?:>+\s*|[-*+]\s+|\[[ xX]\]\s*|[0-9]{1,3}[.)]\s+|#{1,6}\s+|\|\s*|[*_]+|`+\s*)+")
 _EMPHASIS = "*_` "
-# The two label words, in any case, with any Markdown around them. A line that has one of them
-# must be exactly one complete label line; anything else goes to fix now (fail closed).
-_TOKEN = re.compile(r"(?i)(?<![a-z0-9])(findings?|verdicts?)(?![a-z0-9])")
-_VERDICT_FORM = re.compile(r"(?i)^verdict[*_`]*\s*\|\s*[*_`]*(approve|request_changes)[*_`]*\s*$")
-_REQUEST_CHANGES = re.compile(r"(?i)request[\s_-]*changes")
-# A finding written without the label form: a severity word, then a colon or a pipe.
-_SEVERITY_LEAD = re.compile(r"(?i)^[\[(]?(blocker|critical|high|major|medium|minor|low)[\])*_`]*\s*[:|]")
 _LOCATION = re.compile(r"^(?P<file>[^\s:][^:]*?):(?P<line>[1-9][0-9]{0,6})$")
+# A second label inside a title: ` | FINDING | `, or FINDING (upper case) and a severity cell.
+_SECOND_LABEL = re.compile(r"\|\s*FINDING\s*\||FINDING\s*\|\s*(?i:blocker|high|medium|low)\s*\|")
+BACKSTOP = "request_changes with no labelled finding at or above the floor: read the answer"
 
 
 def printable(s: str) -> str:
@@ -301,13 +292,16 @@ def printable(s: str) -> str:
     return "".join(c if c.isprintable() else "?" for c in str(s))
 
 
-def normalise(line: str) -> str:
-    """One answer line without the Markdown around it (see _LEAD), its last backticks and, in a
-    table row, the last pipe."""
+def label_cells(line: str):
+    """The cells of a label line, or None for prose. A label line is a line whose first cell,
+    after the Markdown around it (see _LEAD), is the word FINDING or VERDICT in any case."""
     t = line.strip()
     row = t.startswith("|")
     t = _LEAD.sub("", t).strip().strip("`").strip()
-    return t[:-1].rstrip() if row and t.endswith("|") else t
+    t = t[:-1].rstrip() if row and t.endswith("|") else t
+    cells = [c.strip() for c in t.split("|", 4)]
+    cells[0] = cells[0].strip(_EMPHASIS).upper()
+    return cells if cells[0] in ("FINDING", "VERDICT") else None
 
 
 def unlabelled(reviewer: str, reason: str, text=None) -> dict:
@@ -318,128 +312,106 @@ def unlabelled(reviewer: str, reason: str, text=None) -> dict:
     return item
 
 
-def parse_finding(line: str):
+def parse_finding(cells: list):
     """(finding fields, None) or (None, the name of the first cell that does not parse)."""
-    cells = [c.strip() for c in line.split("|", 4)]
-    if len(cells) != 5 or cells[0].strip(_EMPHASIS).upper() != "FINDING":
+    if len(cells) != 5:
         return None, "form"
-    severity, origin = cells[1].lower(), cells[2].lower()
+    severity, origin = cells[1].strip(_EMPHASIS).lower(), cells[2].strip(_EMPHASIS).lower()
     if severity not in SEVERITIES:
         return None, "severity"
     if origin not in ORIGINS:
         return None, "origin"
     loc = cells[3].strip("`").strip()
-    if loc.startswith("./"):
-        loc = loc[2:]
+    loc = loc[2:] if loc.startswith("./") else loc
     m = _LOCATION.match(loc)
     if not m:
         return None, "location"
     title = cells[4].strip()
     if not title:
         return None, "title"
+    if _SECOND_LABEL.search("| " + title):
+        return None, "a second label in the title"
     return {"severity": severity, "origin": origin, "file": m.group("file"), "line": int(m.group("line")),
             "title": title}, None
 
 
 def parse_answer(text: str, reviewer: str) -> tuple:
-    """(findings, unlabelled items, verdict or None) of one answer text, line by line.
-
-    The rule is structural. A line that has the word FINDING or VERDICT (any case, any Markdown
-    around it) is either exactly one complete label line, or it is an unlabelled item. A line that
-    starts with a severity word and a colon or a pipe is a finding outside the label form, so it
-    is unlabelled too. Any VERDICT word on a line that says request_changes makes the verdict
-    request_changes, also when that line does not parse."""
+    """(findings, unlabelled items, verdict) of one answer text. Only label lines are read
+    (label_cells); every other line is prose and is never parsed. An exact copy of the template
+    line is ignored. A FINDING line that does not parse completely is unlabelled. The verdict is
+    approve only when there is a VERDICT line and every VERDICT line is `VERDICT | approve`."""
     findings, bad, verdicts = [], [], []
     for raw in text.splitlines():
-        line = normalise(raw)
-        if not line or line in TEMPLATE_LINES:
+        cells = label_cells(raw)
+        if cells is None or " | ".join(cells) in TEMPLATE_LINES:
             continue
-        words = [m.group(1).lower() for m in _TOKEN.finditer(line)]
-        if not words:
-            if _SEVERITY_LEAD.match(line):
-                bad.append(unlabelled(reviewer, "a severity outside a FINDING line", line))
+        if cells[0] == "VERDICT":
+            word = cells[1].strip(_EMPHASIS).lower() if len(cells) == 2 else ""
+            verdicts.append(word if word in ("approve", "request_changes") else "request_changes")
             continue
-        if any(w.startswith("verdict") for w in words) and _REQUEST_CHANGES.search(line):
-            verdicts.append("request_changes")
-        if words == ["finding"]:
-            f, cell = parse_finding(line)
-            if f is not None:
-                findings.append({**f, "reviewer": reviewer})
-            else:
-                bad.append(unlabelled(reviewer, f"FINDING line does not parse: {cell}", line))
-        elif words == ["verdict"] and _VERDICT_FORM.match(line):
-            verdicts.append(_VERDICT_FORM.match(line).group(1).lower())
-        elif len(words) > 1:
-            bad.append(unlabelled(reviewer, "more than one FINDING or VERDICT on one line", line))
-        elif words[0].startswith("finding"):
-            bad.append(unlabelled(reviewer, "FINDING line does not parse: form", line))
+        f, cell = parse_finding(cells)
+        if f is not None:
+            findings.append({**f, "reviewer": reviewer})
         else:
-            bad.append(unlabelled(reviewer, "VERDICT line does not parse", line))
-    verdict = None
-    if verdicts:  # two verdicts that do not agree are request_changes
-        verdict = "request_changes" if "request_changes" in verdicts else "approve"
+            bad.append(unlabelled(reviewer, f"FINDING line does not parse: {cell}", raw.strip()))
+    verdict = "approve" if verdicts and set(verdicts) == {"approve"} else "request_changes"
     return findings, bad, verdict
 
 
 def merge(findings: list) -> list:
-    """One item per (file, line). Severity: the highest. Origin: introduced when any reviewer says
-    so (the stricter fix rule applies). Titles: every distinct title, highest severity first, so
-    two different defects at one line both stay visible; `title` is the first of them."""
+    """One item per (file, line, origin): different origins stay apart. Severity: the highest that
+    one reviewer gave for that origin. Titles: every distinct title, highest severity first;
+    `title` is the first of them."""
     groups = {}
     for f in findings:
-        groups.setdefault((f["file"], f["line"]), []).append(f)
+        groups.setdefault((f["file"], f["line"], f["origin"]), []).append(f)
     out = []
-    for (file, line), fs in groups.items():
-        top = max(SEV_RANK[f["severity"]] for f in fs)
+    for (file, line, origin), fs in groups.items():
         titles, reviewers = [], []
         for f in sorted(fs, key=lambda f: -SEV_RANK[f["severity"]]):  # stable: input order inside a severity
-            if f["title"] not in titles:
-                titles.append(f["title"])
+            titles += [] if f["title"] in titles else [f["title"]]
         for f in fs:
-            if f["reviewer"] not in reviewers:
-                reviewers.append(f["reviewer"])
-        out.append({"severity": SEVERITIES[len(SEVERITIES) - 1 - top],
-                    "origin": "introduced" if any(f["origin"] == "introduced" for f in fs) else "pre-existing",
-                    "file": file, "line": line, "title": titles[0], "titles": titles, "reviewers": reviewers,
-                    "unlabelled": False, "reason": None})
+            reviewers += [] if f["reviewer"] in reviewers else [f["reviewer"]]
+        top = max(fs, key=lambda f: SEV_RANK[f["severity"]])
+        out.append({"severity": top["severity"], "origin": origin, "file": file, "line": line,
+                    "title": titles[0], "titles": titles, "reviewers": reviewers, "unlabelled": False,
+                    "reason": None})
     return out
 
 
 def triage(files: list, policy: dict, round_n=None) -> dict:
-    """Two lists in fix order. `files`: [{"file", "reviewer", "read", "text", "reason"}]. Fails
-    closed: what does not parse goes to `fix now` as unlabelled, at the top."""
+    """Three lists: fix now, owner decision and deferred. `files`: [{"file", "reviewer", "read",
+    "text", "reason"}]. Fails closed: a file that cannot be read, a FINDING line that does not
+    parse, and a request_changes answer that gives no fix-now item of its own (the backstop) each
+    put an unlabelled item at the top of fix now."""
     floor = effective_floor(policy, round_n)
     order = policy["fix_order"]
     rows, found, odd = [], [], []
     for f in files:
         if not f["read"]:
-            item = unlabelled(f["reviewer"], f"cannot read: {f['reason']}")
-            odd.append(item)
+            odd.append(unlabelled(f["reviewer"], f"cannot read: {f['reason']}"))
             rows.append({"file": f["file"], "reviewer": f["reviewer"], "read": False, "verdict": None,
                          "findings": 0, "unlabelled": 1})
             continue
         fs, bad, verdict = parse_answer(f["text"], f["reviewer"])
-        if verdict is None:
-            bad.append(unlabelled(f["reviewer"], "no VERDICT line"))
-        elif verdict == "request_changes" and not fs and not bad:
-            bad.append(unlabelled(f["reviewer"], "request_changes with no FINDING line"))
+        if verdict == "request_changes" and not bad and \
+                not any(list_of(x["severity"], x["origin"], floor) == "fix_now" for x in fs):
+            bad.append(unlabelled(f["reviewer"], BACKSTOP))
         found += fs
         odd += bad
         rows.append({"file": f["file"], "reviewer": f["reviewer"], "read": True, "verdict": verdict,
                      "findings": len(fs), "unlabelled": len(bad)})
-    items = merge(found)
-
-    def key(i):
-        return (order.index(i["origin"]), -SEV_RANK[i["severity"]], i["file"], i["line"])
-
-    now = sorted((i for i in items if fixes_now(i["severity"], i["origin"], floor)), key=key)
-    later = sorted((i for i in items if not fixes_now(i["severity"], i["origin"], floor)), key=key)
+    lists = {"fix_now": [], "owner_decision": [], "deferred": []}
+    for i in sorted(merge(found), key=lambda i: (order.index(i["origin"]), -SEV_RANK[i["severity"]],
+                                                 i["file"], i["line"])):
+        lists[list_of(i["severity"], i["origin"], floor)].append(i)
     cap = policy["max_rounds"]
     return {"profile": policy["profile"], "source": policy["source"], "round": round_n, "max_rounds": cap,
             "last_round": round_n is not None and round_n == cap,
             "over_cap": round_n is not None and round_n > cap,
             "fix_floor": floor, "fix_order": list(order), "files": rows,
-            "fix_now": odd + now, "deferred": later, "unlabelled": len(odd),
+            "fix_now": odd + lists["fix_now"], "owner_decision": lists["owner_decision"],
+            "deferred": lists["deferred"], "unlabelled": len(odd),
             "all_read": all(r["read"] for r in rows)}
 
 
@@ -462,10 +434,10 @@ def render_triage(r: dict) -> str:
         head += f", round {r['round']} of {r['max_rounds']}"
         head += " (last round)" if r["last_round"] else " (over the cap)" if r["over_cap"] else ""
     head += f", profile {r['profile']} ({r['source']}), fix floor {r['fix_floor']}"
-    lines = [head, f"fix now ({len(r['fix_now'])}):"]
-    lines += [_item_line(n, i) for n, i in enumerate(r["fix_now"], 1)]
-    lines.append(f"deferred ({len(r['deferred'])}):")
-    lines += [_item_line(n, i) for n, i in enumerate(r["deferred"], 1)]
+    lines = [head]
+    for key, label in (("fix_now", "fix now"), ("owner_decision", "owner decision"), ("deferred", "deferred")):
+        lines.append(f"{label} ({len(r[key])}):")
+        lines += [_item_line(n, i) for n, i in enumerate(r[key], 1)]
     k = r["unlabelled"]
     if k:
         one = k == 1
@@ -499,9 +471,10 @@ def render_policy(p: dict) -> str:
         f"  review timeout: {k['review_timeout_s']} s",
         f"  max rounds: {p['max_rounds']} ({src[p['max_rounds_source']]})",
         f"  fix floor: {p['fix_floor']} ({src[p['fix_floor_source']]}); on the last round: {p['last_round_floor']}",
-        f"  fix order: {', '.join(p['fix_order'])}; then {', '.join(SEVERITIES)}"
+        f"  list order: {', '.join(p['fix_order'])}; then {', '.join(SEVERITIES)}"
         + ("" if p["fix_order_source"] == "profile" else " (config)"),
-        "  pre-existing findings: fixed in the loop only at blocker or high",
+        "  pre-existing findings: never fixed in the loop; blocker or high go to the owner (owner decision)",
+        "  FO_PROFILE applies on top of the config file; fo.py config get and show print the file only",
         "next: pass --round N to fo.py review; run fo.py triage on the answers",
     ])
 

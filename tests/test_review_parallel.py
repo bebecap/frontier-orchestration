@@ -184,8 +184,8 @@ class ReviewParallel(unittest.TestCase):
         self.assertIn(f"review refused: --cwd {missing} is not an existing folder", p.stderr)
         p = self.box.run("--reviewers", "codex", "--prompt", "x", "--timeout", "-3")
         self.assertIn("review refused: --timeout must be a whole number of seconds above 0", p.stderr)
-        p = self.box.run("--reviewers", "codex", "--prompt", "")
-        self.assertIn("review refused: empty prompt", p.stderr)
+        p = self.box.run("--reviewers", "codex", "--prompt", "")  # one rule for a blank flag value (fo_args)
+        self.assertIn("review refused: --prompt needs a value", p.stderr)
         self.assertFalse(self.box.ran())
 
     def test_two_models_of_one_vendor_write_two_files(self):

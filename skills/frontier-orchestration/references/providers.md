@@ -37,7 +37,7 @@ fo.py ask claude --prompt-file packet.md            # from a Codex or agy host
 ## `fo.py review`: several blind reviewers at the same time
 
 ```
-fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-file packet.md --cwd /path/to/repo
+fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-file packet.md --cwd /path/to/repo --round 1
 ```
 
 - `--reviewers` is a comma list of 1 to 4 entries, each `vendor` or `vendor:model`. Two equal
@@ -75,6 +75,9 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   one line per finding, `FINDING | <severity> | <origin> | <file>:<line> | <title>`, and one last
   line, `VERDICT | approve` or `VERDICT | request_changes`. `fo.py triage` reads these lines.
   `--no-labels` sends the prompt unchanged. Both flags together are refused.
+- Give as many reviewers as the `reviewers` field of the route (or `fo.py policy`) says. The gate
+  closes when every reviewer of that round approves the same commit. Pass `--round N` in every
+  round of a review loop.
 
 The command lines above cannot be replaced from the config. An earlier `providers.<vendor>.command`
 override was removed: no check could tell reliably whether a custom command line keeps the CLI

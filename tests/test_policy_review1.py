@@ -8,15 +8,13 @@ notice and the docs. Vendor CLIs are fake shell scripts; no test calls a real ve
 from __future__ import annotations
 
 import hashlib
-import itertools
 import json
 import os
-import random
 import re
 import stat
 import unittest
 
-from helpers import ROOT, SKILL, Isolated, Server, read_text, run_fo
+from helpers import ROOT, SKILL, Isolated, Server, read_json, read_text, run_fo
 from test_policy import (RUN, CONFIG, LedgerBase, ReviewBox, answer, events, jev_settings, judge, pol, roster,
                          run_dbg, write_config)
 
@@ -52,63 +50,44 @@ def triage(text: str, profile: str = "frontier", round_n=None) -> dict:
 # ---------- triage: the structural rule ----------
 
 class TriageRule(unittest.TestCase):
-    def test_inline_lowercase_finding_is_unlabelled(self):
+    """Round 1 cases, now under ruling R1 (round 2): only label lines are parsed; prose is never
+    parsed; a request_changes answer always gives one fix-now item (the backstop). Where round 1
+    expected an unlabelled item for a prose line, the backstop item takes its place, and an approve
+    answer with prose only gives nothing (outside what triage can see; the driver reads it)."""
+
+    def test_inline_lowercase_finding_is_prose_and_the_backstop_holds(self):
         d = triage(answer("FINDING | low | introduced | a.py:1 | nit",
                           "Also: finding | blocker | introduced | b.py:2 | lost writes", "VERDICT | request_changes"))
-        self.assertEqual([i["reason"] for i in d["fix_now"]], ["FINDING line does not parse: form"])
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
         self.assertEqual([i["line"] for i in d["deferred"]], [1])
 
-    def test_severity_label_without_finding_word_is_unlabelled(self):
+    def test_severity_label_without_finding_word_is_prose_and_the_backstop_holds(self):
         for line in ("BLOCKER: b.py:2 loses writes", "**High**: the cache key misses the user", "[critical] | x"):
             with self.subTest(line=line):
                 d = triage(answer("FINDING | low | introduced | a.py:1 | nit", line, "VERDICT | request_changes"))
-                self.assertEqual([i["reason"] for i in d["fix_now"]], ["a severity outside a FINDING line"])
+                self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
         d = triage(answer("High-level summary follows.", "VERDICT | approve"))
         self.assertEqual(d["fix_now"], [])
 
     def test_second_finding_on_one_line_is_unlabelled(self):
         d = triage(answer("FINDING | low | introduced | a.py:1 | nit FINDING | blocker | introduced | b.py:2 | data loss",
                           "VERDICT | request_changes"))
-        self.assertEqual([i["reason"] for i in d["fix_now"]], ["more than one FINDING or VERDICT on one line"])
+        self.assertEqual([i["reason"] for i in d["fix_now"]],
+                         ["FINDING line does not parse: a second label in the title"])
         self.assertEqual(d["deferred"], [])
 
-    def test_prefixed_verdict_request_changes_wins(self):
+    def test_prefixed_verdict_is_prose(self):
         d = triage(answer("FINDING | low | introduced | a.py:1 | nit", "VERDICT | approve",
                           "Final: VERDICT | request_changes"))
+        self.assertEqual((d["files"][0]["verdict"], d["fix_now"]), ("approve", []))
+        d = triage(answer("FINDING | low | introduced | a.py:1 | nit", "VERDICT | approve",
+                          "- **VERDICT** | request_changes"))
         self.assertEqual(d["files"][0]["verdict"], "request_changes")
-        self.assertEqual([i["reason"] for i in d["fix_now"]], ["VERDICT line does not parse"])
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
 
-    def test_prose_with_a_label_word_is_unlabelled(self):
+    def test_prose_with_a_label_word_is_prose(self):
         d = triage(answer("No further findings.", "VERDICT | approve"))
-        self.assertEqual([i["reason"] for i in d["fix_now"]], ["FINDING line does not parse: form"])
-
-    def test_blocker_token_never_ends_with_empty_fix_now(self):
-        """Property: decorated and malformed forms of a blocker FINDING line, or of a request_changes
-        VERDICT line, never leave `fix now` empty, under every profile and on every round."""
-        leads = ["", "- ", "* ", "> ", "1. ", "### ", "| ", "**", "__", "`", "Also: ", "Final: ", "- [ ] ", "  "]
-        words = ["FINDING", "finding", "Finding", "FiNdInG", "FINDINGS", "**FINDING**", "_FINDING_"]
-        seps = [" | ", "|", " : ", " ; ", " / ", "\t|\t"]
-        tails = ["", " |", "**", "`", " FINDING | low | introduced | x.py:1 | y", " VERDICT | approve"]
-        rng = random.Random(20261129)
-        cases = []  # (the line, it is a verdict line)
-        for lead, word, sep, tail in itertools.product(leads, words, seps, tails):
-            cases.append((f"{lead}{word}{sep}blocker{sep}introduced{sep}b.py:2{sep}lost writes{tail}", False))
-        for lead, word, sep in itertools.product(leads, ["VERDICT", "verdict", "**VERDICT**", "Verdict"], seps):
-            cases.append((f"{lead}{word}{sep}request_changes", True))
-            cases.append((f"{lead}{word}{sep}Request Changes", True))
-        cases.append(("BLOCKER: b.py:2 lost writes", False))
-        self.assertGreater(len(cases), 4000)
-        for case, is_verdict in cases:
-            # A request_changes answer with only a deferred low finding is the fix floor at work, so
-            # a verdict line goes with no finding line: the answer then names no finding at all.
-            first = "" if is_verdict else rng.choice(["", "FINDING | low | introduced | a.py:1 | nit"])
-            text = answer(first, case, rng.choice(["VERDICT | approve", "VERDICT | request_changes", ""]))
-            for profile in fo_policy.PROFILES_ORDER:
-                d = triage(text, profile, rng.choice([None, 1, 3, 6, 9]))
-                if not d["fix_now"]:
-                    self.fail(f"fix now is empty for {case!r} ({profile})")
-                if is_verdict:
-                    self.assertEqual(d["files"][0]["verdict"], "request_changes", case)
+        self.assertEqual(d["fix_now"], [])
 
     def test_clean_label_lines_still_parse(self):
         d = triage(answer("| FINDING | blocker | introduced | src/a.py:1 | t |", "**VERDICT** | approve"))
@@ -179,9 +158,9 @@ class FlagValues(unittest.TestCase):
                     p = box.run("--reviewers", "codex:m1", "--prompt", "x", *argv)
                     self.assertEqual(p.returncode, 1)
                     self.assertRegex(p.stderr.strip(), r"^review refused: --[a-z-]+ needs a value$")
-            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--round=7")
+            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--round=7")  # ruling R2: read as --round 7
             self.assertEqual(p.returncode, 1)
-            self.assertIn("review refused: unknown argument", p.stderr)
+            self.assertTrue(p.stderr.startswith("STOP: round 7 is above the round cap 6"), p.stderr)
             self.assertFalse(box.ran())
 
     def test_run_round_over_cap_refuses_flag_as_reason(self):
@@ -191,19 +170,18 @@ class FlagValues(unittest.TestCase):
             p = run_fo(iso.home, "lessons", "run-round", RUN, "--round", "9", "--reviewer", "codex", "--verdict",
                        "approve", "--cause", "fix_regression", "--over-cap=--json")
             self.assertEqual(p.returncode, 1)
-            self.assertIn("--over-cap needs a reason", p.stderr)
+            self.assertIn("--over-cap needs a value", p.stderr)
 
-    def test_setup_equals_form_and_flag_value_refused(self):
+    def test_setup_equals_form_read_and_flag_value_refused(self):
+        """Ruling R2: `--max-rounds=1` is read as `--max-rounds 1` (round 1 refused the = form)."""
         base = ("setup", "--non-interactive", "--jev", "off", "--providers", "claude", "--telemetry", "no")
         with Isolated() as iso:
-            for argv, msg in ((("--max-rounds=1",), "--max-rounds=VALUE is not read; give --max-rounds VALUE"),
-                              (("--profile=cheap",), "--profile=VALUE is not read; give --profile VALUE"),
-                              (("--fix-floor", "--max-rounds", "2"), "--fix-floor needs a value")):
-                with self.subTest(argv=argv):
-                    p = run_fo(iso.home, *base, *argv)
-                    self.assertEqual(p.returncode, 1, p.stdout)
-                    self.assertEqual(p.stderr.strip(), msg)
-                    self.assertFalse(os.path.exists(os.path.join(iso.home, CONFIG)))
+            p = run_fo(iso.home, *base, "--fix-floor", "--max-rounds", "2")
+            self.assertEqual((p.returncode, p.stderr.strip()), (1, "--fix-floor needs a value"))
+            self.assertFalse(os.path.exists(os.path.join(iso.home, CONFIG)))
+            p = run_fo(iso.home, *base, "--max-rounds=1", "--profile=cheap")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertEqual(read_json(os.path.join(iso.home, CONFIG))["policy"], {"profile": "cheap", "max_rounds": 1})
 
     def test_route_policy_triage_refuse_flag_as_value(self):
         with Isolated() as iso:
@@ -226,7 +204,7 @@ class OverCapReason(LedgerBase):
             self.round(iso.home, 7, "--over-cap", "owner approved")
             self.assertEqual(run_fo(iso.home, "config", "set", "policy.max_rounds", "8").returncode, 0)
             self.round(iso.home, 7, "--replace", "--note", "updated note")
-            self.assertEqual(self.notes_of(iso.home)[-1], "over cap: owner approved; updated note")
+            self.assertEqual(self.notes_of(iso.home)[-1], "[fo:over-cap] owner approved; updated note")
 
     def test_reason_survives_cheap_to_frontier(self):
         with Isolated() as iso:
@@ -235,30 +213,31 @@ class OverCapReason(LedgerBase):
                 self.round(iso.home, n, env={"FO_PROFILE": "cheap"})
             self.round(iso.home, 4, "--over-cap", "owner ok", env={"FO_PROFILE": "cheap"})
             self.round(iso.home, 4, "--replace", "--note", "new text")  # frontier: round 4 is under the cap
-            self.assertEqual(self.notes_of(iso.home)[-1], "over cap: owner ok; new text")
+            self.assertEqual(self.notes_of(iso.home)[-1], "[fo:over-cap] owner ok; new text")
 
     def test_ordinary_note_cannot_pose_as_a_reason(self):
+        """Ruling R4: only the marker counts; `over cap: ...` is ordinary text (round 1 refused it)."""
         with Isolated() as iso:
             self.new_run(iso.home)
             for n in range(1, 4):
                 self.round(iso.home, n)
-            for text in ("over cap: asking owner tomorrow", "Over Cap: x", "over cap:x"):
-                with self.subTest(note=text):
-                    p = self.round(iso.home, 4, "--note", text, ok=False)
-                    self.assertEqual(p.returncode, 1)
-                    self.assertIn("--note must not start with 'over cap:'", p.stderr)
-            self.round(iso.home, 4, "--note", "over capacity is fine")
+            p = self.round(iso.home, 4, "--note", "[fo:over-cap] x", ok=False)
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("--note must not start with '[fo:over-cap]'", p.stderr)
+            self.round(iso.home, 4, "--note", "over cap: asking owner tomorrow")
             p = self.round(iso.home, 4, "--replace", "--findings", "1", env={"FO_PROFILE": "cheap"}, ok=False)
             self.assertTrue(p.stderr.startswith("STOP: round 4 is above the round cap 3"), p.stderr)
 
-    def test_replace_blank_note_clears_as_before(self):
+    def test_replace_blank_note_refused(self):
+        """Ruling R2: a blank flag value is refused (round 1 kept `--note " "` as a way to clear)."""
         with Isolated() as iso:
             self.new_run(iso.home)
             self.round(iso.home, 1, "--note", "keep me")
             self.round(iso.home, 1, "--replace", "--findings", "2")
             self.assertEqual(self.notes_of(iso.home)[-1], "keep me")
-            self.round(iso.home, 1, "--replace", "--note", " ")
-            self.assertEqual(self.notes_of(iso.home)[-1], "")
+            p = self.round(iso.home, 1, "--replace", "--note", " ", ok=False)
+            self.assertEqual((p.returncode, p.stderr.strip()), (1, "--note needs a value"))
+            self.assertEqual(self.notes_of(iso.home)[-1], "keep me")
 
     def test_cap_refusal_comes_before_the_ledger(self):
         with Isolated() as iso:
@@ -288,7 +267,11 @@ class RouteRules(unittest.TestCase):
         self.assertEqual(d["model"], "gpt-9-new")  # the guard: never zero candidates
         self.assertIn("left no candidate", d["why"])
         base = {"tasks": {"t": {"candidates": ["claude-fable-5-2", "sonnet"], "verifiable_by_code": "FULLY"}}}
-        self.assertEqual(fo_route.route(base, r, {"backend": "off"})["t"]["model"], "claude-fable-5-2")  # no profile: as before
+        # Ruling R5: the exact id is the roster id fable with no profile too (round 1 kept the spelling,
+        # which ranked as an unknown mid model and won the tie with sonnet at low stakes).
+        alias = {"tasks": {"t": {"candidates": ["fable", "sonnet"], "verifiable_by_code": "FULLY"}}}
+        self.assertEqual(fo_route.route(base, r, {"backend": "off"}), fo_route.route(alias, r, {"backend": "off"}))
+        self.assertEqual(fo_route.route(base, r, {"backend": "off"})["t"]["model"], "sonnet")
 
     def test_cap_never_removes_an_escalate_heuristic(self):
         spec = {"tasks": {"t": {"candidates": ["fable", "gemini-4-argon", "opus"], "verifiable_by_code": "no"}}}
@@ -398,8 +381,9 @@ class DocsAndCollector(unittest.TestCase):
             return " ".join(read_text(os.path.join(*rel)).split())
         self.assertIn("have no effort flag", flat(SKILL, "references", "providers.md"))
         self.assertIn("effort is not passed", flat(ROOT, "docs", "providers.md"))
-        self.assertIn("has the word FINDING or VERDICT", flat(SKILL, "references", "pipeline.md"))
-        self.assertIn("a `--note` must not start with `over cap:`", flat(SKILL, "references", "ledger.md"))
+        # Rulings R1 and R4 (round 2) changed these two rules; the docs follow them.
+        self.assertIn("`fo.py triage` sorts LABELLED lines only", flat(SKILL, "references", "pipeline.md"))
+        self.assertIn("a `--note` must not start with `[fo:over-cap]`", flat(SKILL, "references", "ledger.md"))
 
 
 if __name__ == "__main__":

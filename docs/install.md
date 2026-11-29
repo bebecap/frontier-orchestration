@@ -267,9 +267,12 @@ fo.py config set ledger.path ~/notes ledger.log null   # several keys in one cal
 fo.py config set policy.profile cheap              # the review profile: cheap, fast or frontier
 fo.py config set policy.max_rounds 10              # the round cap, 1 to 50; null = the profile's value
 fo.py config set policy.fix_floor null             # blocker, high, medium, low; null = the profile's value
-fo.py config set policy.fix_order '["introduced","pre-existing"]'   # the two origins, in fix order
+fo.py config set policy.fix_order '["introduced","pre-existing"]'   # the order of the two origins in each triage list
 fo.py policy                                       # the policy in effect, and where it came from
 ```
+
+`fo.py config get` and `fo.py config show` print the config file. An environment value, such as
+`FO_PROFILE`, applies on top of it: `fo.py policy` shows the profile in effect and its source.
 
 `config set` checks the whole config after the change. It refuses `null` for a whole section
 (for example `config set policy null`), because no command could read that file. With two broken keys (for example a

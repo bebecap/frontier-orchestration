@@ -40,8 +40,10 @@ RECALL -> fo.py policy, once: the round cap is the budget (default 6; a large ch
      mechanism instead of patching it, or ask the owner. Only the owner's go gives
      --over-cap "REASON"
   -> round N at the cap: the last round; only blocker or high findings reopen the gate
-  -> fo.py triage --round N <answer files>: fix the `fix now` list in its order (introduced
-     first, then severity high to low); write the `deferred` list into the run note
+  -> fo.py triage --round N <answer files>: fix only the `fix now` list, in its order; give the
+     `owner decision` list (pre-existing blocker or high) to the owner; write the `deferred`
+     list into the run note. Never fix an item that triage deferred. With max_rounds 1:
+     review, triage, fix `fix now`, then the STOP choices
   -> the driver opens each cited line; a prescribed fix is a hypothesis until reproduced
   -> record each reviewer's row: fo.py lessons run-round RUN --round N --reviewer <exact id>
      --verdict <approve|request_changes|no_verdict> --cause <cause> --findings N --held N
@@ -53,7 +55,9 @@ RECALL -> fo.py policy, once: the round cap is the budget (default 6; a large ch
   -> when case-by-case patches keep finding new edges, stop: write one invariant and review
      the code against it
   -> optional: Gemini as a third blind lane on the same commit; it informs, it does not gate
-  -> repeat until both blind reviewers approve the same commit; re-review after any change
+  -> repeat with --round N+1 until every reviewer of that round approves the same commit
+     (the count is the `reviewers` field of the route or `fo.py policy`); re-review after
+     any change
   -> execution evidence: tests, device or simulator, real data, machine under load
 -> RETRO
 ```
@@ -79,29 +83,43 @@ default `frontier`). The values are design defaults, not measured results.
   REJECT or ESCALATE: the decision without the cap is the floor, so a near-tie that escalates
   without the cap still escalates. A cap that would leave no candidate keeps the lowest-tier
   candidates. The cap finds a model by its roster id, an alias or its exact id; a model of
-  unknown tier counts as above the cap.
+  unknown tier counts as above the cap. Two spellings of one model are one candidate. The model,
+  the confidence and `why` come from one engine request, and a REJECT of the first request is
+  the result (no second request).
 - `fo.py review --profile P` uses the profile's timeout and effort cap as defaults. An explicit
   `--timeout` or `--effort` wins. It never drops a reviewer that you listed.
-- The fix rule: a finding is fixed in the loop when its severity is at or above the fix floor.
-  A pre-existing finding (not caused by this change) is fixed in the loop only at blocker or
-  high. Every other finding is deferred: it goes into the run note and does not reopen the gate.
+- The fix rule: an introduced finding is fixed in the loop when its severity is at or above the
+  fix floor. A pre-existing finding (not caused by this change) never reopens the gate and is
+  never in `fix now`: at blocker or high it goes to the `owner decision` list, else it is
+  deferred. An introduced finding below the floor is deferred: it goes into the run note and
+  does not reopen the gate. `fix_order` sets the order of the origins inside each list.
 - On the last round (N equal to the round cap) the floor is the stricter of the fix floor and
   high. The last round never fixes more than the rounds before it.
-- `fo.py triage` fails closed. A line that has the word FINDING or VERDICT (in any case, with
-  any Markdown around it) must be exactly one complete label line. Every other such line goes to
-  `fix now` as an unlabelled item: text before the word, a plural, a second FINDING on the same
-  line, a bad cell, or prose such as "no further findings". A line that starts with a severity
-  word and a colon or a pipe (`BLOCKER: ...`) is unlabelled too. A missing VERDICT line, and
-  `request_changes` with no FINDING line, are unlabelled items. A label line in a table row, in
-  bold, in a heading or after a check box is read as a label line.
-- A VERDICT word on any line that says `request_changes` makes the answer `request_changes`, also
-  when that line does not parse. Two verdicts that do not agree are `request_changes`.
-- Two findings at the same `file:line` become one item with the highest severity. The item keeps
-  every distinct title (`titles` in the JSON, `also:` lines in the text), so two defects at one
-  line both stay visible.
+- `fo.py triage` sorts LABELLED lines only. A label line is a line whose first cell, after the
+  Markdown around it (a list mark, a quote, a heading, a check box, a table pipe, bold or
+  backticks), is the word FINDING or VERDICT in any case. Every other line is prose, and triage
+  never reads prose. So a defect written only in prose is outside what triage can see. The
+  driver still reads every answer.
+- A FINDING line that does not parse completely goes to `fix now` as an unlabelled item. Its
+  title is the rest of the line and can hold any words. A second label in the title
+  (` | FINDING | `, or FINDING in capitals and a severity cell) makes the line unlabelled.
+  An exact copy of the template line is ignored.
+- The verdict of an answer is `approve` only when it has a VERDICT line and every VERDICT line is
+  `VERDICT | approve`. Else it is `request_changes`, also when there is no VERDICT line.
+- The backstop: an answer with the verdict `request_changes` always gives at least one `fix now`
+  item. When its labelled findings give none, triage adds one unlabelled item for that answer
+  ("request_changes with no labelled finding at or above the floor: read the answer").
+- Two findings merge into one item only when they have the same `file:line` and the same origin.
+  The item has the highest severity that one reviewer gave for that origin, and it keeps every
+  distinct title (`titles` in the JSON, `also:` lines in the text).
 - The config keys `policy.max_rounds`, `policy.fix_floor` and `policy.fix_order` override the
   profile's value. `fo.py lessons run-round` uses `FO_PROFILE` or the config (it has no
   `--profile` flag), so set the profile there when you use `fo.py review --profile`.
+- `fo.py config get` and `fo.py config show` print the config file. `FO_PROFILE` applies on top
+  of it: `fo.py policy` shows the profile in effect and its source.
+- A flag with a value is read the same way in `route`, `review`, `policy`, `triage`, `setup` and
+  `lessons run-round`: `--flag value` or `--flag=value`. A flag given twice, a blank value, or a
+  value that starts with `--` is refused. A bare `--` is refused.
 
 ## Parallel feature graph
 
@@ -123,11 +141,12 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
        one   -> one different-vendor reviewer
        two   -> ship gate: blind different-vendor reviewers; launch as many as the
                 `reviewers` field of the decision says (a profile can make it 1)
-  -> fo.py review --reviewers ... on the ONE frozen merged commit (all reviewers start at once;
-     only status ok on every reviewer is a verdict)
+  -> fo.py review --reviewers ... --round N on the ONE frozen merged commit (all reviewers start
+     at once; only status ok on every reviewer is a verdict); then fo.py triage --round N
   -> per finding: verifier agents in parallel (one refuter, one confirmer); the driver decides
      and opens the cited file for every finding it accepts
-  -> fix: a failing test first, then the fix; re-review the new frozen commit
+  -> fix: a failing test first, then the fix; re-review the new frozen commit with --round N+1,
+     until every reviewer of that round approves the same commit
 -> RETRO      stage times (fo.py lessons run-time) and round causes (fo.py lessons run-round);
              run-close shows the slowest stage and the avoidable rounds
 ```

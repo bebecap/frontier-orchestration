@@ -25,6 +25,7 @@ Start with SKILL.md for the agent rules. Then run `fo.py --help` for the command
 - [fo_refresh.py](skills/frontier-orchestration/scripts/fo_refresh.py): the model snapshot from each CLI and roster drift
 - [fo_lessons.py](skills/frontier-orchestration/scripts/fo_lessons.py): the learning ledger (lessons and runs)
 - [fo_policy.py](skills/frontier-orchestration/scripts/fo_policy.py): the review profiles (cheap, fast, frontier), the round cap, the fix floor, the label block and `fo.py triage` parsing
+- [fo_args.py](skills/frontier-orchestration/scripts/fo_args.py): the one rule for a flag value in `route`, `review`, `policy`, `triage`, `setup` and `lessons run-round`
 - [fo_telemetry.py](skills/frontier-orchestration/scripts/fo_telemetry.py): the opt-in telemetry allowlist and switches
 - [roster.json](skills/frontier-orchestration/data/roster.json): model ids, vendors, tiers, aliases, descriptions
 - [evals/](skills/frontier-orchestration/evals/): the sanity (24 questions) and routing (20 tasks) datasets

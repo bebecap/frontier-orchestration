@@ -203,11 +203,12 @@ profile asks for) and the round cap.
 
 | Producer | Reviewer options | Ship gate |
 |---|---|---|
-| Claude | Codex (two frontier models, blind); Gemini | Two Codex frontier reviewers on the same packet. Gemini is an optional third lane |
+| Claude | Codex (frontier models, blind); Gemini | Codex frontier reviewers on the same packet: as many as the `reviewers` field of the route (or `fo.py policy`) says. Gemini is an optional third lane |
 | Codex | Claude (`opus`, `fable`); Gemini | A Claude review, plus Gemini for a third lane |
 | Gemini | Codex; Claude | A Codex review. Verify every Gemini claim first |
 
-A same-vendor subagent never counts as the different-vendor review. Routing across models with
+The gate closes when every reviewer of that round approves the same commit. A same-vendor
+subagent never counts as the different-vendor review. Routing across models with
 complementary error patterns beats the best single model, and correcting for single-model
 evaluation cuts error substantially ([Capability Frontier](https://arxiv.org/html/2606.26836v1),
 [LLM routing with benchmark datasets](https://arxiv.org/pdf/2309.15789)).
@@ -253,10 +254,11 @@ refuter + confirmer, then a decider sizes only the work the code shows is missin
 RECALL -> fo.py policy, once: the round cap is the budget (profile, max rounds, fix floor)
   -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor);
      the label block asks for FINDING | severity | origin | file:line | title lines
-  -> fo.py triage on the answer files (with --round N): fix the `fix now` list in its order;
-     write the `deferred` list into the run note as the residue. The last round (N equals
-     the cap) is still reviewed and triaged: its blocker and high findings are fixed before
-     any ship decision, also when max_rounds is 1
+  -> fo.py triage on the answer files (with --round N): fix only the `fix now` list, in its
+     order; give the `owner decision` list (pre-existing blocker or high) to the owner; write
+     the `deferred` list into the run note as the residue. Never fix an item that triage
+     deferred. The last round (N equals the cap) is still reviewed and triaged. With
+     max_rounds 1: review, triage, fix `fix now`, then the STOP choices
   -> above the cap: STOP. Do not start round N+1. Ship with the residue listed, replace the
      mechanism instead of patching it, or ask the owner (--over-cap "REASON" only when the
      owner says go on)
@@ -266,7 +268,8 @@ RECALL -> fo.py policy, once: the round cap is the budget (profile, max rounds, 
   -> a failing test per accepted finding, then the fix
   -> before the next round: sweep the code for the same defect class at other places
   -> prefer removing a mechanism to adding one late in a release
-  -> repeat until both blind reviewers approve the same commit
+  -> repeat with --round N+1 until every reviewer of that round approves the same commit
+     (the count is the `reviewers` field of the route or `fo.py policy`)
   -> execution evidence: tests, device or simulator, real data
 -> RETRO
 ```
@@ -296,10 +299,10 @@ Follow these rules in this order. The first ones are expected to save the most t
    refuter, one confirmer. The driver decides, and still opens the file for every finding it
    accepts (§7).
 6. **No waiting between stages.** A task goes to its check when it is ready, not when its wave
-   ends. Start all blind reviewers at once, for example for a Claude producer: `fo.py review
-   --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo>`. It
-   exits 0 only when every reviewer has status `ok`; any other status is no verdict, so run it
-   again. Run long asks in the background.
+   ends. Start all blind reviewers at once (as many as the `reviewers` field says), for example
+   for a Claude producer with two: `fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo> --round N`.
+   It exits 0 only when every reviewer has status `ok`; any other status is no verdict, so run
+   it again. Run long asks in the background.
 7. **Less effort on low stakes.** Follow the `effort` field (`low` below stakes 0.50, else
    `high`): pass it as `--effort` to `fo.py ask` or `fo.py review`, and use the smaller model the
    route picks.

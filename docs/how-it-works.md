@@ -155,8 +155,8 @@ arithmetic_audit  haiku                -      0.10  act
 
 Each decision also has two fields. `review`: `tests` (stakes below 0.50 and `verifiable_by_code`
 is FULLY: a code check, no model review), `one` (stakes below 0.50 otherwise: one
-different-vendor reviewer) or `two` (stakes 0.50 or above: two blind different-vendor
-reviewers). `effort`: `low` when stakes are below 0.50, else `high`. Both are null on a REJECT.
+different-vendor reviewer) or `two` (stakes 0.50 or above: the ship gate of blind
+different-vendor reviewers; the `reviewers` field says how many). `effort`: `low` when stakes are below 0.50, else `high`. Both are null on a REJECT.
 The 0.50 threshold reuses the gate's stakes floor and is not measured.
 
 `fo.py route` also applies the review profile (`--profile`, `FO_PROFILE` or `policy.profile`). A
@@ -164,6 +164,13 @@ profile can cap the model tier (after the independence filter) and the `effort`,
 many reviewers a `two` decision gets. Each decision of `fo.py route` then has the keys `profile`,
 `tier_cap`, `reviewers`, `max_rounds` and `fix_floor`. The default profile, `frontier`, caps
 nothing. See [cost.md](cost.md#policy-profiles).
+
+`fo.py triage` sorts the labelled lines of reviewer answers (`FINDING | ...` and `VERDICT | ...`)
+into `fix now`, `owner decision` and `deferred`. It never reads prose: a defect written only in
+prose is outside what triage can see, so the driver still reads every answer. An answer with the
+verdict `request_changes` always gives at least one `fix now` item. A pre-existing finding is
+never in `fix now`. See the
+[pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles).
 
 `fo.py route tasks.json --json` prints the decisions as JSON for code.
 

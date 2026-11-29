@@ -28,16 +28,24 @@ All notable changes to this project are listed here. The format follows
   default timeout and effort; a round above the cap stops before any reviewer starts; at the cap
   one line says that it is the last round.
 - `fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]`: read only, no network. Parses
-  the `FINDING` and `VERDICT` lines of reviewer answers, merges the same `file:line`, and prints
-  `fix now` and `deferred` in fix order. A line with the word FINDING or VERDICT that is not
-  exactly one label line goes to `fix now` as unlabelled; two findings at one line keep both
-  titles.
-- `fo.py lessons run-round --over-cap REASON` (the reason stays on every later `--replace`; a
-  `--note` cannot start with `over cap:`), and one `over the round cap` line in
+  the `FINDING` and `VERDICT` label lines of reviewer answers (prose is never parsed), merges the
+  same `file:line` and origin, and prints `fix now`, `owner decision` (pre-existing blocker or
+  high) and `deferred`. A pre-existing finding is never in `fix now`. A FINDING line that does not
+  parse goes to `fix now` as unlabelled. An answer with the verdict `request_changes` (also one
+  with no VERDICT line) always gives at least one `fix now` item.
+- `fo.py lessons run-round --over-cap REASON` (the Note starts with the marker `[fo:over-cap]`;
+  only that marker counts as a reason, and it stays on every later `--replace`), and one
+  `over the round cap` line in
   `fo.py lessons rounds` (JSON: `max_rounds`, `profile`, `runs_over_cap`, `rounds_over_cap`).
 - `fo.py setup --profile P --max-rounds N --fix-floor F` (optional, never a question), one profile
   select in `fo.py install`, and one policy line in `fo.py doctor`.
 - `fo.py config set SECTION null` is refused: it wrote a file that no command could read.
+- One rule for a flag value in `route`, `review`, `policy`, `triage`, `setup` and
+  `lessons run-round`: `--flag=value` is read as `--flag value`; a flag given twice, a blank value,
+  a value that starts with `--`, and a bare `--` are refused. So `lessons run-round --note " "` is
+  refused now (it cleared the Note before).
+- `fo.py route` reads an exact model id (for example `claude-opus-5-5`) as its roster id
+  (`opus`) for every profile, and counts two spellings of one model as one candidate.
 - No telemetry change: `policy` and `triage` send nothing, and no event gains a field. The
   profile, the round number, the cap and the triage counts are candidates for schema 6 only.
 - `fo.py lessons run-round RUN --round N --reviewer ID --verdict <approve|request_changes|no_verdict>

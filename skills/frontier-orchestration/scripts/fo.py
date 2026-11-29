@@ -25,7 +25,7 @@
     fo.py policy       [--profile P] [--json]
                                           the review policy in effect: profile, round cap, fix floor
     fo.py triage       FILE [FILE ...] [--round N] [--profile P] [--json]
-                                          sort labelled reviewer findings into fix now and deferred
+                                          sort labelled reviewer findings: fix now, owner decision, deferred
     fo.py lessons      <init|recall|add|reinforce|contradict|retire|run-new|run-time|run-round|run-close|
                         rounds|lint> ...
     fo.py config       <show|path|get KEY|set KEY VALUE>
@@ -50,6 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:  # -I drops the script dir; add only this plugin's own folder
     sys.path.insert(0, HERE)
 
+import fo_args  # noqa: E402
 import fo_config  # noqa: E402
 import fo_graph  # noqa: E402
 import fo_jev  # noqa: E402
@@ -175,11 +176,12 @@ exit 0; exit 1 on a bad flag or a config error
   --json                    print the policy as JSON
   -h, --help                show this help and exit""",
     "triage": """usage: fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]
-read 1 to 16 reviewer answer files, parse their FINDING lines (fo.py review --labels asks for
-them), merge the same file:line, and print two lists in fix order: fix now and deferred
-fails closed: a line with the word FINDING or VERDICT that is not exactly one label line, a
-line that starts with a severity and a colon, a missing VERDICT line, or request_changes with
-no FINDING line goes to fix now as unlabelled; read only, no network
+read 1 to 16 reviewer answer files, parse their label lines (a line whose first cell is FINDING
+or VERDICT; fo.py review --labels asks for them; prose is never parsed), merge the same file:line
+and origin, and print three lists: fix now, owner decision (pre-existing blocker or high) and
+deferred. A pre-existing finding is never in fix now. Fails closed: a FINDING line that does not
+parse goes to fix now as unlabelled, and an answer with the verdict request_changes (also one
+with no VERDICT line) always gives at least one fix now item; read only, no network
 exit 0 when every file was read; else exit 1
   FILE                      a reviewer answer file (the reviewer label is its name without .md)
   --round N                 the round number: on the round cap the fix floor is at least high
@@ -297,28 +299,23 @@ def key_instructions(js: dict) -> list:
     return lines
 
 
-def setup_policy_flags(args: list) -> dict:
+SETUP_VALUE_FLAGS = ("--jev", "--jev-url", "--jev-model", "--providers", "--ledger", "--ledger-log", "--telemetry",
+                     "--upgrade-clis", "--profile", "--max-rounds", "--fix-floor")
+
+
+def setup_policy_flags(opts: dict) -> dict:
     """The optional policy flags of setup, checked before anything is asked or written. They are
     not questions: a missing flag never adds a question and never makes setup exit 3."""
     out = {}
-    fo_policy.env_profile(os.environ)  # a bad FO_PROFILE stops setup before anything is written
-    for name in ("--profile", "--max-rounds", "--fix-floor"):
-        if any(a.startswith(name + "=") for a in args):
-            raise SystemExit(f"{name}=VALUE is not read; give {name} VALUE")
-        if fo_policy.flag_value_problem(name, flag(args, name)):
-            raise SystemExit(fo_policy.flag_value_problem(name, flag(args, name)))
-    profile = flag(args, "--profile")
-    if profile is not None:
-        if fo_policy.flag_profile_problem(profile):
-            raise SystemExit(fo_policy.flag_profile_problem(profile))
-        out["profile"] = profile
-    raw = flag(args, "--max-rounds")
+    if opts.get("--profile") is not None:
+        out["profile"] = opts["--profile"]
+    raw = opts.get("--max-rounds")
     if raw is not None:
         n = fo_lessons.parse_whole(raw, 1, fo_policy.MAX_ROUNDS_LIMIT)
         if raw.strip().lower() != "default" and n is None:
             raise SystemExit(f"--max-rounds must be a whole number from 1 to {fo_policy.MAX_ROUNDS_LIMIT}, or default")
         out["max_rounds"] = n
-    floor = flag(args, "--fix-floor")
+    floor = opts.get("--fix-floor")
     if floor is not None:
         if floor.strip().lower() != "default" and floor not in fo_policy.SEVERITIES:
             raise SystemExit("--fix-floor must be blocker, high, medium or low, or default")
@@ -327,11 +324,20 @@ def setup_policy_flags(args: list) -> dict:
 
 
 def cmd_setup(args: list) -> int:
+    try:
+        opts, _ = fo_args.parse(args, SETUP_VALUE_FLAGS, ("--non-interactive",), command="setup", unknown="ignore")
+    except fo_args.ArgError as e:  # before anything is asked or written
+        raise SystemExit(str(e))
+    if fo_policy.flag_profile_problem(opts.get("--profile")):
+        raise SystemExit(fo_policy.flag_profile_problem(opts.get("--profile")))
     data = fo_config.read_file()
-    policy_flags = setup_policy_flags(args)
-    answers = {"--jev": flag(args, "--jev"), "--providers": flag(args, "--providers"),
-               "--telemetry": flag(args, "--telemetry")}
-    interactive = sys.stdin.isatty() and sys.stdout.isatty() and "--non-interactive" not in args
+    # The policy in effect, before any work: a bad FO_PROFILE stops setup here, and a valid
+    # --profile wins over it (as in every command that has the flag).
+    fo_policy.resolve(data, os.environ, opts.get("--profile"))
+    policy_flags = setup_policy_flags(opts)
+    answers = {"--jev": opts.get("--jev"), "--providers": opts.get("--providers"),
+               "--telemetry": opts.get("--telemetry")}
+    interactive = sys.stdin.isatty() and sys.stdout.isatty() and "--non-interactive" not in opts
     already = {"--jev": (data.get("jev") or {}).get("backend"),
                "--providers": ",".join(v for v, p in (data.get("providers") or {}).items() if p.get("enabled", True)) or None,
                "--telemetry": {True: "yes", False: "no"}.get((data.get("telemetry") or {}).get("enabled"))}
@@ -367,10 +373,10 @@ def cmd_setup(args: list) -> int:
             data["jev"] = {"backend": answers["--jev"]}
         else:
             data.setdefault("jev", {})["backend"] = answers["--jev"]  # same engine: keep its settings, record the choice
-    if flag(args, "--jev-url"):
-        data.setdefault("jev", {})["base_url"] = flag(args, "--jev-url")
-    if flag(args, "--jev-model"):
-        data.setdefault("jev", {})["model"] = flag(args, "--jev-model")
+    if opts.get("--jev-url"):
+        data.setdefault("jev", {})["base_url"] = opts.get("--jev-url")
+    if opts.get("--jev-model"):
+        data.setdefault("jev", {})["model"] = opts.get("--jev-model")
     if answers["--providers"]:
         want = {v.strip() for v in answers["--providers"].split(",") if v.strip()}
         bad = want - set(fo_config.VENDORS)
@@ -382,12 +388,12 @@ def cmd_setup(args: list) -> int:
     if answers["--telemetry"]:
         data.setdefault("telemetry", {})["enabled"] = yes(answers["--telemetry"])
         data["telemetry"]["schema"] = fo_telemetry.SCHEMA_VERSION
-    if flag(args, "--ledger"):
-        data.setdefault("ledger", {})["path"] = fo_config.clean_path(flag(args, "--ledger"))
-    if flag(args, "--ledger-log"):
-        data.setdefault("ledger", {})["log"] = fo_config.clean_path(flag(args, "--ledger-log"))
-    if flag(args, "--upgrade-clis"):
-        data.setdefault("refresh", {})["upgrade_clis"] = yes(flag(args, "--upgrade-clis"))
+    if opts.get("--ledger"):
+        data.setdefault("ledger", {})["path"] = fo_config.clean_path(opts.get("--ledger"))
+    if opts.get("--ledger-log"):
+        data.setdefault("ledger", {})["log"] = fo_config.clean_path(opts.get("--ledger-log"))
+    if opts.get("--upgrade-clis"):
+        data.setdefault("refresh", {})["upgrade_clis"] = yes(opts.get("--upgrade-clis"))
     for k, v in policy_flags.items():
         data.setdefault("policy", {})[k] = v
     data["version"] = fo_config.SCHEMA_VERSION
@@ -414,7 +420,7 @@ def cmd_setup(args: list) -> int:
     print(fo_providers.render(resolved, host))
     on, why = fo_telemetry.status(cfg)
     print(f"telemetry: {why}")
-    print(fo_policy.summary_line(fo_policy.resolve(cfg, os.environ)))
+    print(fo_policy.summary_line(fo_policy.resolve(cfg, os.environ, opts.get("--profile"))))
     print(f"next: {fo_config.cli()} doctor --live")
     fo_telemetry.record_setup(fo_telemetry.setup_props(cfg, resolved), cfg)  # only when the values changed
     return 0
@@ -428,6 +434,11 @@ def cmd_doctor(args: list) -> int:
         cfg = fo_config.load()
     except fo_config.ConfigError as e:
         print(f"FAIL config: {e}")
+        return 1
+    try:  # before any check, ping or event: a bad FO_PROFILE stops doctor here
+        pol = fo_policy.resolve(cfg, os.environ)
+    except fo_policy.PolicyError as e:
+        print(f"FAIL policy: {e}")
         return 1
     for key in fo_config.removed_keys():
         notes.append(f"{key} was removed and is ignored (fo.py ask always runs its read-only command); "
@@ -494,12 +505,8 @@ def cmd_doctor(args: list) -> int:
 
     on, why = fo_telemetry.status(cfg)
     print(f"ok   telemetry: {why}")
-    try:
-        pol = fo_policy.resolve(cfg, os.environ)
-        print(f"ok   policy profile {pol['profile']} ({pol['source']}): max rounds {pol['max_rounds']}, "
-              f"fix floor {pol['fix_floor']}, review timeout {pol['knobs']['review_timeout_s']} s")
-    except fo_policy.PolicyError as e:
-        problems.append(f"policy: {e}")
+    print(f"ok   policy profile {pol['profile']} ({pol['source']}): max rounds {pol['max_rounds']}, "
+          f"fix floor {pol['fix_floor']}, review timeout {pol['knobs']['review_timeout_s']} s")
     snap = fo_refresh.load()
     if snap:
         print(f"ok   model snapshot {fo_refresh.age_hours(snap):.1f} h old, {len(snap.get('drift', []))} drift item(s)")
@@ -566,40 +573,24 @@ def read_spec(path: str) -> dict:
     return spec
 
 
-def take_flag(args: list, name: str) -> tuple:
-    """(value or None, args without the flag and its value). A flag value is never a positional.
-    `name=VALUE` and a second `name` are refused (InputError), as fo.py policy and triage do."""
-    if any(a.startswith(name + "=") for a in args):
-        raise InputError(f"{name}=VALUE is not read; give {name} VALUE")
-    if args.count(name) > 1:
-        raise InputError(f"{name} is given more than once")
-    value = flag(args, name)
-    if fo_policy.flag_value_problem(name, value):
-        raise InputError(fo_policy.flag_value_problem(name, value))
-    if value is None:
-        return None, list(args)
-    i = args.index(name)
-    return value, args[:i] + args[i + 2:]
-
-
 def cmd_route(args: list, cfg: dict) -> int:
     roster = fo_route.Roster(fo_config.roster(cfg))
     try:
-        profile, args = take_flag(args, "--profile")
-    except InputError as e:  # bad input: before any file is read, no event
+        opts, rest = fo_args.parse(args, ("--profile",), ("--demo", "--check", "--json"), command="route",
+                                   unknown="ignore")
+    except fo_args.ArgError as e:  # bad input: before any file is read, no event
         err(f"route failed: {e}")
         return 1
-    if fo_policy.flag_profile_problem(profile):
-        err(f"route failed: {fo_policy.flag_profile_problem(profile)}")
+    if fo_policy.flag_profile_problem(opts.get("--profile")):
+        err(f"route failed: {fo_policy.flag_profile_problem(opts.get('--profile'))}")
         return 1
-    pol = fo_policy.resolve(cfg, os.environ, profile)
-    rest = [a for a in args if not a.startswith("--")]
+    pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
     try:
-        spec_file = read_spec(rest[0]) if rest and "--demo" not in args else None
+        spec_file = read_spec(rest[0]) if rest and "--demo" not in opts else None
     except InputError as e:
         err(f"route failed: {e}")
         return 1
-    if "--check" in args:
+    if "--check" in opts:
         spec = spec_file or fo_route.DEMO
         problems = fo_route.self_check(spec, roster) + fo_graph.check(spec)
         for p in problems:
@@ -608,7 +599,7 @@ def cmd_route(args: list, cfg: dict) -> int:
         print(f"roster {len(roster.models)} ids, vendors {', '.join(vendors)}, tasks {len(spec.get('tasks', {}))}: "
               + ("FAIL" if problems else "ok"))
         return 1 if problems else 0
-    if "--demo" in args:
+    if "--demo" in opts:
         spec = fo_route.DEMO
     elif spec_file is not None:
         spec = spec_file
@@ -617,7 +608,7 @@ def cmd_route(args: list, cfg: dict) -> int:
         return 1
     js = fo_config.jev_settings(cfg)
     enabled = fo_providers.configured_vendors(cfg)
-    demo, n = "--demo" in args, len(spec.get("tasks") or {})
+    demo, n = "--demo" in opts, len(spec.get("tasks") or {})
     t0 = time.monotonic()
     try:
         decisions = fo_route.route(spec, roster, js, enabled=enabled, warn=err, policy=pol)
@@ -629,7 +620,7 @@ def cmd_route(args: list, cfg: dict) -> int:
         return 1
     fo_telemetry.record("route", {**fo_telemetry.route_props(decisions, demo, n), "ok": True, "error_kind": "none",
                                   "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
-    if "--json" in args:
+    if "--json" in opts:
         print(json.dumps(decisions, indent=1))
     else:
         print(fo_route.render(decisions) + "\n\n" + fo_policy.route_line(pol))
@@ -675,44 +666,16 @@ def cmd_plan(args: list, cfg: dict) -> int:
 
 # ---------- policy and triage (read only, no telemetry event) ----------
 
-def policy_args(args: list, name: str, value_flags: tuple) -> tuple:
-    """({flag: value}, positionals, json). An unknown flag is refused without echo."""
-    opts, rest, as_json, i = {}, [], False, 0
-    while i < len(args):
-        a = args[i]
-        if a == "--json":
-            as_json = True
-            i += 1
-        elif a in value_flags:
-            if i + 1 >= len(args):
-                raise InputError(f"{name} refused: {a} needs a value")
-            if a in opts:
-                raise InputError(f"{name} refused: {a} is given more than once")
-            if fo_policy.flag_value_problem(a, args[i + 1]):
-                raise InputError(f"{name} refused: {fo_policy.flag_value_problem(a, args[i + 1])}")
-            opts[a] = args[i + 1]
-            i += 2
-        elif a.startswith("--"):
-            raise InputError(f"{name} refused: unknown argument number {i + 1}; run fo.py {name} --help")
-        else:
-            rest.append(a)
-            i += 1
-    if fo_policy.flag_profile_problem(opts.get("--profile")):
-        raise InputError(f"{name} refused: {fo_policy.flag_profile_problem(opts.get('--profile'))}")
-    return opts, rest, as_json
-
-
 def cmd_policy(args: list, cfg: dict) -> int:
     try:
-        opts, rest, as_json = policy_args(args, "policy", ("--profile",))
-        if rest:
-            raise InputError(f"policy refused: unknown argument number {args.index(rest[0]) + 1}; "
-                             "run fo.py policy --help")
-    except InputError as e:  # bad input: one line, exit 1, nothing else
-        err(str(e))
+        opts, _ = fo_args.parse(args, ("--profile",), ("--json",), command="policy", positionals=False)
+        if fo_policy.flag_profile_problem(opts.get("--profile")):
+            raise fo_args.ArgError(fo_policy.flag_profile_problem(opts.get("--profile")))
+    except fo_args.ArgError as e:  # bad input: one line, exit 1, nothing else
+        err(f"policy refused: {e}")
         return 1
     pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
-    print(json.dumps(pol, indent=1) if as_json else fo_policy.render_policy(pol))
+    print(json.dumps(pol, indent=1) if "--json" in opts else fo_policy.render_policy(pol))
     return 0
 
 
@@ -744,17 +707,18 @@ def read_answer(path: str) -> dict:
 
 def cmd_triage(args: list, cfg: dict) -> int:
     try:
-        opts, files, as_json = policy_args(args, "triage", ("--profile", "--round"))
+        opts, files = fo_args.parse(args, ("--profile", "--round"), ("--json",), command="triage")
+        if fo_policy.flag_profile_problem(opts.get("--profile")):
+            raise fo_args.ArgError(fo_policy.flag_profile_problem(opts.get("--profile")))
         if len(files) > MAX_TRIAGE_FILES:
-            raise InputError(f"triage refused: give 1 to {MAX_TRIAGE_FILES} answer files")
+            raise fo_args.ArgError(f"give 1 to {MAX_TRIAGE_FILES} answer files")
         n = None
         if "--round" in opts:
             n = fo_policy.parse_round(opts["--round"])
             if n is None:
-                raise InputError("triage refused: --round must be a whole number of 1 or more "
-                                 f"(at most {fo_policy.MAX_ROUND})")
-    except InputError as e:  # bad input: one line, exit 1, no file is read
-        err(str(e))
+                raise fo_args.ArgError(f"--round must be a whole number of 1 or more (at most {fo_policy.MAX_ROUND})")
+    except fo_args.ArgError as e:  # bad input: one line, exit 1, no file is read
+        err(f"triage refused: {e}")
         return 1
     if not files:
         print(HELP["triage"])
@@ -763,7 +727,7 @@ def cmd_triage(args: list, cfg: dict) -> int:
     result = fo_policy.triage([read_answer(f) for f in files], pol, n)
     if n is not None and fo_policy.round_check(n, pol) == "over":
         err(fo_policy.stop_text(n, pol))
-    print(json.dumps(result, indent=1) if as_json else fo_policy.render_triage(result))
+    print(json.dumps(result, indent=1) if "--json" in opts else fo_policy.render_triage(result))
     return 0 if result["all_read"] else 1
 
 
@@ -828,9 +792,10 @@ def cmd_telemetry(args: list, cfg: dict) -> int:
 def cmd_lessons(args: list, cfg: dict) -> int:
     root, log = fo_config.ledger_paths(cfg)
     fo_lessons.configure(root, log)
-    if args[:1] in (["run-round"], ["rounds"]):  # only these two read the round cap
-        pol = fo_policy.resolve(cfg, os.environ)  # no --profile here: FO_PROFILE or the config
-        fo_lessons.set_round_cap(pol["max_rounds"], pol["profile"])
+    # The round cap: run-round and rounds read it first thing, after their arguments parsed (not
+    # from the argv position). No --profile here: FO_PROFILE or the config. A bad FO_PROFILE stops
+    # them before any work (PolicyError, no event).
+    fo_lessons.configure_policy(lambda: fo_policy.resolve(cfg, os.environ))
     stats = {}
     try:
         code = fo_lessons.main(args, stats) or 0

@@ -181,8 +181,9 @@ POLICY_TEXT_DEFAULT = """policy: profile frontier (from default)
   review timeout: 1800 s
   max rounds: 6 (profile default)
   fix floor: medium (profile default); on the last round: high
-  fix order: introduced, pre-existing; then blocker, high, medium, low
-  pre-existing findings: fixed in the loop only at blocker or high
+  list order: introduced, pre-existing; then blocker, high, medium, low
+  pre-existing findings: never fixed in the loop; blocker or high go to the owner (owner decision)
+  FO_PROFILE applies on top of the config file; fo.py config get and show print the file only
 next: pass --round N to fo.py review; run fo.py triage on the answers
 """
 
@@ -194,8 +195,9 @@ POLICY_TEXT_CHEAP = """policy: profile cheap (from config)
   review timeout: 1800 s
   max rounds: 3 (profile default)
   fix floor: high (profile default); on the last round: high
-  fix order: introduced, pre-existing; then blocker, high, medium, low
-  pre-existing findings: fixed in the loop only at blocker or high
+  list order: introduced, pre-existing; then blocker, high, medium, low
+  pre-existing findings: never fixed in the loop; blocker or high go to the owner (owner decision)
+  FO_PROFILE applies on top of the config file; fo.py config get and show print the file only
 next: pass --round N to fo.py review; run fo.py triage on the answers
 """
 
@@ -283,7 +285,8 @@ class RouteCaps(unittest.TestCase):
         old, reqs_old, _ = self.jev_route(spec, {"a": 0.3}, None)
         new, reqs_new, _ = self.jev_route(spec, {"a": 0.3}, pol("frontier"))
         self.assertEqual((len(reqs_old), len(reqs_new)), (1, 1))
-        self.assertEqual(reqs_old[0]["body"]["questions"], reqs_new[0]["body"]["questions"])
+        # The whole request body (state and questions): the frontier profile sends today's request.
+        self.assertEqual(reqs_old[0]["body"], reqs_new[0]["body"])
         self.assertEqual({k: new["a"][k] for k in old["a"]}, old["a"])
 
     def test_route_json_gains_policy_keys(self):
@@ -320,16 +323,19 @@ class RouteCaps(unittest.TestCase):
             self.assertEqual(p.returncode, 1)
             self.assertEqual(p.stderr.strip(), "route failed: --profile must be cheap, fast or frontier")
 
-    def test_profile_equals_form_and_second_profile_refused(self):
+    def test_profile_equals_form_read_and_second_profile_refused(self):
+        """Ruling R2: `--profile=cheap` is read as `--profile cheap` (round 1 refused it)."""
         with Isolated() as iso:
             with open(os.path.join(iso.home, "spec.json"), "w", encoding="utf-8") as f:
                 json.dump({"tasks": {"t": {"candidates": ["opus", "sonnet"], "verifiable_by_code": "FULLY"}}}, f)
-            for argv, why in ((("--demo", "--profile=cheap"), "--profile=VALUE is not read; give --profile VALUE"),
-                              (("--profile", "cheap", "--profile", "fast", "spec.json"),
-                               "--profile is given more than once")):
-                with self.subTest(argv=argv):
-                    p = run_fo(iso.home, "route", *argv, env_extra={"FO_JEV_BACKEND": "off"})
-                    self.assertEqual((p.returncode, p.stdout, p.stderr.strip()), (1, "", f"route failed: {why}"))
+            env = {"FO_JEV_BACKEND": "off"}
+            eq = run_fo(iso.home, "route", "--demo", "--profile=cheap", "--json", env_extra=env)
+            sp = run_fo(iso.home, "route", "--demo", "--profile", "cheap", "--json", env_extra=env)
+            self.assertEqual((eq.returncode, eq.stdout), (sp.returncode, sp.stdout))
+            self.assertEqual(json.loads(eq.stdout)["repo_sweep"]["profile"], "cheap")
+            p = run_fo(iso.home, "route", "--profile", "cheap", "--profile", "fast", "spec.json", env_extra=env)
+            self.assertEqual((p.returncode, p.stdout, p.stderr.strip()),
+                             (1, "", "route failed: --profile is given more than once"))
 
     def test_cheap_caps_heuristic_low_stakes(self):
         spec = {"tasks": {"t": {"candidates": ["opus", "sonnet"], "verifiable_by_code": "FULLY"}}}
@@ -530,7 +536,8 @@ class RunRoundCap(LedgerBase):
             self.assertIn("over cap: round 7 is above the round cap 6 (profile frontier)", p.stdout)
             self.round(iso.home, 7, "--over-cap", "a second reviewer", "--note", "short", reviewer="gemini")
             notes = self.notes_of(iso.home)
-            self.assertEqual(notes[-2:], ["over cap: the owner asked / once more", "over cap: a second reviewer; short"])
+            self.assertEqual(notes[-2:], ["[fo:over-cap] the owner asked / once more",
+                                          "[fo:over-cap] a second reviewer; short"])
             self.assertIn("Over cap: yes", read_text(self.log(iso.home)))
 
     def test_over_cap_needs_reason(self):
@@ -538,7 +545,7 @@ class RunRoundCap(LedgerBase):
             self.new_run(iso.home)
             p = self.round(iso.home, 7, "--over-cap", "   ", ok=False)
             self.assertEqual(p.returncode, 1)
-            self.assertIn("--over-cap needs a reason", p.stderr)
+            self.assertIn("--over-cap needs a value", p.stderr)
 
     def test_over_cap_refused_within_cap(self):
         with Isolated() as iso:
@@ -555,9 +562,9 @@ class RunRoundCap(LedgerBase):
             self.round(iso.home, 7, "--over-cap", "R")
             p = self.round(iso.home, 7, "--findings", "2", "--replace")
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertEqual(self.notes_of(iso.home)[-1], "over cap: R")
+            self.assertEqual(self.notes_of(iso.home)[-1], "[fo:over-cap] R")
             self.round(iso.home, 7, "--note", "T", "--replace")
-            self.assertEqual(self.notes_of(iso.home)[-1], "over cap: R; T")
+            self.assertEqual(self.notes_of(iso.home)[-1], "[fo:over-cap] R; T")
 
     def test_replace_of_row_without_over_cap_note_is_refused(self):
         with Isolated() as iso:
@@ -582,9 +589,9 @@ class RunRoundCap(LedgerBase):
                 self.round(iso.home, n, *(("--note", f"context {n}") if n > 1 else ()))
             cheap = {"FO_PROFILE": "cheap"}
             self.round(iso.home, 5, "--replace", "--over-cap", "owner ok", env=cheap)
-            self.assertEqual(self.notes_of(iso.home)[-1], "over cap: owner ok; context 5")
+            self.assertEqual(self.notes_of(iso.home)[-1], "[fo:over-cap] owner ok; context 5")
             self.round(iso.home, 4, "--replace", "--over-cap", "owner ok", "--note", "new", env=cheap)
-            self.assertEqual(self.notes_of(iso.home)[-2], "over cap: owner ok; new")
+            self.assertEqual(self.notes_of(iso.home)[-2], "[fo:over-cap] owner ok; new")
 
     def test_cap_follows_profile(self):
         with Isolated() as iso:
@@ -619,7 +626,7 @@ class RunRoundCap(LedgerBase):
             self.new_run(iso.home)
             root = os.path.join(iso.home, ".local", "share", "frontier-orchestration", "ledger")
             fo_lessons.configure(root, os.path.join(root, "log.md"))
-            fo_lessons.set_round_cap(None, None)
+            fo_lessons.configure_policy(None)
             import contextlib
             import io
             with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -829,9 +836,12 @@ class ReviewPolicy(unittest.TestCase):
         self.assertIn("`VERDICT | request_changes`", block)
         for word in fo_policy.SEVERITIES + fo_policy.ORIGINS:
             self.assertIn(word, block)
-        found, bad, _ = fo_policy.parse_answer(block, "x")
-        self.assertEqual(found, [])  # an answer that repeats the block gets unlabelled items (fail closed)
-        self.assertTrue(bad)
+        self.assertEqual(block.splitlines()[-1], "Start no other line with the word FINDING or VERDICT.")
+        # Ruling R1: the template line is ignored and the other lines are prose; with no VERDICT line
+        # the verdict is request_changes, so triage adds its one backstop item.
+        self.assertEqual(fo_policy.parse_answer(block, "x"), ([], [], "request_changes"))
+        d = fo_policy.triage([{"file": "a", "reviewer": "x", "read": True, "text": block, "reason": None}], pol())
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
 
     def test_review_run_keyword_cfg_default(self):
         import contextlib
@@ -870,64 +880,85 @@ class Triage(unittest.TestCase):
         p = run_fo(self.home, "triage", *args, "--json", env_extra=env)
         return p, (json.loads(p.stdout) if p.stdout.startswith("{") else None)
 
-    def test_triage_two_lists_in_fix_order(self):
+    def test_triage_three_lists_in_order(self):
+        """Ruling R1.7: pre-existing findings never go to fix now (round 1 put a pre-existing high there)."""
         a = self.file("a.md", answer(
             "FINDING | medium | introduced | src/b.py:3 | a medium one",
             "FINDING | high | pre-existing | src/old.py:9 | an old high",
             "FINDING | blocker | introduced | src/app.py:40 | a blocker",
             "FINDING | high | introduced | src/app.py:12 | a high one",
+            "FINDING | low | introduced | src/c.py:1 | a low one",
+            "FINDING | medium | pre-existing | src/old.py:2 | an old medium",
             "VERDICT | request_changes"))
         p, d = self.triage(a)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual([(i["severity"], i["origin"], i["file"], i["line"]) for i in d["fix_now"]],
-                         [("blocker", "introduced", "src/app.py", 40), ("high", "introduced", "src/app.py", 12),
-                          ("medium", "introduced", "src/b.py", 3), ("high", "pre-existing", "src/old.py", 9)])
-        self.assertEqual(d["deferred"], [])
+        loc = lambda items: [(i["severity"], i["origin"], i["file"], i["line"]) for i in items]  # noqa: E731
+        self.assertEqual(loc(d["fix_now"]), [("blocker", "introduced", "src/app.py", 40),
+                                             ("high", "introduced", "src/app.py", 12),
+                                             ("medium", "introduced", "src/b.py", 3)])
+        self.assertEqual(loc(d["owner_decision"]), [("high", "pre-existing", "src/old.py", 9)])
+        self.assertEqual(loc(d["deferred"]), [("low", "introduced", "src/c.py", 1),
+                                              ("medium", "pre-existing", "src/old.py", 2)])
         p, d = self.triage(a, env={"FO_CONFIG": self.file("c.json", json.dumps(
             {"policy": {"fix_order": ["pre-existing", "introduced"]}}))})
-        self.assertEqual(d["fix_now"][0]["origin"], "pre-existing")
+        self.assertEqual([i["origin"] for i in d["deferred"]], ["pre-existing", "introduced"])
+        self.assertEqual([i["origin"] for i in d["fix_now"]], ["introduced"] * 3)
 
     def test_triage_merges_same_location(self):
+        """Ruling R1.6: only the same file:line AND origin merge (round 1 merged across origins)."""
         a = self.file("rev-a.md", answer("FINDING | medium | introduced | src/app.py:12 | key misses user", "VERDICT | request_changes"))
         b = self.file("rev-b.md", answer("- FINDING | high | pre-existing | ./src/app.py:12 | cache key wrong",
                                          "VERDICT | request_changes"))
-        p, d = self.triage(a, b)
-        self.assertEqual(len(d["fix_now"]), 1, d)
-        item = d["fix_now"][0]
-        self.assertEqual((item["severity"], item["origin"], item["title"], item["reviewers"]),
-                         ("high", "introduced", "cache key wrong", ["rev-a", "rev-b"]))
+        c = self.file("rev-c.md", answer("FINDING | high | introduced | src/app.py:12 | cache key wrong",
+                                         "VERDICT | request_changes"))
+        p, d = self.triage(a, b, c)
+        labelled = [i for i in d["fix_now"] if not i["unlabelled"]]
+        self.assertEqual(len(labelled), 1, d)
+        item = labelled[0]
+        self.assertEqual((item["severity"], item["origin"], item["titles"], item["reviewers"]),
+                         ("high", "introduced", ["cache key wrong", "key misses user"], ["rev-a", "rev-c"]))
+        self.assertEqual([(i["severity"], i["origin"], i["reviewers"]) for i in d["owner_decision"]],
+                         [("high", "pre-existing", ["rev-b"])])
+        # rev-b asks for changes and gives only a pre-existing item: the backstop (per file) adds one item.
+        self.assertEqual([(i["reviewers"], i["reason"]) for i in d["fix_now"] if i["unlabelled"]],
+                         [(["rev-b"], fo_policy.BACKSTOP)])
 
     def test_triage_floor_by_profile(self):
         a = self.file("a.md", answer("FINDING | medium | introduced | src/app.py:5 | a medium", "VERDICT | request_changes"))
         _, d = self.triage(a)
         self.assertEqual((len(d["fix_now"]), len(d["deferred"]), d["fix_floor"]), (1, 0, "medium"))
         _, d = self.triage(a, "--profile", "cheap")
-        self.assertEqual((len(d["fix_now"]), len(d["deferred"]), d["fix_floor"]), (0, 1, "high"))
+        self.assertEqual(([i["reason"] for i in d["fix_now"]], len(d["deferred"]), d["fix_floor"]),
+                         ([fo_policy.BACKSTOP], 1, "high"))
 
-    def test_triage_preexisting_only_blocker_or_high(self):
+    def test_triage_preexisting_goes_to_the_owner_or_deferred(self):
+        """Ruling R1.7: a pre-existing blocker or high is an owner decision under every floor."""
         a = self.file("a.md", answer("FINDING | medium | pre-existing | src/a.py:1 | old medium",
                                      "FINDING | high | pre-existing | src/a.py:2 | old high",
+                                     "FINDING | blocker | pre-existing | src/a.py:3 | old blocker",
                                      "VERDICT | request_changes"))
         for floor in fo_policy.SEVERITIES:
             with self.subTest(floor=floor):
                 cfg = self.file("c.json", json.dumps({"policy": {"fix_floor": floor}}))
                 _, d = self.triage(a, env={"FO_CONFIG": cfg})
-                self.assertNotIn(1, [i["line"] for i in d["fix_now"]])
-                self.assertEqual([i["line"] for i in d["fix_now"]], [] if floor == "blocker" else [2])
+                self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
+                self.assertEqual([i["line"] for i in d["owner_decision"]], [3, 2])
+                self.assertEqual([i["line"] for i in d["deferred"]], [1])
 
     def test_triage_last_round_floor_high(self):
         a = self.file("a.md", answer("FINDING | medium | introduced | src/a.py:1 | m", "VERDICT | request_changes"))
         _, d = self.triage(a, "--round", "5")
         self.assertEqual(len(d["fix_now"]), 1)
         _, d = self.triage(a, "--round", "6")
-        self.assertEqual((d["last_round"], d["fix_floor"], len(d["fix_now"]), len(d["deferred"])),
-                         (True, "high", 0, 1))
+        self.assertEqual((d["last_round"], d["fix_floor"], [i["reason"] for i in d["fix_now"]], len(d["deferred"])),
+                         (True, "high", [fo_policy.BACKSTOP], 1))
 
     def test_triage_fix_floor_blocker_stays_on_last_round(self):
         a = self.file("a.md", answer("FINDING | high | introduced | src/a.py:1 | h", "VERDICT | request_changes"))
         cfg = self.file("c.json", json.dumps({"policy": {"fix_floor": "blocker"}}))
         _, d = self.triage(a, "--round", "6", env={"FO_CONFIG": cfg})
-        self.assertEqual((d["fix_floor"], len(d["fix_now"]), len(d["deferred"])), ("blocker", 0, 1))
+        self.assertEqual((d["fix_floor"], [i["reason"] for i in d["fix_now"]], len(d["deferred"])),
+                         ("blocker", [fo_policy.BACKSTOP], 1))
         self.assertEqual(fo_policy.effective_floor(pol("frontier", fix_floor="low"), 6), "high")
 
     def test_triage_unparsable_finding_is_unlabelled(self):
@@ -937,37 +968,42 @@ class Triage(unittest.TestCase):
             "FINDING | high | introduced | src/a.py | no line number",
             "FINDING | high | introduced | src/a.py:4",
             "FINDING | high | introduced | src/a.py:5 |  ",
-            "Finding: the cache is wrong",
+            "Finding: the cache is wrong",  # prose (ruling R1.4): its first cell is not the word FINDING
             "FINDING | high | introduced | src/a.py:7 | a good one",
             "VERDICT | request_changes"))
         p, d = self.triage(a)
         reasons = [i["reason"] for i in d["fix_now"] if i["unlabelled"]]
         self.assertEqual(reasons, [f"FINDING line does not parse: {c}"
-                                   for c in ("severity", "origin", "location", "form", "title", "form")])
+                                   for c in ("severity", "origin", "location", "form", "title")])
         self.assertEqual(d["fix_now"][-1]["line"], 7)
-        self.assertEqual(d["unlabelled"], 6)
+        self.assertEqual(d["unlabelled"], 5)
         p = run_fo(self.home, "triage", a)
-        self.assertIn("note: 6 unlabelled items are in fix now", p.stdout)
+        self.assertIn("note: 5 unlabelled items are in fix now", p.stdout)
         self.assertIn('1. unlabelled  a: FINDING line does not parse: severity: "FINDING | major | introduced', p.stdout)
 
     def test_triage_request_changes_without_findings_is_unlabelled(self):
         a = self.file("a.md", answer("I do not like it.", "VERDICT | request_changes"))
         _, d = self.triage(a)
-        self.assertEqual([i["reason"] for i in d["fix_now"]], ["request_changes with no FINDING line"])
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
         ok = self.file("b.md", answer("All good.", "VERDICT | approve"))
         _, d = self.triage(ok)
         self.assertEqual((d["fix_now"], d["unlabelled"], d["files"][0]["verdict"]), ([], 0, "approve"))
 
-    def test_triage_missing_verdict_is_unlabelled(self):
+    def test_triage_missing_verdict_is_request_changes(self):
         a = self.file("a.md", answer("FINDING | low | introduced | src/a.py:1 | nit"))
         _, d = self.triage(a)
-        self.assertEqual([i["reason"] for i in d["fix_now"]], ["no VERDICT line"])
+        self.assertEqual(d["files"][0]["verdict"], "request_changes")
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
         self.assertEqual(len(d["deferred"]), 1)
 
-    def test_triage_bad_verdict_line_is_unlabelled(self):
-        a = self.file("a.md", answer("VERDICT: looks fine", "VERDICT | approve"))
+    def test_triage_bad_verdict_line_is_request_changes(self):
+        a = self.file("a.md", answer("VERDICT | looks fine", "VERDICT | approve"))
         _, d = self.triage(a)
-        self.assertEqual([i["reason"] for i in d["fix_now"]], ["VERDICT line does not parse"])
+        self.assertEqual(d["files"][0]["verdict"], "request_changes")
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
+        prose = self.file("p.md", answer("VERDICT: looks fine", "VERDICT | approve"))  # prose, ruling R1.4
+        _, d = self.triage(prose)
+        self.assertEqual((d["files"][0]["verdict"], d["fix_now"]), ("approve", []))
         b = self.file("b.md", answer("FINDING | high | introduced | src/a.py:1 | x", "VERDICT | approve",
                                      "VERDICT | request_changes"))
         _, d = self.triage(b)
@@ -999,7 +1035,9 @@ class Triage(unittest.TestCase):
                           (31, "box"), (32, "underscores")])
         self.assertEqual((d["unlabelled"], d["files"][0]["verdict"]), (0, "approve"))
 
-    def test_triage_finding_lookalikes_fail_closed(self):
+    def test_triage_lookalikes_are_prose_and_the_backstop_holds(self):
+        """Ruling R1.3/R1.4: a line whose first cell is not FINDING is prose; request_changes still
+        gives one fix-now item (round 1 made each lookalike an unlabelled item)."""
         a = self.file("a.md", answer(
             "FINDING | low | introduced | src/app.py:5 | nit",
             "FINDINGS | blocker | introduced | src/app.py:12 | plural",
@@ -1008,7 +1046,7 @@ class Triage(unittest.TestCase):
             "VERDICT | request_changes"))
         p, d = self.triage(a, "--profile", "cheap")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual([i["reason"] for i in d["fix_now"]], ["FINDING line does not parse: form"] * 3)
+        self.assertEqual([i["reason"] for i in d["fix_now"]], [fo_policy.BACKSTOP])
         self.assertEqual([i["line"] for i in d["deferred"]], [5])
 
     def test_triage_text_strips_control_characters(self):
@@ -1052,7 +1090,8 @@ class Triage(unittest.TestCase):
         a = self.file("a.md", answer("FINDING | high | introduced | src/app.py:12 | t", "VERDICT | request_changes"))
         _, d = self.triage(a, "--round", "3", "--profile", "cheap")
         self.assertEqual(list(d), ["profile", "source", "round", "max_rounds", "last_round", "over_cap", "fix_floor",
-                                   "fix_order", "files", "fix_now", "deferred", "unlabelled", "all_read"])
+                                   "fix_order", "files", "fix_now", "owner_decision", "deferred", "unlabelled",
+                                   "all_read"])
         self.assertEqual(d["files"], [{"file": a, "reviewer": "a", "read": True, "verdict": "request_changes",
                                        "findings": 1, "unlabelled": 0}])
         self.assertEqual(d["fix_now"], [{"severity": "high", "origin": "introduced", "file": "src/app.py", "line": 12,
@@ -1076,6 +1115,7 @@ class Triage(unittest.TestCase):
             '  1. unlabelled  reviewer-b: FINDING line does not parse: severity: "FINDING | major | introduced | src/app.py:1 | x"',
             "  2. high introduced src/app.py:12  The cache key misses the user id  [reviewer-a, reviewer-b]",
             "       also: same",
+            "owner decision (0):",
             "deferred (1):",
             "  1. medium introduced src/app.py:40  A log line is too long  [reviewer-a]",
             "note: 1 unlabelled item is in fix now: read it in the answer file and label it by hand.",
@@ -1172,7 +1212,16 @@ class NoNewTelemetry(unittest.TestCase):
             env = {"FO_TELEMETRY_ENDPOINT": srv.url + "/api/e", "FO_TELEMETRY_KEY": "phc_test"}
             base = ("setup", "--non-interactive", "--jev", "off", "--providers", "claude,codex", "--telemetry", "yes")
             self.assertEqual(run_fo(iso.home, *base, env_extra=env).returncode, 0)
+            # The first setup's event must be audited, sent and marked as accepted (the sender runs
+            # detached): wait for the mark, so the test never passes on zero events or races it.
+            mark = os.path.join(fo_config.state_dir(), fo_telemetry.SETUP_STATE)
+            deadline = time.monotonic() + 30
+            while not os.path.exists(mark) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(os.path.exists(mark), "the first setup event was never accepted")
             n = len(fo_telemetry.read_log())
+            self.assertGreaterEqual(n, 1)
+            self.assertEqual([r["path"] for r in srv.requests].count("/api/e"), 1)
             p = run_fo(iso.home, "setup", "--non-interactive", "--profile", "cheap", "--max-rounds", "4", env_extra=env)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(len(fo_telemetry.read_log()), n, "a setup that changes only the policy sent an event")
@@ -1204,7 +1253,7 @@ class SetupSurface(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             cfg = read_json(os.path.join(iso.home, CONFIG))
             self.assertEqual(cfg["policy"], {"profile": "cheap", "max_rounds": 4, "fix_floor": "blocker"})
-            self.assertIn("policy: profile cheap (config), max rounds 4 (config), fix floor blocker (config)",
+            self.assertIn("policy: profile cheap (flag), max rounds 4 (config), fix floor blocker (config)",
                           p.stdout.splitlines())
             p = run_fo(iso.home, "setup", "--non-interactive", "--max-rounds", "default", "--fix-floor", "default")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
