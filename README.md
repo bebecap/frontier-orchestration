@@ -190,10 +190,14 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    needs an answer written under the label block. Only status `ok` is a verdict. Then
    `FO triage <answer files> --round N`: fix only the `fix now` list, give the `owner decision`
    list to the owner, and write the `deferred` list into the run note. The gate closes when
-   every reviewer of that round approves the same commit. Stop at the round cap (`FO policy`).
+   every reviewer of that round approves the same commit, in a full-scope round. Stop at the round cap (`FO policy`).
    The round cap counts fix rounds: the earlier rounds of the run note with a request_changes
    row; an approve round never counts. With a run note, add `--run RUN` to `FO review`, and pass
-   the fix round K that it prints to `FO triage --round K`.
+   the fix round K that it prints to `FO triage --round K`. Before the build, do one design pass
+   on the spec and triage it. Round 1 has the full scope. Rounds 2 and later are fix rounds with
+   `--scope fix` and one different-vendor reviewer; known residue that the owner accepted goes in
+   `--residue FILE`. A fix round never closes the gate: before ship, one final full-scope round
+   on the final commit closes it (SKILL.md section 8).
 6. Record the run: `FO lessons run-new ...`, `FO lessons run-time RUN --stage <stage> --seconds N`
    per stage, `FO lessons run-round RUN --round N --reviewer <id> --verdict <verdict> --cause <cause>`
    per reviewer per round, then `run-close` and `lint`. Over a week: `FO lessons rounds --since <date>`.

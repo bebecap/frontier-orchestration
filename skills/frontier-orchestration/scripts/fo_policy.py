@@ -2,7 +2,7 @@
 
 A profile is a name (cheap, fast or frontier) for one row of knobs in PROFILES. This module is the
 only copy of that table: fo_config validates the `policy` section with it, fo_route caps the
-model tier and the effort with it, fo_review sets its defaults and the label block with it,
+model tier and the effort with it, fo_review sets its defaults and its fixed prompt blocks with it,
 fo_lessons refuses a round above the cap with it, and fo.py prints it (`fo.py policy`) and sorts
 reviewer findings with it (`fo.py triage`). The docs copy `markdown_table()`, and a test keeps
 them equal.
@@ -79,6 +79,42 @@ Write the severity, the origin, approve and request_changes in lower case.
 Write each label line as plain text, one label per line, with no other text on it: no Markdown
 table, list marker, bold, backticks or quote mark.
 Use the two upper case words only at the start of a label line, never in a title or in other text."""
+
+# The other fixed blocks that fo.py review adds. Each is the only copy, and none has a label word
+# in upper case (a test checks this). fo_review appends them in one order: the packet, the residue
+# (--residue FILE), the fix scope (--scope fix), the severity scale and LABELS_BLOCK, so the "last
+# line of the answer" sentence stays last. SEVERITY_BLOCK and LABELS_BLOCK come with --labels.
+# The blocks go to reviewers of any project, so they use generic words: the packet names the
+# project's own safety rules. PROTECTED is one phrase for the defects that a fix round and the
+# residue list never hide, so the two blocks cannot disagree.
+PROTECTED = ("a defect that relaxes a safety rule that the packet names (for example independence, a refusal "
+             "or an escalation that must happen, a round cap, telemetry or privacy), passes a limit that the "
+             "project sets, or sends data that must not be sent")
+
+SEVERITY_BLOCK = """---
+Use this severity scale in every round.
+high: a real user loses work, data or a real blocker; a safety rule that the packet names is
+relaxed; a limit that the project sets is passed with no reason; data is sent that must not be
+sent; or a normal command crashes or corrupts state.
+A defect that needs a contrived config, which the owner must write by hand and which hurts only
+the owner, is at most medium."""
+
+SCOPE_FIX_BLOCK = """---
+This is a fix round. Review the fix diff that the packet names and the closure list (the earlier
+findings that the fix says it closes). For each item of the closure list, say in prose if the fix
+closes it. Do not search for other defects outside the fix diff.
+In this round, give each finding its origin with the first of these rules that applies. They
+come before the origin words of the label block.
+1. The origin of """ + PROTECTED + """ is introduced, wherever it is.
+2. An item of the closure list that the fix does not close: report it again with the origin
+introduced and its earlier severity, wherever its line is.
+3. A defect in the fix diff: the origin introduced.
+4. A defect that is not on the closure list and not in the fix diff: the origin pre-existing."""
+
+RESIDUE_HEAD = """---
+Known residue, out of scope. The owner knows each item below and accepts it for this change.
+Do not report an item below again, unless this change makes it worse.
+The safety rules come first: always report """ + PROTECTED + """, also when an item below names it."""
 
 SEV_RANK = {s: len(SEVERITIES) - 1 - i for i, s in enumerate(SEVERITIES)}  # blocker 3 ... low 0
 EFFORT_RANK = {e: i for i, e in enumerate(EFFORTS)}

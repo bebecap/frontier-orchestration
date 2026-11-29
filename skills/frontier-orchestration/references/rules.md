@@ -62,7 +62,7 @@ Apply: Reviewing an estimate ledger -> include all delta files that re-price it.
 
 **Ship only when every reviewer of the round approves the same commit.**
 Why: Verdicts flipped between rounds. One reviewer approved a build the other broke. Later rounds kept finding real defects, including one after an approval, in an unsafe follow-up change.
-Apply: The count of reviewers is the `reviewers` value of the route or `fo.py policy`. After every fix round, and after any change made after an approval -> run a new round, up to the round cap. Stop when triage gives an empty `fix now` list and every reviewer of the round approves the same commit.
+Apply: The count of reviewers is the `reviewers` value of the route or `fo.py policy`. After every fix round, and after any change made after an approval -> run a new round, up to the round cap. Stop when triage gives an empty `fix now` list and every reviewer of the round approves the same commit. A `--scope fix` round never closes the gate.
 (x30 runs, ledger id FO-L006)
 
 **Make reviewers label each finding INTRODUCED or PRE-EXISTING.**

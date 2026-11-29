@@ -1,0 +1,434 @@
+"""The loop protocol (Gate B): fixed prompt blocks that `fo.py review` adds, and the recipe.
+
+Every text that `fo.py review` adds is a fixed block from fo_policy, in one order: the packet, the
+known residue (`--residue FILE`), the fix-round scope (`--scope fix`), the severity scale and the
+label block. The severity scale and the label block come with `--labels` (the default). No block
+has a label word in upper case, so an echo of the blocks is prose for triage. The recipe (SKILL.md
+section 8 and references/pipeline.md) says which flags each round uses. Vendor CLIs are fake shell
+scripts; no test calls a real vendor.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import unittest
+
+from helpers import FO, ROOT, SKILL, Isolated, Server, read_text, run_fo
+from test_policy import RUN, LedgerBase, ReviewBox, events, pol
+
+import fo_policy
+import fo_review
+import fo_telemetry
+
+BLOCKS = {"SEVERITY_BLOCK": fo_policy.SEVERITY_BLOCK, "SCOPE_FIX_BLOCK": fo_policy.SCOPE_FIX_BLOCK,
+          "RESIDUE_HEAD": fo_policy.RESIDUE_HEAD}
+CLASSES = ("independence", "refusal", "escalation", "round cap", "telemetry", "privacy")
+PACKET = "the packet\nline two\n"
+
+
+def flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def tail(packet: str, *blocks: str) -> str:
+    return packet.rstrip("\n") + "\n\n" + "\n\n".join(blocks) + "\n"
+
+
+def write(box, name: str, data) -> str:
+    path = os.path.join(box.home, name)
+    with open(path, "wb") as f:
+        f.write(data.encode("utf-8") if isinstance(data, str) else data)
+    return path
+
+
+def answer_file(text: str) -> dict:
+    return {"file": "a", "reviewer": "r", "read": True, "text": text, "reason": None}
+
+
+class Blocks(unittest.TestCase):
+    def test_new_block_constants(self):
+        for name, block in BLOCKS.items():
+            with self.subTest(block=name):
+                self.assertFalse(any(w in block for w in fo_policy.LABEL_WORDS))
+                self.assertEqual(fo_policy.parse_answer(block, "x"), ([], [], "request_changes"))
+                self.assertTrue(block.startswith("---\n"))
+                self.assertFalse(block.endswith("\n"))
+        sev = flat(fo_policy.SEVERITY_BLOCK)
+        self.assertIn("high:", sev)
+        self.assertIn("at most medium", sev)
+        fix = flat(fo_policy.SCOPE_FIX_BLOCK)
+        for word in ("fix diff", "closure list", "pre-existing", "introduced", "safety rule"):
+            self.assertIn(word, fix)
+        self.assertIn("out of scope", flat(fo_policy.RESIDUE_HEAD))
+
+    def test_scope_fix_origin_cases(self):
+        """Ruling: an open closure item is introduced again with its earlier severity, wherever it
+        is; only a defect that is neither on the closure list nor in the fix diff is pre-existing;
+        a protected class is introduced everywhere."""
+        fix = flat(fo_policy.SCOPE_FIX_BLOCK)
+        self.assertIn("An item of the closure list that the fix does not close: report it again with the origin "
+                      "introduced and its earlier severity, wherever its line is.", fix)
+        self.assertIn("A defect in the fix diff: the origin introduced.", fix)
+        self.assertIn("A defect that is not on the closure list and not in the fix diff: the origin pre-existing.",
+                      fix)
+        self.assertIn(f"The origin of {fo_policy.PROTECTED} is introduced, wherever it is.", fix)
+        # The protected rule comes first, so no later rule can make a protected defect pre-existing.
+        self.assertLess(fix.index("1. The origin of"), fix.index("2. An item of the closure list"))
+        self.assertLess(fix.index("2. An item of the closure list"), fix.index("4. A defect that is not on"))
+        self.assertNotIn('"this change" means the fix diff', fix)  # it would make an open closure item old
+
+    def test_residue_never_hides_a_protected_class(self):
+        """Ruling: the protected classes win over the residue list; one phrase in both blocks."""
+        res, fix = flat(fo_policy.RESIDUE_HEAD), flat(fo_policy.SCOPE_FIX_BLOCK)
+        for word in CLASSES:
+            with self.subTest(word=word):
+                self.assertIn(word, fo_policy.PROTECTED)
+        self.assertIn(fo_policy.PROTECTED, res)
+        self.assertIn(fo_policy.PROTECTED, fix)
+        self.assertIn(f"The safety rules come first: always report {fo_policy.PROTECTED}, also when an item "
+                      "below names it.", res)
+        self.assertLess(res.index("Do not report an item below again"), res.index("The safety rules come first"))
+
+
+class Prompt(unittest.TestCase):
+    def stdin_of(self, *flags, packet=PACKET, box=None):
+        own = box is None
+        box = box or ReviewBox()
+        try:
+            p = box.run("--reviewers", "codex:m1", "--prompt", packet, *flags)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            return box.stdin("m1"), p
+        finally:
+            if own:
+                box.__exit__()
+
+    def test_default_prompt_has_severity_then_labels(self):
+        want = tail(PACKET, fo_policy.SEVERITY_BLOCK, fo_policy.LABELS_BLOCK)
+        for flags in ((), ("--round", "1"), ("--round", "6"), ("--labels",)):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.stdin_of(*flags)[0], want)
+
+    def test_scope_full_changes_nothing(self):
+        with ReviewBox() as a, ReviewBox() as b:
+            pa = a.run("--reviewers", "codex:m1", "--prompt", PACKET, "--json")
+            pb = b.run("--reviewers", "codex:m1", "--prompt", PACKET, "--json", "--scope", "full")
+            self.assertEqual((pa.returncode, pb.returncode), (0, 0), pb.stderr)
+            self.assertEqual(a.stdin("m1"), b.stdin("m1"))
+            self.assertEqual((pa.stderr, pb.stderr), ("", ""))
+            import json
+            self.assertEqual(sorted(json.loads(pa.stdout)), sorted(json.loads(pb.stdout)))
+
+    def test_block_order(self):
+        sev, lab = fo_policy.SEVERITY_BLOCK, fo_policy.LABELS_BLOCK
+        self.assertEqual(self.stdin_of("--scope", "fix")[0], tail(PACKET, fo_policy.SCOPE_FIX_BLOCK, sev, lab))
+        with ReviewBox() as box:
+            write(box, "residue.md", "- item one, a.py:3\n- item two\n\n")
+            got = self.stdin_of("--scope", "fix", "--residue", "residue.md", box=box)[0]
+            residue = fo_policy.RESIDUE_HEAD + "\n" + "- item one, a.py:3\n- item two"
+            self.assertEqual(got, tail(PACKET, residue, fo_policy.SCOPE_FIX_BLOCK, sev, lab))
+
+    def test_residue_reaches_a_full_scope_review(self):
+        """Design finding: a default full-scope review must not drop the residue."""
+        for flags in ((), ("--scope", "full")):
+            with self.subTest(flags=flags), ReviewBox() as box:
+                write(box, "residue.md", "known: the old cache is slow\n")
+                got = self.stdin_of("--residue", "residue.md", *flags, box=box)[0]
+                self.assertEqual(got, tail(PACKET, fo_policy.RESIDUE_HEAD + "\nknown: the old cache is slow",
+                                           fo_policy.SEVERITY_BLOCK, fo_policy.LABELS_BLOCK))
+
+    def test_no_labels_still_sends_the_packet_unchanged(self):
+        for flags in (("--no-labels",), ("--no-labels", "--scope", "full")):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.stdin_of(*flags)[0], PACKET)
+
+
+class Refusals(unittest.TestCase):
+    def refused(self, box, *flags, want: str):
+        p = box.run("--reviewers", "codex:m1", "--prompt", "x", *flags)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(p.stderr, f"review refused: {want}\n")
+        self.assertFalse(box.ran(), "a reviewer started")
+
+    def test_scope_bad_value_refused(self):
+        with ReviewBox() as box:
+            for value in ("partial", "FIX", "fix "):
+                with self.subTest(value=value):
+                    self.refused(box, "--scope", value, want="--scope must be full or fix")
+
+    def test_no_labels_with_residue_or_scope_fix_refused(self):
+        want = "--no-labels sends the prompt unchanged: do not give it with --residue or --scope fix"
+        with ReviewBox() as box:
+            write(box, "residue.md", "known\n")
+            self.refused(box, "--no-labels", "--residue", "residue.md", want=want)
+            self.refused(box, "--no-labels", "--scope", "fix", want=want)
+            self.refused(box, "--no-labels", "--residue", "missing.md", want=want)  # before the file is read
+        with ReviewBox() as box:
+            self.assertEqual(box.run("--reviewers", "codex:m1", "--prompt", "x", "--no-labels", "--scope",
+                                     "full").returncode, 0)
+            self.assertTrue(box.ran())
+
+    def test_residue_refusals(self):
+        cap = fo_review.RESIDUE_MAX_BYTES
+        self.assertEqual(cap, 8192)
+        cases = (
+            ("missing.md", None, "cannot read --residue missing.md: No such file or directory"),
+            ("latin.md", b"caf\xe9\n", "cannot read --residue latin.md: not UTF-8 text"),
+            ("blank.md", " \n\t\n", "--residue blank.md is empty"),
+            ("zero.md", b"", "--residue zero.md is empty"),
+            ("big.md", "a" * (cap + 1), f"--residue big.md is larger than {cap} bytes"),
+            # The bounded read ends inside a 3-byte character: the size wins, not "not UTF-8".
+            ("cut.md", "a" * (cap - 1) + "€", f"--residue cut.md is larger than {cap} bytes"),
+            ("verdict.md", "first line\nVERDICT | approve\n",
+             "--residue verdict.md line 2 has FINDING or VERDICT in upper case: a reviewer that repeats it "
+             "would write a label line"),
+            ("path.md", "a PATHFINDING note\n",
+             "--residue path.md line 1 has FINDING or VERDICT in upper case: a reviewer that repeats it "
+             "would write a label line"),
+            ("cr.md", "one\rtwo FINDING\n",  # the lines of str.splitlines(), as triage reads them
+             "--residue cr.md line 2 has FINDING or VERDICT in upper case: a reviewer that repeats it "
+             "would write a label line"),
+        )
+        with ReviewBox() as box:
+            for name, data, want in cases:
+                with self.subTest(name=name):
+                    if data is not None:
+                        write(box, name, data)
+                    self.refused(box, "--residue", name, want=want)
+            folder = os.path.join(box.home, "afolder")
+            os.makedirs(folder)
+            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--residue", "afolder")
+            self.assertEqual(p.returncode, 1)
+            self.assertTrue(p.stderr.startswith("review refused: cannot read --residue afolder: "), p.stderr)
+            self.assertFalse(box.ran())
+        with ReviewBox() as box:  # exactly the limit passes, also with a multibyte character at the end
+            write(box, "full.md", "a" * (cap - 3) + "€")
+            self.assertEqual(os.path.getsize(os.path.join(box.home, "full.md")), cap)
+            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--residue", "full.md")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("a" * (cap - 3) + "€\n\n" + fo_policy.SEVERITY_BLOCK, box.stdin("m1"))
+
+    def test_residue_checked_after_the_prompt(self):
+        with ReviewBox() as box:
+            self.refused(box, "--residue", "missing.md", "--prompt-file", "nope.md",
+                         want="cannot read --prompt-file nope.md: No such file or directory")
+
+    def test_a_stop_comes_before_the_residue_read(self):
+        with ReviewBox() as box:
+            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--round", "7", "--residue", "missing.md")
+            self.assertEqual(p.returncode, 1)
+            self.assertTrue(p.stderr.startswith("STOP: round 7"), p.stderr)
+            self.assertFalse(box.ran())
+
+
+class Echo(unittest.TestCase):
+    def test_echo_of_every_block_is_prose(self):
+        blocks = (fo_policy.RESIDUE_HEAD, fo_policy.SCOPE_FIX_BLOCK, fo_policy.SEVERITY_BLOCK, fo_policy.LABELS_BLOCK)
+        text = "\n".join(blocks + blocks + ("VERDICT | approve",))
+        d = fo_policy.triage([answer_file(text)], pol())
+        self.assertEqual((d["fix_now"], d["unlabelled"], d["files"][0]["verdict"]), ([], 0, "approve"))
+
+    def test_echo_of_an_assembled_fix_packet_reopens_nothing(self):
+        """Design finding: the closure list is prose (a plain sentence with its location), so a
+        reviewer that echoes the whole fix packet and approves gives zero findings."""
+        closure = ("Closure list:\n"
+                   "- The cache key ignored the user id at app/cache.py:41. The fix adds the id to the key.\n"
+                   "- A refusal sent an event at app/cli.py:88. The fix moves the check before the send.\n")
+        residue = "- The old importer is slow on large files (owner accepted).\n"
+        packet = "Fix diff: base abc123 to def456.\n" + closure
+        with ReviewBox() as box:
+            write(box, "residue.md", residue)
+            p = box.run("--reviewers", "codex:m1", "--prompt", packet, "--scope", "fix", "--residue", "residue.md",
+                        "--round", "2")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            prompt = box.stdin("m1")
+        self.assertIn(closure.rstrip("\n"), prompt)
+        d = fo_policy.triage([answer_file(prompt + "\nEach closure item is closed.\n" + prompt + "VERDICT | approve\n")],
+                             pol(), round_n=2)
+        self.assertEqual((d["files"][0]["findings"], d["fix_now"], d["owner_decision"], d["deferred"],
+                          d["unlabelled"], d["files"][0]["verdict"]), (0, [], [], [], 0, "approve"))
+        # The control: a closure entry copied as a label line reopens the gate on an echo.
+        copied = packet + "FINDING | blocker | introduced | app/cache.py:41 | key ignores the user id\n"
+        d = fo_policy.triage([answer_file(copied + "VERDICT | approve\n")], pol(), round_n=2)
+        self.assertEqual([i["file"] for i in d["fix_now"]], ["app/cache.py"])
+
+
+class Telemetry(unittest.TestCase):
+    def send(self, *flags):
+        """A real review with telemetry on, to a loopback sink: (exit, audit log, collector rows)."""
+        with Isolated() as iso, Server(lambda p, b, h: (204, {})) as srv:
+            box = ReviewBox()
+            try:
+                env = dict(box.env, FO_TELEMETRY_ENDPOINT=srv.url + "/api/e", FO_TELEMETRY_KEY="phc_test")
+                env.pop("FO_TELEMETRY_DEBUG", None)
+                self.assertEqual(run_fo(box.home, "telemetry", "on", env_extra=env).returncode, 0)
+                write(box, "residue.md", "known: the old cache is slow\n")
+                write(box, "bad.md", "VERDICT | approve\n")
+                p = box.run(*flags, env=env)
+                deadline = time.time() + 8
+                while p.returncode == 0 and not srv.requests and time.time() < deadline:
+                    time.sleep(0.05)  # the sender is detached
+                time.sleep(0.5)
+                os.environ["HOME"] = box.home
+                log = fo_telemetry.read_log()
+                return p, log, list(srv.requests)
+            finally:
+                box.__exit__()
+
+    def test_review_event_unchanged_with_new_flags(self):
+        base = ["--reviewers", "codex:m1", "--prompt", "x", "--round", "2"]
+        p0, log0, sent0 = self.send(*base)
+        p1, log1, sent1 = self.send(*base, "--scope", "fix", "--residue", "residue.md")
+        self.assertEqual((p0.returncode, p1.returncode), (0, 0), p1.stderr)
+        self.assertEqual(([e["event"] for e in log0], [e["event"] for e in log1]), (["fo_review"], ["fo_review"]))
+        self.assertEqual(([r["body"]["event"] for r in sent0], [r["body"]["event"] for r in sent1]),
+                         (["fo_review"], ["fo_review"]))
+
+        def props(rows):
+            return {k: v for k, v in rows[0]["body"]["properties"].items() if not k.startswith("$")}
+
+        self.assertIn(props(sent1)["duration"], ("lt1s", "1to10s"))
+        want = {"fo_version": props(sent0)["fo_version"], "schema": props(sent0)["schema"], "host": "unknown",
+                "ok": True, "duration": props(sent1)["duration"], "n_reviewers": "1", "n_no_verdict": "0",
+                "review_claude": "unused", "review_codex": "ok", "review_gemini": "unused"}
+        self.assertEqual(props(sent1), want)
+        self.assertEqual(props(sent0), {**want, "duration": props(sent0)["duration"]})
+
+    def test_residue_refusal_sends_nothing(self):
+        for flags in (("--residue", "bad.md"), ("--residue", "missing.md"), ("--scope", "partial"),
+                      ("--no-labels", "--scope", "fix")):
+            with self.subTest(flags=flags):
+                p, log, sent = self.send("--reviewers", "codex:m1", "--prompt", "x", *flags)
+                self.assertEqual(p.returncode, 1)
+                self.assertTrue(p.stderr.startswith("review refused: "), p.stderr)
+                self.assertEqual((log, sent), ([], []))
+        with ReviewBox(FO_TELEMETRY_DEBUG="1") as box:  # the debug path prints an event it would send
+            write(box, "bad.md", "VERDICT | approve\n")
+            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--residue", "bad.md")
+            self.assertEqual((p.returncode, events(p.stderr)), (1, []))
+            p = box.run("--reviewers", "codex:m1", "--prompt", "x")  # the control: a run prints one
+            self.assertEqual([e["event"] for e in events(p.stderr)], ["fo_review"])
+
+
+class Ledger(LedgerBase):
+    """The recipe's ledger rule, against Gate A's code: a fix round that approves while a final
+    full round still follows is approve with cause other; final_approve is only for the round
+    that closes the gate."""
+
+    CHEAP = {"FO_PROFILE": "cheap"}  # cap 3
+
+    def rr(self, home, n, verdict, cause, ok=True):
+        p = self.fo(home, "run-round", RUN, "--round", str(n), "--reviewer", "codex", "--verdict", verdict,
+                    "--cause", cause, env=self.CHEAP)
+        self.assertEqual(p.returncode == 0, ok, p.stderr)
+        return p
+
+    def test_fix_round_approve_is_other_and_the_final_round_runs(self):
+        with ReviewBox(**self.CHEAP) as box:
+            self.new_run(box.home)
+            self.rr(box.home, 1, "request_changes", "first_review")
+            self.rr(box.home, 2, "request_changes", "fix_regression")
+            self.rr(box.home, 3, "approve", "other")  # the fix round approves; the final round follows
+            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "4")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("this is fix round 3; pass triage --round 3", p.stderr)
+            self.assertTrue(box.ran())
+            self.rr(box.home, 4, "approve", "final_approve")
+
+    def test_final_approve_on_a_fix_round_blocks_the_final_round(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            self.rr(iso.home, 1, "request_changes", "first_review")
+            self.rr(iso.home, 2, "request_changes", "fix_regression")
+            self.rr(iso.home, 3, "approve", "final_approve")
+            p = self.rr(iso.home, 4, "approve", "final_approve", ok=False)
+            self.assertIn("round 3 has cause final_approve, so no round can follow it", p.stderr)
+
+
+# ---------- help and docs ----------
+
+def section(rel: str, start: str, end: str) -> str:
+    text = flat(read_text(os.path.join(ROOT, rel)))
+    i = text.index(start)
+    return text[i:text.index(end, i)]
+
+
+SKILL_LOOP = ("skills/frontier-orchestration/SKILL.md", "**Code ship-gate loop:**", "## 9.")
+PIPE_LOOP = ("skills/frontier-orchestration/references/pipeline.md", "## Code ship-gate loop", "## Policy profiles")
+PIPE_GRAPH = ("skills/frontier-orchestration/references/pipeline.md", "## Parallel feature graph",
+              "Research behind the shape")
+
+
+class HelpAndDocs(unittest.TestCase):
+    def test_help_names_scope_and_residue(self):
+        import fo
+        HELP, USAGE = fo.HELP, fo.__doc__
+        help_ = flat(HELP["review"])
+        for text in ("--scope full|fix", "full (default): review the whole change", "--residue FILE",
+                     "at most 8192 bytes", "add the severity scale and the finding label block (default)",
+                     "send the prompt unchanged (not with --residue or --scope fix)"):
+            self.assertIn(text, help_)
+        self.assertIn("[--scope full|fix] [--residue FILE] [--labels | --no-labels]", flat(USAGE))
+        for flag in ("--scope", "--residue"):
+            self.assertIn(flag, fo_review.VALUE_FLAGS)
+
+    def test_loop_docs_name_the_protocol(self):
+        for where in (SKILL_LOOP, PIPE_LOOP):
+            loop = section(*where)
+            with self.subTest(path=where[0]):
+                for text in ("--scope fix", "design pass", "final full-scope round", "never closes the gate",
+                             "not measured", "about 500 changed lines", "ONE different-vendor reviewer",
+                             "the `effort` field of the route", "--residue FILE",
+                             "every reviewer of that round approves the same commit"):
+                    self.assertIn(text, loop)
+                # Design pass: a completion condition, and no round of the loop.
+                self.assertIn("run fo.py triage on its answers and resolve every `fix now` item in the spec, or "
+                              "record a ruling against it, before the build starts", loop)
+                # Closure list and residue are prose; only owner-accepted items are residue.
+                self.assertIn("Write each closure entry as a plain sentence with its location; never copy a label "
+                              "line or a verdict line", loop)
+                self.assertIn("only items that the owner accepted", loop)
+                # The final round covers the whole gate and carries the open backlog.
+                self.assertIn("from the original base of the gate to the final commit", loop)
+                self.assertIn("each backlog item at blocker or high that is not resolved", loop)
+                # The ledger: a clean fix round is approve + other; final_approve closes the gate.
+                self.assertIn("verdict approve and cause other", loop)
+                self.assertIn("cause final_approve only for the round that closes the gate", loop)
+                # The three numbers, together.
+                self.assertIn("fo.py review --scope fix --run RUN --round N (N: the ledger round), fo.py triage "
+                              "--round K (K: the fix round that review prints), fo.py lessons run-round RUN "
+                              "--round N", loop)
+                self.assertIn("review `tests` (0 reviewers)", loop)
+                self.assertLess(loop.index("design pass"), loop.index("--scope fix"))
+                self.assertLess(loop.index("--scope fix"), loop.index("final full-scope round"))
+        graph = section(*PIPE_GRAPH)
+        self.assertIn("tests -> run the check, no model review: no design pass and no model rounds", graph)
+        self.assertIn("--scope fix", graph)
+        self.assertIn("final full-scope round", graph)
+        # The close rule says where it applies: only a full-scope round closes the gate.
+        skill = flat(read_text(os.path.join(SKILL, "SKILL.md")))
+        self.assertIn("The gate closes when every reviewer of that round approves the same commit, in a "
+                      "full-scope round: a `--scope fix` round never closes the gate (§8).", skill)
+        self.assertNotIn("into the run note as the residue", skill)  # residue is only what the owner accepted
+        self.assertIn("closes when every reviewer of that round approves the same commit, in a full-scope round; "
+                      "a `--scope fix` round never closes the gate.",
+                      flat(read_text(os.path.join(SKILL, "references", "providers.md"))))
+        self.assertIn("every reviewer of that round approves the same commit, in a full-scope round.",
+                      flat(read_text(os.path.join(ROOT, "README.md"))))
+        rules = flat(read_text(os.path.join(SKILL, "references", "rules.md")))
+        self.assertIn("every reviewer of the round approves the same commit. A `--scope fix` round never closes "
+                      "the gate.", rules)
+        ledger = flat(read_text(os.path.join(SKILL, "references", "ledger.md")))
+        self.assertIn("A fix round (`fo.py review --scope fix`) in which every reviewer approves, while a final "
+                      "full-scope round still follows, gets verdict `approve` and cause `other`. `final_approve` "
+                      "is only for the round that closes the gate", ledger)
+        for rel in ("README.md", "skills/frontier-orchestration/references/providers.md", "docs/providers.md",
+                    "CHANGELOG.md"):
+            with self.subTest(path=rel):
+                text = flat(read_text(os.path.join(ROOT, rel)))
+                self.assertIn("--scope fix", text)
+                self.assertIn("--residue FILE", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

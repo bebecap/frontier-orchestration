@@ -153,6 +153,10 @@ Rules (`run-round` refuses a row that breaks one; `lint` reports a hand edit tha
   round finds defects that you then fix, use the cause of those defects.
 - `refuted_only`: no row of the round has a held finding.
 
+A fix round (`fo.py review --scope fix`) in which every reviewer approves, while a final
+full-scope round still follows, gets verdict `approve` and cause `other`. `final_approve` is only
+for the round that closes the gate: `run-round` refuses every round after a `final_approve` round.
+
 Avoidable causes: `fix_regression`, `incomplete_fix`, `same_class`, `packet_error`, `no_verdict`.
 A round is avoidable when its cause is one of them. A round with only `no_verdict` rows has cause
 `no_verdict`.

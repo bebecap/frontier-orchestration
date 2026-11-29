@@ -139,6 +139,18 @@ All notable changes to this project are listed here. The format follows
   driver's own count, as before. The last-round line now says "the last fix round".
 - `fo.py review` adds the finding label block to every reviewer prompt by default. `--no-labels`
   sends the prompt unchanged.
+- The loop protocol. `fo.py review` adds only fixed blocks, in one order: the packet, the known
+  residue, the fix scope, a severity scale and the label block. `--labels` (the default) now also
+  adds the severity scale before the label block. `--scope full|fix` (default `full`, which adds
+  nothing): `fix` adds a block that limits the review to the fix diff and the closure list. An open
+  closure item comes back as introduced, and a defect that relaxes a safety rule of the packet is
+  introduced at any place. `--residue FILE` adds the file (UTF-8, at most 8192 bytes, no line with
+  FINDING or VERDICT in upper case) as known residue that is out of scope; the safety rules still
+  come first. `--no-labels` with `--residue` or `--scope fix` is refused. No new command, config
+  key or telemetry field. The recipe in SKILL.md section 8 and `references/pipeline.md`: one design
+  pass on the spec before the build, one feature per gate, round 1 at full scope, fix rounds with
+  `--scope fix` and one reviewer, and one final full-scope round on the final commit, which is the
+  only round that closes the gate.
 - `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
   Every listed reviewer still runs.
 - Telemetry schema 5 (was 4). Every sent property is now a closed list: a name from a fixed list, a

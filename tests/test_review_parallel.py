@@ -124,8 +124,8 @@ class ReviewParallel(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         a = read_text(os.path.join(self.box.marks, "m1.stdin"))
         b = read_text(os.path.join(self.box.marks, "m2.stdin"))
-        # The label block (fo.py review --labels, the default) goes after the packet.
-        self.assertEqual(a, "the packet\nline two\n\n" + fo_policy.LABELS_BLOCK + "\n")
+        # The severity scale and the label block (fo.py review --labels, the default) go after the packet.
+        self.assertEqual(a, "the packet\nline two\n\n" + fo_policy.SEVERITY_BLOCK + "\n\n" + fo_policy.LABELS_BLOCK + "\n")
         self.assertEqual(a, b)
         p = self.box.run("--reviewers", "codex:m3", "--prompt-file", "packet.md", "--no-labels")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

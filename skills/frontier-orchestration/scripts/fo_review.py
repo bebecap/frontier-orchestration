@@ -13,8 +13,10 @@ the end. No reviewer sees another's answer. A reviewer of the producer's own ven
 as the independent review; that rule stays the caller's duty.
 
 The review policy (fo_policy) sets the default timeout and effort, checks --round against the
-round cap before any child starts, and adds the finding label block to the prompt (--labels, the
-default). Without --run, --round N is the driver's own count. With --run RUN, the cap counts the
+round cap before any child starts, and adds its fixed blocks to the prompt, in one order: the
+known residue (--residue FILE), the fix-round scope (--scope fix), then the severity scale and the
+finding label block (--labels, the default). The driver picks the blocks with flags; nothing reads
+the answer differently. Without --run, --round N is the driver's own count. With --run RUN, the cap counts the
 fix rounds of that run note before round N (fo_lessons.fix_rounds_of, read only, no lock): a
 snapshot, so record every row of the earlier rounds first; run-round checks again under the lock.
 It never drops a reviewer that the caller listed: it only advises a count on stderr.
@@ -48,8 +50,9 @@ POLL_S = 0.05
 # last guard for a child that hangs anyway; it is not the review timeout.
 PARENT_MARGIN_S = 60
 STOP_GRACE_S = 10
+RESIDUE_MAX_BYTES = 8192
 VALUE_FLAGS = ("--reviewers", "--prompt-file", "--prompt", "--cwd", "--effort", "--timeout", "--out-dir",
-               "--profile", "--round", "--over-cap", "--run")
+               "--profile", "--round", "--over-cap", "--run", "--scope", "--residue")
 BOOL_FLAGS = ("--json", "--labels", "--no-labels")
 
 
@@ -115,12 +118,41 @@ def read_prompt(opts: dict) -> str:
     return prompt
 
 
+def read_residue(path: str) -> str:
+    """The text of --residue FILE. The same bounded read as an answer file: at most the limit plus
+    one byte, binary, and the size check before the decode. A line with a label word is refused: a
+    reviewer that repeats it would write a label line (an echoed verdict line alone can approve)."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(RESIDUE_MAX_BYTES + 1)
+    except OSError as e:
+        raise Refused(f"cannot read --residue {path}: {e.strerror or type(e).__name__}")
+    if len(raw) > RESIDUE_MAX_BYTES:
+        raise Refused(f"--residue {path} is larger than {RESIDUE_MAX_BYTES} bytes")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refused(f"cannot read --residue {path}: not UTF-8 text")
+    if not text.strip():
+        raise Refused(f"--residue {path} is empty")
+    for n, line in enumerate(text.splitlines(), 1):  # the lines that triage reads
+        if any(w in line for w in fo_policy.LABEL_WORDS):
+            raise Refused(f"--residue {path} line {n} has FINDING or VERDICT in upper case: a reviewer that "
+                          "repeats it would write a label line")
+    return text
+
+
 def policy_checks(opts: dict, plan: dict, cfg: dict) -> dict:
     """The profile, the round cap and the label flags. Returns the policy in effect. The stderr
     lines it wants go to plan["notices"]; they print only after every check passed."""
     if opts["--labels"] and opts["--no-labels"]:
         raise Refused("--labels and --no-labels cannot both be given")
     plan["labels"] = not opts["--no-labels"]
+    plan["scope"] = opts.get("--scope", "full")
+    if plan["scope"] not in ("full", "fix"):
+        raise Refused("--scope must be full or fix")
+    if not plan["labels"] and (opts.get("--residue") is not None or plan["scope"] == "fix"):
+        raise Refused("--no-labels sends the prompt unchanged: do not give it with --residue or --scope fix")
     why = fo_policy.flag_profile_problem(opts.get("--profile"))
     if why:
         raise Refused(why)
@@ -209,8 +241,15 @@ def check(opts: dict, cfg: dict | None = None) -> dict:
             raise Refused(f"--out-dir {out_dir} {why}")
     plan["out_dir"] = out_dir
     prompt = read_prompt(opts)
+    blocks = []  # the one order: residue, fix scope, severity, labels (the labels block stays last)
+    if opts.get("--residue") is not None:
+        blocks.append(fo_policy.RESIDUE_HEAD + "\n" + read_residue(opts["--residue"]).rstrip("\n"))
+    if plan["scope"] == "fix":
+        blocks.append(fo_policy.SCOPE_FIX_BLOCK)
     if plan["labels"]:
-        prompt = prompt.rstrip("\n") + "\n\n" + fo_policy.LABELS_BLOCK + "\n"
+        blocks += [fo_policy.SEVERITY_BLOCK, fo_policy.LABELS_BLOCK]
+    if blocks:
+        prompt = prompt.rstrip("\n") + "\n\n" + "\n\n".join(blocks) + "\n"
     plan["prompt"] = prompt
     return plan
 

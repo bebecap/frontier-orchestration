@@ -106,7 +106,8 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
 ```
 
 Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--profile P`, `--round N`, `--run RUN`,
-`--over-cap REASON`, `--labels` (default) or `--no-labels`, `--json`. The profile sets the
+`--over-cap REASON`, `--scope full|fix`, `--residue FILE`, `--labels` (default) or `--no-labels`,
+`--json`. The profile sets the
 default timeout and effort. Only Codex and Gemini through `agy` take an effort; for Claude and
 the `gemini` CLI one stderr line says that the effort is not passed. `--round N` above the round cap stops before any reviewer starts. With `--run RUN`, the round cap
 counts fix rounds: the earlier rounds of that run note with a request_changes row. An approve
@@ -114,7 +115,11 @@ round never counts. That count is a snapshot, so record every reviewer row of a 
 `fo.py lessons run-round` before you start the next review.
 `--labels` asks each reviewer for `FINDING` and `VERDICT` lines that `fo.py triage` sorts into
 `fix now`, `owner decision` and `deferred` (see the
-[pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles)).
+[pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles)),
+and adds a fixed severity scale before them. `--scope fix` adds a fixed block for a fix round:
+review only the fix diff and the closure list. `--residue FILE` adds the file (UTF-8, at most
+8192 bytes, no line with FINDING or VERDICT in upper case) as known residue that is out of scope.
+`--no-labels` with either one is refused.
 `fo.py ask` adds no label block, so a review loop runs every review with `fo.py review`, also with
 one reviewer. A loop sets the profile once, before the route (`fo.py config set policy.profile P`
 or `export FO_PROFILE=P`); `--profile` is for a one-off call. To change the profile, route again.

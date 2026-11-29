@@ -826,10 +826,10 @@ class ReviewPolicy(unittest.TestCase):
     def test_labels_block_appended_by_default(self):
         with ReviewBox() as box:
             self.assertEqual(box.run("--reviewers", "codex:m1", "--prompt", "the packet\n").returncode, 0)
-            self.assertEqual(box.stdin("m1"), "the packet\n\n" + fo_policy.LABELS_BLOCK + "\n")
+            self.assertEqual(box.stdin("m1"), "the packet\n\n" + fo_policy.SEVERITY_BLOCK + "\n\n" + fo_policy.LABELS_BLOCK + "\n")
         with ReviewBox() as box:
             self.assertEqual(box.run("--reviewers", "codex:m1", "--prompt", "the packet", "--labels").returncode, 0)
-            self.assertEqual(box.stdin("m1"), "the packet\n\n" + fo_policy.LABELS_BLOCK + "\n")
+            self.assertEqual(box.stdin("m1"), "the packet\n\n" + fo_policy.SEVERITY_BLOCK + "\n\n" + fo_policy.LABELS_BLOCK + "\n")
 
     def test_no_labels_keeps_prompt(self):
         with ReviewBox() as box:

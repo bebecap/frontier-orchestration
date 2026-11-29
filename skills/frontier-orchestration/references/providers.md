@@ -88,9 +88,21 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   one plain line per finding, `FINDING | <severity> | <origin> | <file>:<line> | <title>`, and one
   last line, `VERDICT | approve` or `VERDICT | request_changes`. `fo.py triage` reads only these
   exact lines; a line that looks like a label but is not exact fails closed.
-  `--no-labels` sends the prompt unchanged. Both flags together are refused.
+  `--no-labels` sends the prompt unchanged. Both flags together are refused. Before the label
+  block, `--labels` adds a fixed severity scale (high, and "at most medium" for a contrived
+  config that hurts only the owner).
+- `--scope full|fix` (default `full`, which adds nothing). `--scope fix` adds a fixed block: review
+  only the fix diff and the closure list of the packet; a closure item that is still open is
+  reported again as introduced; a defect that is not on the closure list and not in the fix diff
+  is pre-existing; a defect that relaxes a safety rule of the packet is introduced at any place.
+- `--residue FILE` adds the text of FILE as a block of known residue that is out of scope. FILE is
+  UTF-8 text of at most 8192 bytes, not empty, with no line that has FINDING or VERDICT in upper
+  case; else `review refused: ...` and no reviewer starts. The safety rules of the packet still
+  come first. `--no-labels` with `--residue` or `--scope fix` is refused. The order of the blocks
+  is: the packet, the residue, the fix scope, the severity scale, the label block.
 - Give as many reviewers as the `reviewers` field of the route (or `fo.py policy`) says. The gate
-  closes when every reviewer of that round approves the same commit. Pass `--round N` in every
+  closes when every reviewer of that round approves the same commit, in a full-scope round; a
+  `--scope fix` round never closes the gate. Pass `--round N` in every
   round of a review loop. Run every review of a loop with `fo.py review`, also with one
   reviewer: `fo.py ask` adds no label block, and `fo.py triage` needs an answer written under it.
 

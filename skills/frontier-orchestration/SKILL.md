@@ -212,7 +212,8 @@ profile asks for) and the round cap.
 | Codex | Claude (`opus`, `fable`); Gemini | A Claude review, plus Gemini for a third lane |
 | Gemini | Codex; Claude | A Codex review. Verify every Gemini claim first |
 
-The gate closes when every reviewer of that round approves the same commit. A same-vendor
+The gate closes when every reviewer of that round approves the same commit, in a full-scope
+round: a `--scope fix` round never closes the gate (§8). A same-vendor
 subagent never counts as the different-vendor review. Routing across models with
 complementary error patterns beats the best single model, and correcting for single-model
 evaluation cuts error substantially ([Capability Frontier](https://arxiv.org/html/2606.26836v1),
@@ -261,6 +262,15 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
           profile, route again
   -> fo.py route: the `reviewers` field of each decision is the reviewer count
   -> fo.py policy, once: the round cap is the budget (profile, max rounds, fix floor)
+  -> a route with review `tests` (0 reviewers): run the check; the design pass and the model
+     rounds below do not apply
+  -> DESIGN, before the build: one cross-vendor design pass on the spec (fo.py review of the
+     spec packet). It is not a round of the loop: no --round and no run-round row. Then
+     run fo.py triage on its answers and resolve every `fix now` item in the spec, or record a
+     ruling against it, before the build starts
+  -> one feature per gate. Rule of thumb, not measured: split a change with more than one
+     feature, or more than about 500 changed lines, into more gates
+  -> round 1: full scope (the default), with the reviewer count of the route
   -> per round N (the round number of the run note): fo.py review --run RUN --round N on ONE
      frozen commit (blind, cross-vendor), also with one reviewer: fo.py ask adds no label
      block, so triage cannot sort its answer; the label block asks for
@@ -271,7 +281,7 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
      snapshot: record every reviewer row of a round before you start the next review
   -> fo.py triage --round K on the answer files: fix only the `fix now` list, in its
      order; give the `owner decision` list (pre-existing blocker or high) to the owner; write
-     the `deferred` list into the run note as the residue. Never fix an item that triage
+     the `deferred` list into the run note. Never fix an item that triage
      deferred. The last round is still reviewed and triaged: the round where the fix-round
      count reaches the cap minus 1 (K equals the cap; without --run, N equals the cap). With
      max_rounds 1: review, triage, fix `fix now`, then the STOP choices
@@ -284,8 +294,30 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
   -> a failing test per accepted finding, then the fix
   -> before the next round: sweep the code for the same defect class at other places
   -> prefer removing a mechanism to adding one late in a release
-  -> repeat with --round N+1 until every reviewer of that round approves the same commit
-     (the count is the `reviewers` field of the route or `fo.py policy`)
+  -> round 2 and later are fix rounds: --scope fix, ONE different-vendor reviewer, the
+     `effort` field of the route (no separate effort for a re-check). The packet is the fix
+     diff, the closure list and the safety rules of the project. Write each closure entry as a
+     plain sentence with its location; never copy a label line or a verdict line. Known
+     residue goes in --residue FILE: only items that the owner accepted, not the deferred list
+     or the backlog as they are
+  -> the three numbers of a fix round, together:
+     fo.py review --scope fix --run RUN --round N (N: the ledger round),
+     fo.py triage --round K (K: the fix round that review prints),
+     fo.py lessons run-round RUN --round N
+  -> fix rounds repeat until the fix reviewer approves. A fix round in which every reviewer
+     approves gets verdict approve and cause other: the final round still follows
+  -> findings outside the fix reach triage as pre-existing (`deferred` or `owner decision`):
+     write them into the run note as the backlog
+  -> a --scope fix round never closes the gate. Before ship: ONE final full-scope round (no
+     --scope) with the reviewer count of the route, on the final commit. Its packet covers the
+     change from the original base of the gate to the final commit, and it lists in prose each
+     backlog item at blocker or high that is not resolved. The gate closes only when every
+     reviewer of that round approves the same commit (the count is the `reviewers` field of the
+     route or `fo.py policy`); use cause final_approve only for the round that closes the gate
+     (round 1 keeps cause first_review). Round 1 is the final round when it approves with no fix. A final round with `fix now`
+     items: fix, fix rounds, then a full-scope round again
+  -> keep one fix round of the cap for the final round (its K at the cap or less). The cap
+     wins: above it, the STOP choices, and the run note says that no final full round ran
   -> execution evidence: tests, device or simulator, real data
 -> RETRO
 ```

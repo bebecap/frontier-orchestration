@@ -37,6 +37,15 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
   -> fo.py route: the `reviewers` field of each decision is the reviewer count
   -> fo.py policy, once: the round cap is the budget (default 6; a large change sets
           policy.max_rounds, up to 50, before the loop starts)
+  -> a route with review `tests` (0 reviewers): run the check; the design pass and the model
+     rounds below do not apply
+  -> DESIGN, before the build: one cross-vendor design pass on the spec (fo.py review of the
+     spec packet). It is not a round of the loop: no --round and no run-round row. Then
+     run fo.py triage on its answers and resolve every `fix now` item in the spec, or record a
+     ruling against it, before the build starts
+  -> one feature per gate. Rule of thumb, not measured: split a change with more than one
+     feature, or more than about 500 changed lines, into more gates
+  -> round 1: full scope (the default), with the reviewer count of the route
   -> per round N (the round number of the run note): fo.py review --run RUN --round N on ONE
      frozen commit (blind, cross-vendor), also with one reviewer (fo.py ask adds no label
      block, so triage cannot sort its answer); the label block asks for one
@@ -66,9 +75,34 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
   -> when case-by-case patches keep finding new edges, stop: write one invariant and review
      the code against it
   -> optional: Gemini as a third blind lane on the same commit; it informs, it does not gate
-  -> repeat with --round N+1 until every reviewer of that round approves the same commit
-     (the count is the `reviewers` field of the route or `fo.py policy`); re-review after
-     any change
+  -> round 2 and later are fix rounds: --scope fix, ONE different-vendor reviewer, the
+     `effort` field of the route (no separate effort for a re-check). The packet is the fix
+     diff, the closure list and the safety rules of the project (for this tool: the
+     independence rule, REJECT, ESCALATE, the round cap and telemetry). Write each closure
+     entry as a plain sentence with its location; never copy a label line or a verdict line.
+     Known residue goes in --residue FILE: only items that the owner accepted, not the
+     deferred list or the backlog as they are
+  -> the three numbers of a fix round, together:
+     fo.py review --scope fix --run RUN --round N (N: the ledger round),
+     fo.py triage --round K (K: the fix round that review prints),
+     fo.py lessons run-round RUN --round N
+  -> fix rounds repeat until the fix reviewer approves. A fix round in which every reviewer
+     approves gets verdict approve and cause other: the final round still follows
+  -> findings outside the fix reach triage as pre-existing (`deferred` or `owner decision`):
+     write them into the run note as the backlog
+  -> a --scope fix round never closes the gate. Before ship: ONE final full-scope round (no
+     --scope) with the reviewer count of the route, on the final commit. Its packet covers the
+     change from the original base of the gate to the final commit, and it lists in prose each
+     backlog item at blocker or high that is not resolved. The final round labels the origin
+     against that base, so a defect that an earlier fix made comes back as introduced. The gate
+     closes only when every reviewer of that round approves the same commit (the count is the
+     `reviewers` field of the route or `fo.py policy`); use cause final_approve only for the
+     round that closes the gate (round 1 keeps cause first_review). Round 1 is the final round when it approves with no fix. A
+     final round with `fix now` items: fix, fix rounds, then a full-scope round again.
+     Re-review after any change
+  -> keep one fix round of the cap for the final round (its K at the cap or less). The cap
+     wins: above it, the STOP choices, and the run note says that no final full round ran.
+     With max_rounds 1 the STOP choices come after round 1
   -> execution evidence: tests, device or simulator, real data, machine under load
 -> RETRO
 ```
@@ -141,6 +175,16 @@ default `frontier`). The values are design defaults, not measured results.
     outside what triage can see. The driver still reads every answer.
 - The label block that `fo.py review --labels` adds tells the reviewer this form. It writes the
   two label words only in lower case, so an echo of the block has no label-like line.
+- `fo.py review` adds only fixed blocks, in this order: the packet, the known residue
+  (`--residue FILE`), the fix-round block (`--scope fix`), the severity scale and the label block.
+  `--labels` (the default) adds the severity scale and the label block. No block has a label word
+  in upper case. `--residue FILE` is UTF-8 text of at most 8192 bytes with no line that has FINDING
+  or VERDICT in upper case; a reviewer that repeats such a line would write a label line. The
+  residue block and the fix-round block say that the safety rules of the packet come first: a
+  defect that relaxes one is reported with the origin introduced, also when the residue names it.
+  `--no-labels` with `--residue` or `--scope fix` is refused. In a fix round, "pre-existing" means
+  "not on the closure list and not in the fix diff", so the `--preexisting` counts of fix rounds
+  in the run note are higher than those of full-scope rounds.
 - The verdict of an answer is `approve` only when it has one or more exact verdict lines, all of
   them `VERDICT | approve`, and no label-like line. Else it is `request_changes`, also when there
   is no verdict line.
@@ -178,12 +222,14 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
                it refuses a cycle, an unknown dependency, overlapping writes with no
                dependency, a produce task with writes and no verify, a review task with
                no depends_on, and two or more writers with no integrate task over all
+  -> DESIGN    route the tasks first (fo.py route); when the review tier is one or two: the
+               design pass of the ship-gate loop on the spec, before the writers start
   -> per wave (one wave at a time, at most one heavy task per wave):
        writers in parallel, one worktree per writer task, each touches only its writes
        -> each task's verify runs as soon as that task is ready, not when the wave ends
   -> INTEGRATE one merge at a time; run the tests after each merge
   -> route: read the review tier of the decision
-       tests -> run the check, no model review
+       tests -> run the check, no model review: no design pass and no model rounds
        one   -> one different-vendor reviewer, also with fo.py review --round N
        two   -> ship gate: blind different-vendor reviewers; launch as many as the
                 `reviewers` field of the decision says (a profile can make it 1)
@@ -192,7 +238,9 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
      fo.py triage --round K (K: the fix round that review prints)
   -> per finding: verifier agents in parallel (one refuter, one confirmer); the driver decides
      and opens the cited file for every finding it accepts
-  -> fix: a failing test first, then the fix; re-review the new frozen commit with --round N+1,
+  -> fix: a failing test first, then the fix; then fix rounds on the new frozen commit
+     (--scope fix, --round N+1, ONE different-vendor reviewer) until the fix reviewer approves
+  -> ONE final full-scope round on the final commit, with the reviewer count of the decision,
      until every reviewer of that round approves the same commit. With max_rounds 1: review,
      triage, fix `fix now`, then the STOP choices (no round 2)
 -> RETRO      stage times (fo.py lessons run-time) and round causes (fo.py lessons run-round);

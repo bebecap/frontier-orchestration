@@ -20,7 +20,8 @@
                                           one read-only ask through that vendor's own CLI
     fo.py review       --reviewers LIST [--prompt-file F | --prompt TEXT] [--cwd DIR] [--effort E]
                        [--timeout S] [--out-dir DIR] [--profile P] [--round N] [--run RUN]
-                       [--over-cap REASON] [--labels | --no-labels] [--json]
+                       [--over-cap REASON] [--scope full|fix] [--residue FILE] [--labels | --no-labels]
+                       [--json]
                                           1 to 4 blind read-only reviewers at the same time
     fo.py policy       [--profile P] [--json]
                                           the review policy in effect: profile, round cap, fix floor
@@ -157,8 +158,12 @@ a reviewer of the producer's own vendor does not count as the independent review
                             fix round K for triage --round K; a snapshot: record every reviewer
                             row of the earlier rounds with lessons run-round first
   --over-cap REASON         go on with a round above the round cap; REASON is required text
-  --labels                  add the finding label block to the prompt (default)
-  --no-labels               send the prompt unchanged
+  --scope full|fix          full (default): review the whole change; fix: add a block that
+                            limits the review to the fix diff and the closure list in the packet
+  --residue FILE            add the text of FILE (UTF-8, at most 8192 bytes) as a block of
+                            known residue that is out of scope
+  --labels                  add the severity scale and the finding label block (default)
+  --no-labels               send the prompt unchanged (not with --residue or --scope fix)
   --json                    print the result as JSON
   -h, --help                show this help and exit""",
     "route": """usage: fo.py route <tasks.json | --demo | --check [tasks.json]> [--profile P] [--json]
