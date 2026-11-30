@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from helpers import FO, ROOT, SKILL, clean_env, read_text
@@ -255,7 +256,90 @@ class AskWarning(unittest.TestCase):
             os.close(w)
         self.assertTrue(ok, "warn() waited on a full stderr pipe")
 
+    def test_warn_never_waits_when_another_writer_fills_the_pipe(self):
+        """Ruling W1: select can say "writable" and a second writer can fill the pipe before the
+        write. Here select always says writable and the pipe is full: warn must still return."""
+        import select
+        import threading
+        r, w = os.pipe()
+        os.set_blocking(w, False)
+        try:
+            while True:
+                os.write(w, b"x" * 4096)
+        except BlockingIOError:
+            pass
+        os.set_blocking(w, True)
+        saved, stream, real = sys.stderr, os.fdopen(w, "w", closefd=False), select.select
+        done = threading.Event()
+
+        def call():
+            fo_providers.warn(ASK_LINE)
+            done.set()
+        try:
+            sys.stderr = stream
+            select.select = lambda rl, wl, xl, t=None: ([], list(wl), [])
+            t = threading.Thread(target=call, daemon=True)
+            t.start()
+            ok = done.wait(5)
+        finally:
+            select.select = real
+            sys.stderr = saved
+            os.set_blocking(r, False)
+            deadline = time.monotonic() + 5
+            got = b""
+            while time.monotonic() < deadline and not got.endswith((ASK_LINE + "\n").encode()):
+                try:
+                    got += os.read(r, 65536)  # drain, so the late write can end
+                except BlockingIOError:
+                    time.sleep(0.01)
+            t.join(5)
+            os.close(r)
+            os.close(w)
+        self.assertTrue(ok, "warn() waited on a pipe that another writer filled")
+        self.assertTrue(got.endswith((ASK_LINE + "\n").encode()), "the line was not written after the drain")
+
+    def test_the_warning_thread_takes_no_signal(self):
+        """The thread can live on a full pipe while fo_providers.run holds SIGINT and SIGTERM around
+        Popen (a mask of the main thread only). A process signal must wait for that mask, not land
+        in the thread. SIGUSR1 stands in for SIGINT. A child process: the test process has other
+        threads (the telemetry sink) that would take the signal."""
+        script = """
+import os, signal, sys, time
+sys.path.insert(0, sys.argv[1])
+import fo_policy
+r, w = os.pipe()
+os.set_blocking(w, False)
+try:
+    while True:
+        os.write(w, b"x" * 4096)
+except BlockingIOError:
+    pass
+os.set_blocking(w, True)
+got = []
+signal.signal(signal.SIGUSR1, lambda *a: got.append(1))
+saved = sys.stderr
+sys.stderr = os.fdopen(w, "w", closefd=False)
+fo_policy.notice("line", wait=False)
+sys.stderr = saved
+old = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
+os.kill(os.getpid(), signal.SIGUSR1)
+for _ in range(50):
+    time.sleep(0.01)
+inside = list(got)
+signal.pthread_sigmask(signal.SIG_SETMASK, old)
+for _ in range(50):
+    if got:
+        break
+    time.sleep(0.01)
+print(inside, got, flush=True)
+os._exit(0)
+"""
+        p = subprocess.run([sys.executable, "-I", "-c", script, os.path.join(SKILL, "scripts")],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.stdout.strip(), "[] [1]", p.stdout + p.stderr)
+
     def test_warn_writes_one_line_when_stderr_can_take_it(self):
+        """A pipe: the line comes from a thread that nobody joins, so read it with a deadline."""
         r, w = os.pipe()
         saved = sys.stderr
         try:
@@ -263,9 +347,32 @@ class AskWarning(unittest.TestCase):
             fo_providers.warn(ASK_LINE)
         finally:
             sys.stderr = saved
-            os.close(w)
-        with os.fdopen(r, "rb") as f:
-            self.assertEqual(f.read(), (ASK_LINE + "\n").encode())
+        os.set_blocking(r, False)
+        got, deadline = b"", time.monotonic() + 5
+        while time.monotonic() < deadline and not got.endswith(b"\n"):
+            try:
+                got += os.read(r, 65536)
+            except BlockingIOError:
+                time.sleep(0.01)
+        os.close(w)
+        os.close(r)
+        self.assertEqual(got, (ASK_LINE + "\n").encode())
+
+    def test_warn_to_a_file_is_written_before_it_returns(self):
+        """A regular file cannot be filled by a second writer: the line is there before the call ends,
+        so the order tests (stderr in a file) need no wait."""
+        from unittest import mock
+        import fo_policy
+        with tempfile.TemporaryFile() as f, mock.patch.object(fo_policy.threading, "Thread") as thread:
+            saved = sys.stderr
+            try:
+                sys.stderr = os.fdopen(f.fileno(), "w", closefd=False)
+                fo_providers.warn(ASK_LINE)
+                f.seek(0)
+                self.assertEqual(f.read(), (ASK_LINE + "\n").encode())
+            finally:
+                sys.stderr = saved
+        thread.assert_not_called()
 
     def test_roster_warning_uses_the_tier_only(self):
         self.assertIsNone(fo_providers.roster_warning("codex", "frontier"))

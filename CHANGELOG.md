@@ -129,18 +129,25 @@ All notable changes to this project are listed here. The format follows
   request_changes row or a held finding (a Held value above 0, which a `fix now` item under an
   approve verdict gives). An approve round with Held 0, such as one check per round, never
   counts, so a run of 48 checks that all approve with `--held 0` is no longer stopped at round 7.
-  The cap uses this count only when the run note proves it: one `## Rounds` heading, the exact
-  header that `run-round` writes and nothing else in the section, every earlier round recorded
-  with a verdict, and a Held number on every approve row of those rounds. Then it checks
+  The cap uses this count only when the run note proves it: one `## Rounds` heading, no code
+  fence and no `<!--` before the end of that section, the exact header that `run-round` writes
+  and nothing else in the section, every earlier round recorded with a verdict, and a Held number
+  (plain digits of any length) on every approve row of those rounds. Then it checks
   K = the count plus 1; else it checks the round number, as before. K is never above the round
   number, so the cap never stops a round that the round number alone lets through, except a
   `--replace` that turns a fix round into a round that is not one while a later round exists:
   that needs a fresh `--over-cap "REASON"`. A note that does not prove the count is not refused;
-  one stderr line says why. A missing run note is refused before the ledger lock, with no event;
-  a run note that cannot be read ends as before the round cap counted fix rounds. A missing row
+  one stderr line says why, from the decision under the ledger lock, and an error on stderr
+  never changes the result. A missing run note is refused before the ledger lock, with no event;
+  a run note that cannot be read (also one that breaks while `run-round` waits for the lock)
+  proves nothing: above the cap it gets the STOP, under it the command ends as before the round
+  cap counted fix rounds. A missing row
   of a second reviewer cannot be seen. `lessons rounds` uses the same K on the whole note, also
-  with `--since`. A STOP gives one more sentence that names K. A cap refusal under the ledger lock
-  also sends no event: the ledger folder and the log are checked after the cap decision. A runs
+  with `--since`, with one proof per note and the same frontmatter read as the cap. A STOP gives
+  one more sentence that names K. No refusal of `run-round` that depends only on the arguments
+  and the note sends an event (the cap, an unneeded `--over-cap`, the downgrade check, the row
+  rules): the ledger folder and the log are checked after them. The downgrade check finds a later
+  round in every table-like line after the Rounds heading. A runs
   folder that cannot be listed is a refusal, not a crash. A row with the `[fo:over-cap]` marker
   that is now under the cap keeps its marker. `lint`, `rounds` and `run-close` read old notes as
   before.
@@ -177,18 +184,22 @@ All notable changes to this project are listed here. The format follows
 - "Agile rounds" in SKILL.md section 8 and `references/pipeline.md` (docs only, design defaults
   from one run): route the fix check on the real fix diff; skip the optional fix-scoped round when
   the fix adds a mechanism or touches a safety rule; a fix-scoped approve is a closure check, never
-  a gate; stop patching after two rounds with the same defect class in one mechanism; one budget
-  line.
+  a gate; stop patching after two rounds with the same defect class in one mechanism; one loop
+  budget: after each fix at most one `--scope fix` round, then a full-scope round, and the round
+  cap still wins. Every recipe opens the run note before the first `review --run`, and every
+  example that records an approve row passes `--held`.
 - `/frontier-orchestration:setup` offers one optional question after the required answers: the
-  review profile (`cheap`, `fast` or `frontier`, the default).
+  review profile (`cheap`, `fast` or `frontier`, the default). Each option line states the
+  profile row, also the reviewer count and the effort at stakes 0.80 and above.
 - `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
   Every listed reviewer still runs.
 - `fo.py ask` and `fo.py review` print one `warning:` line on stderr for a `--model` that the
   shipped roster does not list for that vendor (the rule of the telemetry tier `other`), and go
   on. The line names the vendor (and the reviewer position), never the model text. It comes after
   every check that can refuse, just before the CLI or the first reviewer starts. A closed or
-  broken stderr does not change the result, and a full stderr pipe never blocks the start: the
-  line is then dropped. Exit codes, stdout and telemetry do not change.
+  broken stderr does not change the result. A full stderr pipe never blocks the start: to a pipe
+  or a terminal, a thread that nobody waits for writes the line (it can then come late or be
+  lost); to a file, the line is written at once. Exit codes, stdout and telemetry do not change.
 - A clarification in `references/ledger.md`: add lessons only with `lessons add`, which refuses a
   kind outside the list, also with `--force`. `lint` reports a bad kind in a hand-written file.
   `lessons add --help` lists the kinds. No code check changed.

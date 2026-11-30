@@ -16,7 +16,12 @@ This module imports no fo_* module, reads no file, starts no process and uses no
 
 from __future__ import annotations
 
+import os
 import re
+import signal
+import stat
+import sys
+import threading
 
 SEVERITIES = ("blocker", "high", "medium", "low")  # high to low
 ORIGINS = ("introduced", "pre-existing")
@@ -320,6 +325,46 @@ def count_text(n: int, run: str, k: int, why, cap: int) -> str:
     if why:
         return UNPROVEN_TEXT.format(n=n, run=run, why=why, cap=cap)
     return fix_count_text(n, run, k - 1, cap)
+
+
+def _write(fd: int, data: bytes) -> None:
+    try:
+        os.write(fd, data)
+    except OSError:
+        pass
+
+
+def notice(text: str, wait: bool = True) -> None:
+    """Write advisory lines to stderr, best effort: an error from stderr (closed at start, a broken
+    pipe) never changes the result, and the text never goes to stdout. The text goes to the file
+    with one os.write after a flush of the earlier lines, so a failed write leaves nothing for the
+    flush at exit. wait=False (the off-roster warning): when stderr is not a regular file (a pipe
+    that another writer can fill), the write runs in a daemon thread that nobody joins, so it can
+    never hold up the caller; the text can then come late or be lost. The thread touches only the
+    file descriptor, never the stream object, and it blocks every signal."""
+    s = sys.stderr
+    if s is None:  # stderr was closed at start: print() would write to stdout
+        return
+    try:
+        try:
+            fd = s.fileno()
+        except (AttributeError, OSError, ValueError):  # a stream with no file under it
+            s.write(text + "\n")
+            return
+        data = (text + "\n").encode("utf-8", "replace")
+        if not wait and not stat.S_ISREG(os.fstat(fd).st_mode):
+            # The thread starts with every signal blocked, so Ctrl-C or SIGTERM never lands in it
+            # while the caller holds them around Popen (it inherits this mask).
+            old = signal.pthread_sigmask(signal.SIG_BLOCK, signal.valid_signals())
+            try:
+                threading.Thread(target=_write, args=(fd, data), daemon=True).start()
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, old)
+            return
+        s.flush()  # keep the order of the earlier lines
+        os.write(fd, data)
+    except Exception:
+        pass
 
 
 def last_round_text(n: int, policy: dict) -> str:

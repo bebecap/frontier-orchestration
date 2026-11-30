@@ -860,7 +860,7 @@ class RecipeOrder(unittest.TestCase):
         block = code_block(read_text(os.path.join(SKILL, "references", "pipeline.md")), "## Parallel feature graph")
         review = block.index("--run RUN --round N")
         record = block.index("fo.py lessons run-round RUN --round N")
-        fix = block.index("fix rounds on the new frozen commit")
+        fix = block.index("then at most ONE --scope fix round on the new")
         self.assertLess(review, record)
         self.assertLess(record, fix)
         retro = block[block.index("-> RETRO"):]

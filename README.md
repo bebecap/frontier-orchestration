@@ -199,10 +199,12 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    uses this count only when the run note proves it (every earlier round recorded, `--held` on
    every approve row); else it counts the round number. A missing row of a second reviewer
    cannot be seen. Stop at the round cap (`FO policy`). Before the build, do one design pass on
-   the spec and triage it. Round 1 has the full scope. A later round can be a fix round with
-   `--scope fix` and one different-vendor reviewer: start a --scope fix round only while K is
-   below the cap. When K equals the cap, that round is the final full-scope round, with the
-   reviewer count of the route. Known residue that the owner accepted goes in
+   the spec and triage it. Round 1 has the full scope. After each fix, at most one round can be a
+   fix round with `--scope fix` and one different-vendor reviewer; after it, or instead of it,
+   the next review is a full-scope round, also when it gives a `fix now` item (the loop budget:
+   SKILL.md section 8). Also, start a
+   --scope fix round only while K is below the cap. When K equals the cap, that round is the
+   final full-scope round, with the reviewer count of the route. Known residue that the owner accepted goes in
    `--residue FILE`. The gate closes when every reviewer of that round approves the same commit,
    in a full-scope round. A fix round never closes the gate: before ship, one final full-scope
    round on the final commit closes it (SKILL.md section 8).

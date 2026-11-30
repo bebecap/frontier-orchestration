@@ -35,8 +35,9 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
           export FO_PROFILE=P for the session; pass no --profile to a command inside the loop;
           keep the profile for route, review, triage and run-round; to change it, route again
   -> fo.py route: the `reviewers` field of each decision is the reviewer count
-  -> fo.py policy, once: the round cap is the budget (default 6; a large change sets
-          policy.max_rounds, up to 50, before the loop starts)
+  -> fo.py policy, once: the round cap is the hard limit (default 6; a large change sets
+          policy.max_rounds, up to 50, before the loop starts); the loop budget is in Agile
+          rounds below
   -> a route with review `tests` (0 reviewers): run the check; the design pass and the model
      rounds below do not apply
   -> DESIGN, before the build: one cross-vendor design pass on the spec (fo.py review of the
@@ -45,6 +46,8 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
      ruling against it, before the build starts
   -> one feature per gate. Rule of thumb, not measured: split a change with more than one
      feature, or more than about 500 changed lines, into more gates
+  -> before the first review: fo.py lessons run-new --id RUN --project <slug> --artefact code
+     --title <title> (review --run refuses a run note that does not exist)
   -> round 1: full scope (the default), with the reviewer count of the route
   -> per round N (the round number of the run note): fo.py review --run RUN --round N on ONE
      frozen commit (blind, cross-vendor), also with one reviewer (fo.py ask adds no label
@@ -81,7 +84,8 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
   -> when case-by-case patches keep finding new edges, stop: write one invariant and review
      the code against it
   -> optional: Gemini as a third blind lane on the same commit; it informs, it does not gate
-  -> round 2 and later are fix rounds: --scope fix, ONE different-vendor reviewer, the
+  -> after each fix, at most ONE --scope fix round (the loop budget, Agile rounds below):
+     ONE different-vendor reviewer, the
      `effort` field of the route (no separate effort for a re-check). The packet is the fix
      diff, the closure list and the safety rules of the project (for this tool: the
      independence rule, REJECT, ESCALATE, the round cap and telemetry). Write each closure
@@ -96,7 +100,9 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
      fo.py review --scope fix --run RUN --round N (N: the ledger round),
      fo.py triage --round K (K: the fix round that review prints),
      fo.py lessons run-round RUN --round N
-  -> fix rounds repeat until the fix reviewer approves. When triage gives any `fix now` item,
+  -> after that --scope fix round, or instead of it, the next review is a full-scope round
+     (also when the --scope fix round gives a `fix now` item: fix it first).
+     When triage gives any `fix now` item,
      record the round with --held above 0, whatever the verdict: it is a fix round for the
      round cap. A clean fix round (every reviewer approves and triage gives no `fix now` item)
      gets verdict approve and cause other, with --held 0: the final round still follows
@@ -110,7 +116,8 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
      closes only when every reviewer of that round approves the same commit (the count is the
      `reviewers` field of the route or `fo.py policy`); use cause final_approve only for the
      round that closes the gate (round 1 keeps cause first_review). Round 1 is the final round when it approves with no fix. A
-     final round with `fix now` items: fix, fix rounds, then a full-scope round again.
+     final round with `fix now` items: fix, at most one --scope fix round, then a full-scope
+     round again.
      Re-review after any change
   -> keep the last round under the cap for the final round: start a --scope fix round only
      while K is below the cap. When K equals the cap, that round is the final full-scope
@@ -129,7 +136,7 @@ them.
 
 - Route the fix check after the fix exists. Run `fo.py route` on the real fix diff (its size, its
   files and the safety rules that it touches), not before the loop starts.
-- A fix-scoped round (`--scope fix`) is optional. Skip it and go to the final full-scope round
+- A fix-scoped round (`--scope fix`) is optional. Skip it and go to the full-scope round
   when the fix adds a mechanism (a new parse, fallback, lock, cache or flag) or touches a safety
   rule that the packet names.
 - A fix-scoped approve is a closure check, never a gate. An approve by a small-tier reviewer at
@@ -137,9 +144,12 @@ them.
   closed.
 - Two rounds that find the same defect class in the same mechanism: stop patching. Write one
   invariant, redesign the mechanism, and run one design pass on the new design before code.
-- Budget: one design pass (one reviewer, before code, for a change that touches a safety rule),
-  round 1 at full scope, at most one fix round, then the final full-scope round. After that, the
-  STOP choices: ship with the residue listed, replace the mechanism, or ask the owner.
+- The loop budget: one design pass (one reviewer, before code, for a change that touches a
+  safety rule), round 1 at full scope, then after each fix at most ONE --scope fix round; after
+  it, or instead of it, the next review is a full-scope round. When that --scope fix round gives
+  a `fix now` item, fix it; the next review is still the full-scope round, not a second --scope
+  fix round. The round cap still wins: above it, the STOP choices (ship with the residue listed,
+  replace the mechanism, or ask the owner).
 
 ## Policy profiles
 
@@ -180,7 +190,7 @@ default `frontier`). The values are design defaults, not measured results.
   or a held finding (a Held value above 0). An approve round with Held 0, such as one check per
   round, never counts. The cap uses this count only when the run note proves it; else it counts
   the round number. The note proves it for round N when its Rounds section is the table that
-  `run-round` writes and nothing else, every round 1 to N-1 has a row with a verdict, and every
+  `run-round` writes and nothing else (with no code fence or `<!--` before its end), every round 1 to N-1 has a row with a verdict, and every
   approve row of those rounds has a Held number (references/ledger.md). So pass `--held` on every
   approve row. A missing row of a second reviewer cannot be seen: a known limit.
   `fo.py lessons run-round`, `fo.py lessons rounds` and `fo.py review --run RUN --round N` use
@@ -279,6 +289,8 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
        one   -> one different-vendor reviewer, also with fo.py review --round N
        two   -> ship gate: blind different-vendor reviewers; launch as many as the
                 `reviewers` field of the decision says (a profile can make it 1)
+  -> before the first review: fo.py lessons run-new --id RUN --project <slug> --artefact code
+     --title <title> (review --run refuses a run note that does not exist)
   -> fo.py review --reviewers ... --run RUN --round N on the ONE frozen merged commit (all
      reviewers start at once; only status ok on every reviewer is a verdict); then
      fo.py triage --round K (K: the fix round that review prints)
@@ -287,9 +299,11 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
   -> record each reviewer's row now, before the next review:
      fo.py lessons run-round RUN --round N (verdict, cause, held, refuted; --held on every
      approve row); the next review --run counts from these rows
-  -> fix: a failing test first, then the fix; then fix rounds on the new frozen commit
-     (--scope fix, --round N+1, ONE different-vendor reviewer) until the fix reviewer approves;
-     record the rows of each round with run-round before the next review. Before each round,
+  -> fix: a failing test first, then the fix; then at most ONE --scope fix round on the new
+     frozen commit (--round N+1, ONE different-vendor reviewer), or none; after it, the next
+     review is a full-scope round, also after a fix of its findings (the loop budget of the
+     ship-gate loop); record the rows of
+     each round with run-round before the next review. Before each round,
      K is the fix-round count plus 1, or N when the note does not prove the count (the
      number that review prints):
        K below the cap -> the next round can be a fix round

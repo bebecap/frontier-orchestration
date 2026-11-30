@@ -11,6 +11,7 @@ scripts; no test calls a real vendor.
 from __future__ import annotations
 
 import os
+import re
 import time
 import unittest
 
@@ -549,6 +550,12 @@ class HelpAndDocs(unittest.TestCase):
                 self.assertIn("--residue FILE", text)
 
 
+LOOP_BUDGET = ("then after each fix at most ONE --scope fix round; after it, or instead of it, the next review is "
+               "a full-scope round. When that --scope fix round gives a `fix now` item, fix it; the next review "
+               "is still the full-scope round, not a second --scope fix round. The round cap still wins: above it, "
+               "the STOP choices")
+
+
 class RoundOneRulings(unittest.TestCase):
     def test_the_last_slot_under_the_cap_is_for_the_full_round(self):
         """Ruling B5: a fix-scoped round starts only while K is below the cap; at K equal to the
@@ -576,10 +583,84 @@ class RoundOneRulings(unittest.TestCase):
                                "that the packet names",
                                "A fix-scoped approve is a closure check, never a gate",
                                "small-tier reviewer at low effort gives no evidence about new code",
-                               "same defect class in the same mechanism", "write one invariant",
-                               "at most one fix round"):
+                               "same defect class in the same mechanism", "write one invariant", LOOP_BUDGET):
                     self.assertIn(phrase.lower(), text.lower())
+                # The action, not only the condition (ruling Y1).
+                self.assertIn("optional: skip it and go to the full-scope round when the fix adds a mechanism",
+                              text.lower().replace("optional. skip", "optional: skip"))
         self.assertNotIn("agile", read_text(os.path.join(SKILL, "scripts", "fo_policy.py")).lower())
+
+    def test_x1_every_approve_example_passes_held(self):
+        """Ruling X1: a copyable command that records an approve row passes --held."""
+        import fo_lessons
+        texts = {"run-round help": fo_lessons.DESCRIPTIONS["run-round"]}
+        for rel in ("README.md", "skills/frontier-orchestration/SKILL.md",
+                    "skills/frontier-orchestration/references/pipeline.md",
+                    "skills/frontier-orchestration/references/ledger.md",
+                    "skills/frontier-orchestration/references/providers.md", "docs/providers.md"):
+            texts[rel] = read_text(os.path.join(ROOT, rel))
+        seen = 0
+        for where, text in texts.items():
+            for cmd in re.sub(r"\\\n\s*", " ", text).splitlines():
+                if "run-round" in cmd and re.search(r"--verdict approve(?![|\w])", cmd):
+                    seen += 1
+                    with self.subTest(doc=where, cmd=cmd.strip()[:60]):
+                        self.assertIn("--held", cmd)
+        self.assertGreaterEqual(seen, 5)
+        source = read_text(os.path.join(SKILL, "scripts", "fo_lessons.py"))
+        self.assertIn('" --reviewer <id> --verdict approve --cause <cause> --held <count> --replace")', source)
+
+    def test_x2_run_new_comes_before_the_first_review(self):
+        """Ruling X2: review --run refuses a run note that does not exist."""
+        for where in (SKILL_LOOP, PIPE_LOOP, PIPE_GRAPH):
+            loop = section(*where)
+            with self.subTest(path=where[0], start=where[1]):
+                self.assertLess(loop.index("fo.py lessons run-new --id RUN"), loop.index("--run RUN"))
+        readme = flat(read_text(os.path.join(ROOT, "README.md")))
+        self.assertLess(readme.index("FO lessons run-new --id RUN"), readme.index("--run RUN"))
+
+    def test_x3_one_loop_budget(self):
+        """Ruling X3: the budget is stated once per recipe, and the loop text uses it."""
+        for where in (SKILL_LOOP, PIPE_LOOP):
+            loop = section(*where)
+            with self.subTest(path=where[0]):
+                self.assertIn("after each fix, at most ONE --scope fix round (the loop budget, Agile rounds below)",
+                              loop)
+                self.assertIn("after that --scope fix round, or instead of it, the next review is a full-scope round "
+                              "(also when the --scope fix round gives a `fix now` item: fix it first)", loop)
+                self.assertIn("fix, at most one --scope fix round, then a full-scope round again", loop)
+                self.assertIn("the round cap is the hard limit", loop)
+        self.assertIn("then at most ONE --scope fix round on the new frozen commit", section(*PIPE_GRAPH))
+        for rel in ("README.md", "skills/frontier-orchestration/SKILL.md",
+                    "skills/frontier-orchestration/references/pipeline.md"):
+            text = flat(read_text(os.path.join(ROOT, rel)))
+            with self.subTest(doc=rel):
+                for gone in ("repeat until", "until the fix reviewer approves", "fix, fix rounds, then",
+                             "at most one fix round,", "the round cap is the budget"):
+                    self.assertNotIn(gone, text)
+        for rel in ("skills/frontier-orchestration/SKILL.md", "skills/frontier-orchestration/references/pipeline.md"):
+            with self.subTest(doc=rel):
+                self.assertEqual(flat(read_text(os.path.join(ROOT, rel))).count(LOOP_BUDGET), 1)
+
+    def test_x4_setup_profile_lines_match_the_table(self):
+        """Ruling X4: each option line of the profile question is built from fo_policy.PROFILES."""
+        words = {1: "one", 2: "two"}
+        text = flat(read_text(os.path.join(ROOT, "commands", "setup.md")))
+        for p in fo_policy.PROFILES_ORDER:
+            k = fo_policy.PROFILES[p]
+            high = f"at stakes {fo_policy.HIGH_STAKES:.2f} and above"
+            tier = "no tier cap" if k["tier_cap_low"] is None else \
+                f"model tier up to {k['tier_cap_low']} below stakes {fo_policy.LOW_TIER_LINE:.2f}"
+            rev = f"{words[k['reviewers_two']]} reviewer{'s' if k['reviewers_two'] > 1 else ''} where the route says two"
+            if k["reviewers_two_high"] != k["reviewers_two"]:
+                rev += f", {words[k['reviewers_two_high']]} {high}"
+            eff = "no effort cap" if k["effort_cap"] is None else f"effort up to {k['effort_cap']}"
+            if k["effort_cap_high"] != k["effort_cap"]:
+                eff += f", {k['effort_cap_high']} {high}"
+            want = (f"- `{p}`{' (default)' if p == fo_policy.DEFAULT_PROFILE else ''}: {tier}; {rev}; {eff}; "
+                    f"a {k['review_timeout_s']}-second review timeout; round cap {k['max_rounds']}.")
+            with self.subTest(profile=p):
+                self.assertIn(want, text)
 
     def test_setup_offers_one_optional_profile_question(self):
         text = flat(read_text(os.path.join(ROOT, "commands", "setup.md")))

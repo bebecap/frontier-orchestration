@@ -16,15 +16,14 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import select
 import shutil
 import signal
 import stat
 import subprocess
-import sys
 import time
 
 import fo_config
+import fo_policy
 
 LABELS = {"claude": "Claude", "codex": "Codex", "gemini": "Antigravity (Gemini)"}
 CLI = {"claude": "claude", "codex": "codex", "gemini": "agy"}
@@ -219,28 +218,10 @@ def roster_warning(vendor: str, tier: str, position: int | None = None) -> str |
             f"a model outside the roster fails more often; the {call} goes on")
 
 
-def warn(line: str) -> None:
-    """Write one advisory line to stderr, best effort: an error (stderr closed at start, a broken
-    pipe) is ignored, so the line cannot change the result. It never goes to stdout, and it never
-    waits: when stderr cannot take the line now (a full pipe that nobody reads), the line is
-    dropped. One os.write of at most PIPE_BUF bytes after select says the file can take it does
-    not block, and the file stays in blocking mode (a child shares it)."""
-    s = sys.stderr
-    if s is None:  # stderr was closed at start: print() would write to stdout
-        return
-    try:
-        try:
-            fd = s.fileno()
-        except (AttributeError, OSError, ValueError):  # a stream with no file under it
-            s.write(line + "\n")
-            return
-        data = (line + "\n").encode("utf-8", "replace")
-        if len(data) > select.PIPE_BUF or not select.select([], [fd], [], 0)[1]:
-            return
-        s.flush()  # keep the order of the earlier lines (stderr is line-buffered: nothing waits here)
-        os.write(fd, data)  # unbuffered: a failed write leaves nothing for the flush at exit
-    except Exception:
-        pass
+def warn(text: str) -> None:
+    """Write the off-roster warning (one or more lines) to stderr: fo_policy.notice with wait=False,
+    so a full stderr pipe can never hold up the provider start."""
+    fo_policy.notice(text, wait=False)
 
 
 ANSWER_PATH_EXIT = 3  # `fo.py ask` exit code when the answer path cannot be used
@@ -352,7 +333,8 @@ def run(cfg: dict, vendor: str, prompt: str, *, model: str | None = None, effort
     """Run one read-only ask. Writes the answer to out_file. Never raises on a CLI failure.
 
     Raises AnswerPathError when the answer path cannot be used (before any CLI starts). notice: a
-    line for stderr (warn) after every check that can refuse, just before the CLI starts."""
+    line for stderr (warn, never waited on) after every check that can refuse, just before the CLI
+    starts."""
     res = resolve(cfg, host).get(vendor)
     if not res:
         raise AskError(f"unknown vendor {vendor!r}: use claude, codex or gemini")

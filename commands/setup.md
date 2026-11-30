@@ -18,9 +18,13 @@ that holds `skills/frontier-orchestration/`.
    telemetry answer yourself.
 3. After the required answers, offer the user ONE optional question: the review profile. Give
    one line for each option, and say that `frontier` is the default:
-   - `cheap`: lower model tiers, one reviewer where the route says two, round cap 3.
-   - `fast`: lower model tiers, low effort, a 900-second review timeout, round cap 3.
-   - `frontier` (default): no tier or effort cap, two reviewers where the route says two, round cap 6.
+   - `cheap`: model tier up to mid below stakes 0.50; one reviewer where the route says two, two
+     at stakes 0.80 and above; effort up to medium, high at stakes 0.80 and above; a 1800-second
+     review timeout; round cap 3.
+   - `fast`: model tier up to mid below stakes 0.50; two reviewers where the route says two;
+     effort up to low, medium at stakes 0.80 and above; a 900-second review timeout; round cap 3.
+   - `frontier` (default): no tier cap; two reviewers where the route says two; no effort cap; a
+     1800-second review timeout; round cap 6.
    The user can skip it. `--max-rounds N` and `--fix-floor F` stay flags only: never ask them.
 4. Run `FO setup` again with the answers as flags (`--jev`, `--providers`, `--telemetry`). Add
    `--profile P` only when the user picked a profile; else leave it out (the profile is then

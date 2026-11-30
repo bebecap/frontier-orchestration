@@ -13,12 +13,18 @@ Vendor CLIs are fake shell scripts; no test calls a real vendor.
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import random
 import re
+import subprocess
+import sys
+import time
 import unittest
+from unittest import mock
 
-from helpers import SKILL, Isolated, read_text
+from helpers import FO, SKILL, Isolated, clean_env, read_text
 from test_policy import RUN, LedgerBase, ReviewBox, events, pol, run_dbg, write_config
 from test_policy_review2 import home_tree
 
@@ -184,18 +190,20 @@ class Differential(LedgerBase):
         self.assertGreater(cases, 20000)
 
     def test_never_stricter_through_the_cli(self):
-        """A sample through run-round: the STOP comes exactly when the oracle says it must."""
+        """A sample through run-round, one case for each N in 1..cap+3 (cap 3): the STOP comes
+        exactly when the oracle says it must, and every N <= cap is admitted (ruling Y1)."""
         rng = random.Random(7)
-        for i in range(6):
+        for n in range(1, 7):
             rows = model(rng, rng.randrange(2, 6))
-            n = rng.randrange(2, 7)
-            with self.subTest(case=i), Isolated() as iso:
+            with self.subTest(n=n), Isolated() as iso:
                 self.new_run(iso.home)
                 put_section(self.note(iso.home), render(rows))
                 proven, fixes = oracle(rows, n)
                 over = (fixes + 1 if proven else n) > 3
+                self.assertTrue(n > 3 or not over)  # K <= N: the reference rule admits it, so must the new one
                 p = run_dbg(iso.home, "lessons", "run-round", RUN, "--round", str(n), "--reviewer", "z",
-                            "--verdict", "approve", "--cause", "other", "--held", "0", env={"FO_PROFILE": "cheap"})
+                            "--verdict", "approve", "--cause", "first_review" if n == 1 else "other", "--held", "0",
+                            env={"FO_PROFILE": "cheap"})
                 self.assertEqual(p.stderr.startswith("STOP: "), over, p.stdout + p.stderr)
                 self.assertEqual(p.returncode, 1 if over else 0, p.stdout + p.stderr)
 
@@ -545,6 +553,318 @@ class Texts(unittest.TestCase):
                 self.assertIn("--held", flat)
         flat = " ".join(read_text(os.path.join(SKILL, "references", "ledger.md")).split())
         self.assertIn("A missing row of a second reviewer cannot be seen", flat)
+
+
+# ---------- the full review of round 4 (rulings P1 to P5, T1, D1) ----------
+
+def whole_note(body: str) -> str:
+    return f'---\nid: "{RUN}"\nproject: demo\n---\n{body}'
+
+
+def clean_rows(*helds):
+    """The writer's table with one approve row per round, Held as given (a str keeps its digits)."""
+    return HEAD + "".join(line(k, "codex", "approve", h) for k, h in enumerate(helds, 1))
+
+
+class Locked(Base):
+    """A run-round that waits for the folder lock while the test changes the note."""
+
+    def held_writer(self, home, argv, env, change):
+        path = self.note(home)
+        lock_path = os.path.join(os.path.dirname(os.path.dirname(path)), ".fo-lock")
+        with open(lock_path, "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            proc = subprocess.Popen([sys.executable, "-I", FO, "lessons", "run-round", RUN, *argv], cwd=home,
+                                    env=clean_env(home, FO_PROFILE="cheap", FO_TELEMETRY_DEBUG="1", **env),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                time.sleep(1.5)
+                self.assertIsNone(proc.poll(), "run-round did not wait for the folder lock")
+                change(path)
+                after = read_text(path)
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            out, err = proc.communicate(timeout=60)
+        return proc.returncode, out, err, after
+
+
+class HiddenTables(Base):
+    """P1: a table inside a code fence or an HTML comment is not a table."""
+
+    def hidden(self, opener, closer):
+        return whole_note(f"\n# t\n\n{opener}\n## Rounds\n{clean_rows(0, 0, 0)}## Timing\n{closer}\n")
+
+    def check(self, text):
+        k, why = fo_lessons.cap_round(text[text.index("\n---\n") + 5:], 4)
+        self.assertEqual(k, 4)
+        self.assertIn("code fence or an HTML comment", why)
+        with ReviewBox(FO_PROFILE="cheap", FO_TELEMETRY_DEBUG="1") as box:
+            path = self.box_ledger(box, None)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            self.stopped(self.review(box, 4), 4, 3)
+            self.assertFalse(box.ran())
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            with open(self.note(iso.home), "w", encoding="utf-8") as f:
+                f.write(text)
+            self.stopped(self.rr(iso.home, 4, "approve", "other", "--held", "0"), 4, 3)
+
+    def test_p1_a_fenced_example_proves_nothing(self):
+        self.check(self.hidden("```markdown", "```"))
+        self.check(self.hidden("  ~~~~", "  ~~~~"))
+
+    def test_p1_a_commented_out_table_proves_nothing(self):
+        self.check(self.hidden("<!--", "-->"))
+
+    def test_p1_a_real_table_after_the_fence_is_still_read_by_lint(self):
+        body = note_text(clean_rows(0, 0, 0)).replace("# t\n", "# t\n\n```\nx\n```\n", 1)
+        self.assertEqual(fo_lessons.cap_round(body, 4)[0], 4)
+        self.assertEqual(sorted(fo_lessons.counted_rounds(body)[0]), [1, 2, 3])
+        self.assertEqual(fo_lessons.cap_round(note_text(clean_rows(0, 0, 0)), 4), (1, None))
+
+
+class HeldDigits(Base):
+    """P2: Held is plain digits of any length, read as zero or not zero."""
+
+    def test_p2_held_digits_of_any_length_in_the_proof(self):
+        for helds, k in ((("00000000", 0, 0), 1), (("1000000", 0, 0), 2), (("9" * 5000, "0" * 5000, 0), 2)):
+            with self.subTest(held=helds[0][:12]):
+                self.assertEqual(fo_lessons.cap_round(note_text(clean_rows(*helds)), 4), (k, None))
+        with ReviewBox(FO_PROFILE="cheap") as box:
+            self.box_ledger(box, clean_rows("00000000", 0, 0))
+            p = self.review(box, 4)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertTrue(box.ran())
+
+    def test_p2_zero_to_zero_is_no_downgrade(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            put_section(self.note(iso.home), clean_rows("00000000", 0))
+            p = self.rr(iso.home, 1, "approve", "first_review", "--held", "0", "--replace")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue(fo_lessons.zero_cell("00000000") and fo_lessons.zero_cell("0"))
+        self.assertFalse(fo_lessons.zero_cell("") or fo_lessons.zero_cell("0x") or fo_lessons.zero_cell("10"))
+
+
+class UnreadableNotes(Locked):
+    """P3: any error while the note is read for the cap is "not proven", K = N."""
+
+    def test_p3_a_note_that_breaks_under_the_lock_is_a_cap_stop(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            for n in (1, 2, 3):
+                self.assertEqual(self.rr(iso.home, n, "approve", None, "--held", "0").returncode, 0)
+
+            def unframe(path):
+                text = read_text(path)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text[text.index("\n---\n") + 5:])
+            code, out, err, after = self.held_writer(
+                iso.home, ["--round", "4", "--reviewer", "codex", "--verdict", "request_changes", "--cause",
+                           "fix_regression"], {}, unframe)
+            self.assertEqual(code, 1, out + err)
+            self.assertTrue(err.startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), err)
+            self.assertIn("(the run note cannot be read)", err)
+            self.assertTrue(err.rstrip().endswith("The round was not recorded."), err)
+            self.assertEqual(events(err), [])
+            self.assertEqual(read_text(self.note(iso.home)), after)
+
+    def test_p3_an_unneeded_reason_on_an_unreadable_note_sends_nothing(self):
+        """The reference build refused --over-cap under the cap before the lock (no event); an
+        unreadable note must not turn that refusal into the note error (ok=false)."""
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            self.assertEqual(self.rr(iso.home, 1, "request_changes").returncode, 0)
+            path = self.note(iso.home)
+            text = read_text(path)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text[text.index("\n---\n") + 5:])
+            before = home_tree(iso.home)
+            p = self.rr(iso.home, 1, "approve", "first_review", "--held", "0", "--replace", "--over-cap", "R")
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn("--over-cap is only for a round above the round cap 3", p.stderr)
+            self.assertEqual(events(p.stderr), [])
+            self.assertEqual(home_tree(iso.home), before)
+
+    def test_p3_a_value_error_in_the_frontmatter_falls_back_to_n(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            root = os.path.dirname(os.path.dirname(self.note(iso.home)))
+            fo_lessons.configure(root, os.path.join(root, "log.md"))
+            with mock.patch.object(fo_lessons, "read_note", side_effect=ValueError("digits")):
+                self.assertEqual(fo_lessons.cap_round_of(RUN, 1), (1, "the run note cannot be read"))
+                self.assertEqual(fo_lessons.cap_round_of(RUN, 5), (5, "the run note cannot be read"))
+        if not hasattr(sys, "get_int_max_str_digits"):
+            return  # this Python reads any number of digits: no ValueError to test through the CLI
+        with ReviewBox(FO_PROFILE="cheap", FO_TELEMETRY_DEBUG="1") as box:
+            path = self.box_ledger(box, None)
+            text = read_text(path)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace("---\n", "---\nserial: " + "7" * 5000 + "\n", 1))
+            p = self.review(box, 1)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("(the run note cannot be read)", p.stderr)
+            self.assertTrue(box.ran())
+            self.stopped(self.review(box, 4), 4, 3)
+            before = read_text(path)
+            self.stopped(self.rr(box.home, 4, "request_changes"), 4, 3)
+            p = self.rr(box.home, 2, "request_changes")  # K = N admits it: the failure of the reference build
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn("ValueError", p.stderr)
+            self.assertEqual(read_text(path), before)
+
+
+class Notices(Locked):
+    """P4: the fallback notice is best effort, and it names the snapshot that decided."""
+
+    def test_p4_a_broken_stderr_does_not_stop_an_admitted_round(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            self.assertEqual(self.rr(iso.home, 1, "approve", "first_review").returncode, 0)  # no --held
+            r, w = os.pipe()
+            os.close(r)
+            try:
+                p = subprocess.run([sys.executable, "-I", FO, "lessons", "run-round", RUN, "--round", "2",
+                                    "--reviewer", "codex", "--verdict", "approve", "--cause", "other", "--held", "0"],
+                                   cwd=iso.home, env=clean_env(iso.home), stdout=subprocess.PIPE, stderr=w,
+                                   text=True, timeout=60)
+            finally:
+                os.close(w)
+            self.assertEqual(p.returncode, 0, p.stdout)
+            self.assertIn("| 2 | codex | approve | other |", read_text(self.note(iso.home)))
+        with ReviewBox(FO_PROFILE="cheap") as box:
+            self.box_ledger(box, clean_rows(None))
+            r, w = os.pipe()
+            os.close(r)
+            try:
+                p = subprocess.run([sys.executable, "-I", FO, "review", "--reviewers", "codex:gpt-6.1-sol", "--prompt",
+                                    "x", "--run", RUN, "--round", "2"], cwd=box.home, env=box.env,
+                                   stdout=subprocess.PIPE, stderr=w, text=True, timeout=120)
+            finally:
+                os.close(w)
+            self.assertEqual(p.returncode, 0, p.stdout)
+            self.assertTrue(box.ran())
+
+    def writer3(self, home, change):
+        return self.held_writer(home, ["--round", "3", "--reviewer", "codex", "--verdict", "approve", "--cause",
+                                       "other", "--held", "0"], {}, change)
+
+    def test_p4_the_notice_names_the_locked_snapshot(self):
+        why = "round 2 has no row with the verdict approve or request_changes"
+        with Isolated() as iso:  # proven before the lock, not proven under it: the notice is printed
+            self.new_run(iso.home)
+            put_section(self.note(iso.home), clean_rows(0, 0))
+            code, out, err, _ = self.writer3(iso.home, lambda path: put_section(
+                path, HEAD + line(1, "codex", "approve", 0) + line(2, "codex", "no_verdict", None, "no_verdict")))
+            self.assertEqual(code, 0, out + err)
+            lines = [x for x in err.splitlines() if not x.startswith("telemetry debug")]
+            self.assertEqual(lines, [fo_policy.count_text(3, RUN, 3, why, 3)])
+        with Isolated() as iso:  # not proven before the lock, proven under it: no notice
+            self.new_run(iso.home)
+            put_section(self.note(iso.home), HEAD + line(1, "codex", "approve", 0)
+                        + line(2, "codex", "no_verdict", None, "no_verdict"))
+            code, out, err, _ = self.writer3(iso.home, lambda path: put_section(path, clean_rows(0, 0)))
+            self.assertEqual(code, 0, out + err)
+            self.assertNotIn("does not prove", err)
+
+
+class RoundsReport(Base):
+    """P5: lessons rounds uses the proof decision of the cap, once per note."""
+
+    def test_p5_the_report_and_the_cap_agree_on_a_note_without_frontmatter(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            for n in (1, 2, 3, 4):
+                self.assertEqual(self.rr(iso.home, n, "approve", None, "--held", "0").returncode, 0)
+            p = run_dbg(iso.home, "lessons", "rounds", "--json", env=self.CHEAP)
+            self.assertEqual(json.loads(p.stdout)["rounds_over_cap"], 0)
+            path = self.note(iso.home)
+            text = read_text(path)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text[text.index("\n---\n") + 5:])
+            p = run_dbg(iso.home, "lessons", "rounds", "--json", env=self.CHEAP)
+            self.assertEqual((json.loads(p.stdout)["rounds_over_cap"], json.loads(p.stdout)["runs_over_cap"]), (1, 1))
+            self.stopped(self.rr(iso.home, 4, "approve", None, "--held", "0", "--replace"), 4, 3)
+
+    def test_p5_one_proof_per_note(self):
+        text = whole_note(note_text(clean_rows(*([0] * 2000))))
+        calls = []
+        real = fo_lessons.proven_table
+
+        def counted(body):
+            calls.append(1)
+            return real(body)
+        with mock.patch.object(fo_lessons, "proven_table", counted):
+            s = fo_lessons.round_summary([text], [RUN], None, 3)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((s["rounds"], s["rounds_over_cap"]), (2000, 0))
+
+
+class RefusalsWithAMissingLog(Base):
+    """T1: every refusal that depends only on the arguments and the note comes before the vault
+    check, so none of them sends an event when the external log is missing."""
+
+    def test_t1_no_refusal_sends_an_event(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            for n in (1, 2, 3):
+                self.assertEqual(self.rr(iso.home, n, "request_changes").returncode, 0)
+            gone = {**self.CHEAP, "FO_LEDGER_LOG": os.path.join(iso.home, "elsewhere", "log.md")}
+            for name, args, text in (
+                    ("cap stop, no reason", (4, "request_changes"), "STOP: round 4"),
+                    ("unneeded --over-cap on a replace", (2, "request_changes", None, "--replace", "--over-cap", "R"),
+                     "--over-cap is only for a round above the round cap 3"),
+                    ("downgrade with no reason", (1, "approve", "first_review", "--held", "0", "--replace"),
+                     "round 1 was a fix round and a later round exists")):
+                with self.subTest(refusal=name):
+                    before = home_tree(iso.home)
+                    p = self.rr(iso.home, *args, env=gone)
+                    self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+                    self.assertIn(text, p.stderr)
+                    self.assertEqual(events(p.stderr), [])
+                    self.assertEqual(home_tree(iso.home), before)
+            p = self.rr(iso.home, 3, "request_changes", None, "--replace", env=gone)  # admitted: ok=false
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn("missing", p.stderr)
+            self.assertEqual([(e["event"], e["properties"]["ok"]) for e in events(p.stderr)], [("fo_lessons", False)])
+
+    def test_t1_the_unneeded_reason_of_one_check(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            self.assertEqual(self.rr(iso.home, 1, "approve", "first_review", "--held", "0").returncode, 0)
+            gone = {**self.CHEAP, "FO_LEDGER_LOG": os.path.join(iso.home, "elsewhere", "log.md")}
+            p = self.rr(iso.home, 1, "approve", "first_review", "--held", "0", "--replace", "--over-cap", "unneeded",
+                        env=gone)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertEqual(events(p.stderr), [])
+
+
+class DowngradeGuard(Base):
+    """D1: a later round is read tolerantly and on the safe side."""
+
+    def test_d1_a_blank_line_hides_no_later_round(self):
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            put_section(self.note(iso.home), HEAD + line(1, "codex", "request_changes", None, "first_review") + "\n"
+                        + line(2, "codex", "request_changes", None, "fix_regression"))
+            before = home_tree(iso.home)
+            p = self.rr(iso.home, 1, "approve", "first_review", "--held", "0", "--replace")
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn("round 1 was a fix round and a later round exists", p.stderr)
+            self.assertEqual(events(p.stderr), [])
+            self.assertEqual(home_tree(iso.home), before)
+
+    def test_d1_every_table_like_line_after_the_heading_counts(self):
+        base = "## Rounds\n" + HEAD + line(1, "codex", "request_changes", None, "first_review")
+        for tail in ("\n| 2 | x |\n", "\ntext\n| 00000002 | x |\n", "\n## Timing\n  | 2 | x |\n", "\n> | 10000 | x |\n",
+                     "\n| " + "9" * 5000 + " |\n"):
+            with self.subTest(tail=tail[:20]):
+                self.assertTrue(fo_lessons.later_round(base + tail, 1))
+        for tail in ("", "\n| 1 | x |\n", "\n| 00 | x |\n", "\n| two | x |\n", "\n2 | x\n"):
+            with self.subTest(tail=tail):
+                self.assertFalse(fo_lessons.later_round(base + tail, 1))
+        self.assertTrue(fo_lessons.later_round("no heading", 1))
 
 
 if __name__ == "__main__":

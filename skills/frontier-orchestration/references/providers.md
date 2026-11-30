@@ -34,8 +34,10 @@ fo.py ask claude --prompt-file packet.md            # from a Codex or agy host
   `other`: the roster key, an alias or the exact id of the same vendor, in any case. A model that
   is only in your own roster override also gets the line. When the roster cannot be read, every
   model gets it. The line names the vendor, never the model text. It comes after every check
-  that can refuse, just before the CLI starts. The exit code, stdout and telemetry do not change.
-  An ask with a model outside the roster fails more often.
+  that can refuse, just before the CLI starts. When stderr is a file, the line is in it before
+  the CLI starts. To a pipe or a terminal, a thread that the call never waits for writes it, so a
+  full pipe never holds up the start; the line can then come later or be lost. The exit code,
+  stdout and telemetry do not change. An ask with a model outside the roster fails more often.
 - From inside Claude Code, Claude is reached with the Agent tool. `fo.py ask claude` refuses on a
   Claude Code host because a same-vendor answer is not an independent review.
 - Long reviews: run the command in the background (your host's background shell) and read the
@@ -52,8 +54,8 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   letters, digits, `.`, `-` and `_`, and must not start with `-`.
 - A reviewer model that the shipped roster does not list gets the `fo.py ask` warning line, with
   the reviewer position (`reviewer 2 (codex)`). The lines come after the other stderr lines,
-  just before the first reviewer starts. A refused or stopped review prints none. All reviewers
-  still run.
+  just before the first reviewer starts, in one write (the same rule for a pipe). A refused or
+  stopped review prints none. All reviewers still run.
 - Each reviewer is one `fo.py ask` child process, and all of them start at the same time. So the
   read-only command lines, refusals, statuses, timeouts and answer files are the same as for
   `fo.py ask`. `--effort`, `--cwd` and `--timeout` apply to every reviewer.

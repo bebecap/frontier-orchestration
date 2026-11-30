@@ -22,7 +22,8 @@ plus 1 when the note proves them, else N. A snapshot, so record every row of the
 first; run-round checks again under the lock.
 It never drops a reviewer that the caller listed: it only advises a count on stderr. A reviewer
 model that the shipped roster does not list (the tier rule that fo.py passes in) gets one warning
-line, after the last refusal and before the first child starts; it changes nothing else.
+line, after the last refusal and before the first child starts (to a pipe or a terminal, from a
+thread that nobody waits for: fo_policy.notice); it changes nothing else.
 """
 
 from __future__ import annotations
@@ -398,7 +399,8 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
     telemetry). A refusal, a stop, or a reviewer that refused its answer path leaves stats empty.
     cfg: the config in effect (default: fo_config.load()). tier_of(vendor, model): the roster tier
     rule (fo.py passes fo_telemetry.ask_tier_value; this module does not import telemetry). A
-    reviewer whose model has the tier `other` gets one warning line before the first child starts."""
+    reviewer whose model has the tier `other` gets one warning line before the first child starts
+    (fo_providers.warn: never waited on)."""
     try:
         opts = parse_args(args)
         plan = check(opts, cfg)
@@ -410,8 +412,8 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
         return 1
     warnings = [w for w in (fo_providers.roster_warning(v, tier_of(v, m), i)  # classified once
                             for i, (v, m) in enumerate(plan["reviewers"], 1)) if w] if tier_of else []
-    for line in plan["notices"]:
-        err(line)
+    for line in plan["notices"]:  # best effort: an error from stderr never changes the result
+        fo_policy.notice(line)
     try:
         folder = answers_dir(plan["out_dir"])
     except OSError as e:  # a race after check(), or a broken state folder
@@ -430,8 +432,8 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
     t0 = time.monotonic()
     try:
         prompt_file = write_prompt(plan["prompt"])
-        for line in warnings:  # after the last refusal; best effort: a closed or broken stderr changes nothing
-            fo_providers.warn(line)
+        if warnings:  # after the last refusal; one write, never waited on; a broken stderr changes nothing
+            fo_providers.warn("\n".join(warnings))
         for (vendor, model), out in zip(plan["reviewers"], outs):
             start(child_argv(entry, plan, vendor, model, prompt_file, out), kids, env=child_env())
         wait_all(kids, time.monotonic() + plan["timeout"] + PARENT_MARGIN_S)
