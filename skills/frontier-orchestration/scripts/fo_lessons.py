@@ -30,11 +30,8 @@ Usage: fo.py lessons <command> (stdlib only)
     run-round  RUN --round N --reviewer ID --verdict VERDICT --cause CAUSE
                [--findings N] [--held N] [--refuted N] [--introduced N --preexisting N]
                [--fix-design yes|no] [--note "..."] [--replace] [--over-cap "..."]
-               (the round cap of fo.py policy counts fix rounds: the earlier rounds of the note
-               with a request_changes row or a held finding, when the note proves that count,
-               else round numbers; pass --held on every approve row; a round above the cap needs
-               --over-cap "REASON"; the reason goes into the Note cell after the marker
-               "[fo:over-cap]")
+               (a round above the round cap of fo.py policy needs --over-cap "REASON"; the reason
+               goes into the Note cell after the marker "[fo:over-cap]")
     run-close  RUN
     rounds     [--since YYYY-MM-DD] [--json]                (read only)
     lint
@@ -194,12 +191,7 @@ def load_scalar(raw: str):
 
 
 def read_note(path: str):
-    with open(path, encoding="utf-8-sig") as f:
-        return parse_note(f.read(), path)
-
-
-def parse_note(text: str, path: str):
-    """(frontmatter, body) of a note text. NoteError when the frontmatter cannot be read."""
+    text = open(path, encoding="utf-8-sig").read()
     m = re.match(r"^---\n(.*?)\n---(?:\n|\Z)(.*)$", text, re.S)
     if not m:
         raise NoteError(f"{path}: no frontmatter block")
@@ -299,13 +291,6 @@ def _create_log() -> None:
 
 
 class FolderLock:
-    """The ledger lock. vault=False leaves require_vault() to the caller, still under the lock:
-    run-round makes its round cap decision first, so a ledger that cannot be used never turns a
-    cap refusal (no event) into an ok=false event."""
-
-    def __init__(self, vault: bool = True):
-        self.vault = vault
-
     def __enter__(self):
         if not ROOT:
             raise SystemExit("ledger not configured (internal error: call configure first)")
@@ -313,8 +298,7 @@ class FolderLock:
         self.f = open(os.path.join(ROOT, ".fo-lock"), "w")
         fcntl.flock(self.f, fcntl.LOCK_EX)
         try:
-            if self.vault:
-                require_vault()  # first-use set-up runs under the lock: two writers cannot race it
+            require_vault()  # first-use set-up runs under the lock: two writers cannot race it
         except BaseException:
             self.__exit__()
             raise
@@ -415,12 +399,7 @@ def ensure_run(run: str) -> None:
     if not RUN_RE.fullmatch(run):
         raise InputRefused(f"bad run id {run!r}: use lower-case YYYY-MM-DD-project-slug-name")
     name = f"fo-run-{run}.md"
-    try:
-        names = os.listdir(RUNS) if os.path.isdir(RUNS) else []
-    except OSError as e:  # never a crash: the same refusal (no event) for every subcommand
-        raise InputRefused(f"the runs folder cannot be listed ({e.strerror or type(e).__name__}), so run note "
-                           f"{name} cannot be found") from None
-    if name not in names:
+    if not os.path.isdir(RUNS) or name not in os.listdir(RUNS):
         raise InputRefused(f"run note {name} does not exist (exact name); create it first with run-new")
 
 
@@ -838,10 +817,7 @@ def parse_rows(body: str) -> tuple:
     n (line in the section), cells, round (int or None), key (the round key for grouping),
     reviewer, verdict, cause ("" = unrecorded), date (a valid day or None), counts, and
     bad (why the row cannot be counted, or None) and why (a rule it breaks, or None).
-    A reason never quotes the row: its text came from a person.
-
-    This is the tolerant reader of lint, rounds and run-close: old and hand-made notes stay
-    readable. The round cap does not trust it: it reads only a proven table (cap_round)."""
+    A reason never quotes the row: its text came from a person."""
     header, rows = round_rows(body)
     out = []
     for n, cells in rows:
@@ -850,8 +826,7 @@ def parse_rows(body: str) -> tuple:
             return cells[i] if i is not None and i < len(cells) else ""
         raw = get("Round", 0)
         r = {"n": n, "cells": cells, "round": parse_round(raw), "reviewer": get("Reviewer", 1),
-             "verdict": get("Verdict", 2), "cause": get("Cause"), "held_cell": get("Held"), "date": None,
-             "bad": None, "why": None}
+             "verdict": get("Verdict", 2), "cause": get("Cause"), "date": None, "bad": None, "why": None}
         for k in ("Findings", "Held", "Refuted"):
             r[k.lower()] = parse_whole(get(k), 0, 999999)
         r["key"] = r["round"] if r["round"] is not None else (raw.lower() if raw else ("row", n))
@@ -962,142 +937,10 @@ def counted_rounds(body: str, since=None, fallback_day=None) -> tuple:
     return rounds, malformed
 
 
-ROUNDS_HEADING_RE = re.compile(r"(?m)^## Rounds[ \t]*$")
-FENCE_RE = re.compile(r"(?m)^[ \t]*(?:`{3,}|~{3,})")
-DIGITS_RE = re.compile(r"[0-9]+", re.ASCII)
-
-
-def zero_cell(cell: str) -> bool:
-    """True when a Held cell is plain digits that are all 0, of any length (no int() of the text)."""
-    return bool(DIGITS_RE.fullmatch(cell)) and not cell.strip("0")
-
-
-def proven_table(body: str) -> tuple:
-    """({round: [(verdict, fix)]}, None) when the Rounds section of the note can prove a count, else
-    (None, why). fix is None for an empty Held cell, else True when Held is above 0. Used only by
-    the round cap (cap_rounds); lint, rounds and run-close read the note with the tolerant
-    parse_rows. why is a few generic words, never note text.
-
-    The section can prove a count only when all of these hold. There is exactly one `## Rounds`
-    heading, and no code fence (three or more backticks or tildes at the start of a line) and no
-    `<!--` comes before the end of the section: a table inside a fence or a comment is not a table.
-    The first line of the section that is not blank is the header that run-round writes
-    (ROUND_COLS: every column, exact names, exact order), and the next line is a separator with
-    the same cell count. Every line after it, up to the last line that is not blank, is a table row
-    (it starts with '|') with exactly that cell count, where Round is plain digits of 1 or more,
-    Verdict is one of VERDICTS and Held is empty or plain digits."""
-    if len(ROUNDS_HEADING_RE.findall(body)) != 1:
-        return None, "the note has no single Rounds heading"
-    span = section_span(body, "Rounds")
-    if "<!--" in body[:span[1]] or FENCE_RE.search(body[:span[1]]):
-        return None, "a code fence or an HTML comment comes before the end of the Rounds section"
-    lines = body[span[0]:span[1]].split("\n")[1:]
-    while lines and not lines[-1].strip():
-        lines.pop()
-    while lines and not lines[0].strip():
-        lines.pop(0)
-    width = len(ROUND_COLS)
-    if len(lines) < 2 or not lines[0].startswith("|") or split_cells(lines[0]) != list(ROUND_COLS) \
-            or not lines[1].startswith("|") or len(split_cells(lines[1])) != width \
-            or not is_separator(split_cells(lines[1])):
-        return None, "its table header is not the header that run-round writes"
-    at = {c: ROUND_COLS.index(c) for c in ("Round", "Verdict", "Held")}
-    rounds = {}
-    for line in lines[2:]:
-        cells = split_cells(line)
-        if not line.startswith("|") or len(cells) != width:
-            return None, "a line of the Rounds section is not a full table row"
-        k, verdict, held = parse_round(cells[at["Round"]]), cells[at["Verdict"]], cells[at["Held"]]
-        if k is None or verdict not in VERDICTS or (held and not DIGITS_RE.fullmatch(held)):
-            return None, "a round row has a Round, Verdict or Held cell that cannot be read"
-        rounds.setdefault(k, []).append((verdict, not zero_cell(held) if held else None))
-    return rounds, None
-
-
-def cap_rounds(body: str, top: int) -> list:
-    """[(K, why)] of the rounds 1 to top, in order: the round number that the round cap checks for
-    each round n. K = F + 1 when the note proves F, the fix rounds before round n, else K = n with
-    why. One parse of the note for all of them.
-
-    The note proves F only when the table can prove a count (proven_table), every round 1 to n-1
-    has a row with the verdict approve or request_changes, and every approve row of those rounds
-    has a Held number (an empty Held is "count not given", not 0). F is the number of rounds below
-    n with a request_changes row or a Held value above 0. So K is never above n: the cap is never
-    stricter than the round number alone. Known limit: a missing row of a second reviewer cannot be
-    seen."""
-    rounds, why = proven_table(body)
-    out, fixes = [], 0
-    for n in range(1, top + 1):
-        if why is None and n > 1:
-            rows = rounds.get(n - 1, [])
-            if not any(v in ("approve", "request_changes") for v, _ in rows):
-                why = f"round {n - 1} has no row with the verdict approve or request_changes"
-            elif any(v == "approve" and fix is None for v, fix in rows):
-                why = f"an approve row of round {n - 1} has no Held number"
-            else:
-                fixes += any(v == "request_changes" or fix for v, fix in rows)
-        out.append((n, why) if why else (fixes + 1, None))
-    return out
-
-
-def cap_round(body: str, n: int) -> tuple:
-    """(K, why) of round n (cap_rounds)."""
-    return cap_rounds(body, n)[-1]
-
-
-UNREADABLE = (OSError, ValueError, NoteError)  # a note that cannot be read for the cap proves nothing
-
-
-def cap_round_of(run: str, n: int) -> tuple:
-    """Read only, no lock: cap_round of the run note. A note that does not exist is refused
-    (ensure_run); a note that cannot be read proves nothing: (n, why)."""
-    ensure_run(run)
-    try:
-        _, body = read_note(os.path.join(RUNS, f"fo-run-{run}.md"))
-    except UNREADABLE:
-        return n, "the run note cannot be read"
-    return cap_round(body, n)
-
-
-def maybe_fix_round(body: str, n: int) -> bool:
-    """For the downgrade check of run-round --replace: True when round n of the note is a fix round
-    or could be one. Only a row with the verdict approve and Held 0, or no_verdict with Held empty
-    or 0, is surely not a fix row (Held 0 is plain digits that are all 0: zero_cell); any other row
-    (request_changes, an empty Held on approve, a cell that cannot be read) counts. A row that
-    cannot be read also stops the proof, so the safe side is the same before and after the write."""
-    def surely_not(r):
-        held = r["held_cell"]
-        if r["verdict"] == "approve":
-            return zero_cell(held)
-        return r["verdict"] == "no_verdict" and (held == "" or zero_cell(held))
-    return any(r["round"] == n and not surely_not(r) for r in parse_rows(body)[1])
-
-
-def later_round(body: str, n: int) -> bool:
-    """For the downgrade check: True when the note may have a round above n. Read tolerantly, on the
-    safe side: every line from the first Rounds heading to the end of the note that starts with
-    '|' (after spaces or '>' quote marks) and whose first cell is plain digits above n counts, also
-    after a blank line, other text or another heading. The digits are compared as text (no int())."""
-    m = ROUNDS_HEADING_RE.search(body)
-    if not m:
-        return True
-    top = str(n)
-    for line in body[m.start():].split("\n"):
-        t = line.lstrip(" \t>")
-        if t.startswith("|"):
-            key = split_cells(t)[0].lstrip("0")
-            if DIGITS_RE.fullmatch(split_cells(t)[0]) and (len(key), key) > (len(top), top):
-                return True
-    return False
-
-
 def round_summary(bodies: list, runs=None, since=None, cap=None) -> dict:
     """Counts over the Rounds tables of the given note texts. runs, when given, names each text
     (and gives the fallback day for since: the date at the start of the run id). With cap, also
-    the runs and the rounds above that round cap: round k is above it when K of round k (cap_rounds
-    of the note body, also the rounds before since; one parse per note) is above the cap. A text
-    whose frontmatter cannot be read proves nothing: K = k, as for run-round and review. A round
-    key that is not a number never counts."""
+    the runs and the rounds above that round cap (a round key that is not a number never counts)."""
     keys = CAUSES + (MIXED, UNRECORDED)
     out = {"run_notes": 0, "rounds": 0, "rows": 0, "recorded_rounds": 0, "recorded_rows": 0,
            "unrecorded_rounds": 0, "unrecorded_rows": 0, "avoidable_rounds": 0, "avoidable_rows": 0,
@@ -1110,12 +953,7 @@ def round_summary(bodies: list, runs=None, since=None, cap=None) -> dict:
         rounds, bad = counted_rounds(body, since, fallback)
         out["malformed_rows"] += bad
         if cap is not None:
-            keys = [k for k in rounds if isinstance(k, int)]
-            try:  # the cap reads the body of the note, as run-round and review do
-                ks = cap_rounds(parse_note(body, "")[1], max(keys, default=0))
-            except UNREADABLE:  # proves nothing: K = k
-                ks = [(k, "unread") for k in range(1, max(keys, default=0) + 1)]
-            over = sum(1 for k in keys if ks[k - 1][0] > cap)
+            over = sum(1 for k in rounds if isinstance(k, int) and k > cap)
             out["rounds_over_cap"] += over
             out["runs_over_cap"] += over > 0
         avoidable = 0
@@ -1277,21 +1115,19 @@ def kept_reason(path: str, n: int, reviewer: str) -> bool:
     A note that cannot be read has none."""
     try:
         return has_reason(replaced_note(read_note(path)[1], n, reviewer))
-    except UNREADABLE:
+    except (OSError, UnicodeDecodeError, NoteError):
         return False
 
 
-def cap_check(n: int, k: int, why, cap: int, profile: str, reason, kept: bool, run: str,
-              locked: bool = False) -> None:
-    """The one rule of the round cap: round n is above it when K (cap_round: k, why) is above the
-    cap, and then it needs a reason, from --over-cap now or kept in the row that --replace changes.
-    Else STOP (InputRefused). The check before the lock writes nothing; the check under the lock
-    is the one that counts, and by then the lock file or the activity log can exist, so its text
-    says only that the round is not recorded."""
-    if k > cap and reason is None and not kept:
+def cap_check(n: int, cap: int, profile: str, reason, kept: bool, locked: bool = False) -> None:
+    """The one rule of the round cap: a round above it needs a reason, from --over-cap now or
+    kept in the row that --replace changes. Else STOP (InputRefused). The check before the lock is
+    best effort and writes nothing; the check under the lock is the one that counts, and by then
+    the lock file or the activity log can exist, so its text says only that the round is not
+    recorded."""
+    if n > cap and reason is None and not kept:
         tail = " The round was not recorded." if locked else " Nothing was written."
-        raise InputRefused(fo_policy.STOP_TEXT.format(n=n, cap=cap, profile=profile) + " "
-                           + fo_policy.count_text(n, run, k, why, cap) + tail)
+        raise InputRefused(fo_policy.STOP_TEXT.format(n=n, cap=cap, profile=profile) + tail)
 
 
 def write_round_row(body: str, a, n: int, values: dict) -> tuple:
@@ -1333,7 +1169,7 @@ def write_round_row(body: str, a, n: int, values: dict) -> tuple:
         f = finals[0]
         refuse_round(f"round {f} has cause final_approve, so no round can follow it. If round {f} found"
                         f" defects that you then fixed, change its cause first: run-round {a.id} --round {f}"
-                        " --reviewer <id> --verdict approve --cause <cause> --held <count> --replace")
+                        " --reviewer <id> --verdict approve --cause <cause> --replace")
     for r in moved:
         cells = list(r["cells"]) + [""] * (len(header) - len(r["cells"]))
         cells[header.index("Cause")] = cause
@@ -1383,6 +1219,9 @@ def cmd_run_round(a):
         reason = one_line(a.over_cap).replace("|", "/")
         if cap is None:
             raise InputRefused("--over-cap is only for a round above the round cap, and no round cap is set")
+        if n <= cap:
+            raise InputRefused(f"--over-cap is only for a round above the round cap {cap}")
+    above = cap is not None and n > cap
     note = one_line(a.note).replace("|", "/") if a.note else ""
     if note.startswith(fo_policy.OVER_CAP_MARK.strip()):
         raise InputRefused(f"--note must not start with '{fo_policy.OVER_CAP_MARK.strip()}': only --over-cap "
@@ -1398,61 +1237,31 @@ def cmd_run_round(a):
     if note:
         values["Note"] = note
     p = os.path.join(RUNS, f"fo-run-{a.id}.md")
-    above, why = False, None
-    if cap is not None:  # decided before the ledger lock, the vault check and the log (read only)
-        k, why = cap_round_of(a.id, n)  # a note that proves nothing gives K = n
-        above = k > cap
-        if reason is not None and not above and not a.replace:  # a --replace can need it (below)
-            raise InputRefused(f"--over-cap is only for a round above the round cap {cap}")
-        if above and reason is None:
-            cap_check(n, k, why, cap, profile, reason, a.replace and kept_reason(p, n, reviewer), a.id)
-    # With a cap, every refusal that depends only on the arguments and the note comes before the
-    # vault check (require_vault), still under the lock: none of them can turn into an event.
-    with FolderLock(vault=cap is None):
+    if above and reason is None:  # decided before the ledger lock, the vault check and the log
+        if a.replace:
+            ensure_run(a.id)  # read only
+        cap_check(n, cap, profile, reason, a.replace and kept_reason(p, n, reviewer))
+    with FolderLock():
         ensure_run(a.id)
-        try:
-            meta, body = read_note(p)
-        except UNREADABLE:
-            if cap is not None:  # proves nothing: K = n. A cap stop is a refusal (no event).
-                cap_check(n, n, "the run note cannot be read", cap, profile, reason, False, a.id, locked=True)
-                if reason is not None and n <= cap:
-                    refuse_round(f"--over-cap is only for a round above the round cap {cap}")
-            raise  # else the failure of the reference build
+        meta, body = read_note(p)
         # One rule for the reason: a row has one only when its Note starts with OVER_CAP_MARK, and
         # only --over-cap writes that marker. A replaced row keeps its reason whatever the cap is
-        # now, and new text goes after it. The count under the lock decides: the note can have
-        # changed since the read before the lock.
+        # now, and new text goes after it. The check runs again here for a change since the read.
         old = replaced_note(body, n, reviewer) if a.replace else ""
         kept = has_reason(old)
-        if cap is not None:
-            k, why = cap_round(body, n)
-            above = k > cap
-            cap_check(n, k, why, cap, profile, reason, kept, a.id, locked=True)
+        if above:
+            cap_check(n, cap, profile, reason, kept, locked=True)
         if kept:
             values["Note"] = "; ".join([old] + [x for x in (reason, note) if x])
         elif reason is not None:  # --replace keeps the old Note when no --note is given
             rest = note or old
             values["Note"] = fo_policy.OVER_CAP_MARK + reason + (f"; {rest}" if rest else "")
-        new, moved = write_round_row(body, a, n, values)
-        if cap is not None:
-            # A --replace that turns a fix round into a round that is not one, below a later round,
-            # lowers the count of every later round. It needs a fresh --over-cap: a stored marker
-            # authorizes only an ordinary correction. The highest round is a correction.
-            down = a.replace and maybe_fix_round(body, n) and not maybe_fix_round(new, n) and later_round(body, n)
-            if down and reason is None:
-                refuse_round(f"round {n} was a fix round and a later round exists: this --replace lowers the"
-                             " fix-round count of the later rounds. To change it, pass --over-cap \"REASON\"")
-            if reason is not None and not above and not down:
-                refuse_round(f"--over-cap is only for a round above the round cap {cap}, or for a --replace"
-                             " that removes a fix round below a later round")
-            require_vault()  # a ledger that cannot be used: a plain SystemExit (ok=false), as before
+        body, moved = write_round_row(body, a, n, values)
         meta["updated"] = today()
-        atomic_write(p, render(meta, new))
+        atomic_write(p, render(meta, body))
         log_entry(f"frontier-orchestration run {a.id} round {n}",
                   [f"Run: {run_link(a.id)}", f"Reviewer: {reviewer}", f"Verdict: {a.verdict}", f"Cause: {a.cause}"]
                   + (["Replaced: yes"] if a.replace else []) + (["Over cap: yes"] if above else []))
-    if why:  # one line, once, from the snapshot under the lock that decided; best effort
-        fo_policy.notice(fo_policy.count_text(n, a.id, k, why, cap))
     print(a.id, "round", n, a.verdict, a.cause)
     if above:
         print(f"over cap: round {n} is above the round cap {cap} (profile {profile})")
@@ -1721,20 +1530,10 @@ round rows by hand. run-close and `rounds` print the rounds per cause and the av
 A second row for the same round and reviewer is refused (a retry cannot count twice). Pass
 --replace to change that row: values you give replace its cells, the other cells stay.
 
-The round cap (fo.py policy; default 6) counts fix rounds: the earlier rounds of this run note
-with a request_changes row or a held finding (--held above 0). An approve round with Held 0,
-such as one check per round, never counts. The cap uses this count only when the run note
-proves it: the Rounds section is the table that run-round writes and nothing else (no code
-fence or HTML comment before its end), every earlier round has a row with a verdict, and every approve row of those rounds has a Held number.
-So pass --held on every approve row (0 for a clean round). Else the cap counts the round
-number, and one stderr line says why; the note is not refused for that. A missing row of a
-second reviewer cannot be seen. A round is above the cap when K (the fix-round count plus 1, or
-the round number) is above it: it is refused with a STOP message unless you pass --over-cap
-"REASON". The reason goes into the Note cell as "[fo:over-cap] REASON"; only --over-cap writes
-that marker, and only it counts as a reason. A --replace of such a row keeps that Note and does
-not need the reason again. Other text, such as "over cap: ...", is no reason. A --replace that
-turns a fix round into a round that is not one, while a later round exists, needs a fresh
---over-cap "REASON": a stored marker does not authorize it.
+A round above the round cap (fo.py policy; default 6) is refused with a STOP message unless you
+pass --over-cap "REASON". The reason goes into the Note cell as "[fo:over-cap] REASON"; only
+--over-cap writes that marker, and only it counts as a reason. A --replace of such a row keeps
+that Note and does not need the reason again. Other text, such as "over cap: ...", is no reason.
 
 Verdicts: """ + ", ".join(VERDICTS) + """
 
@@ -1772,9 +1571,7 @@ The avoidable shares count recorded rounds and rows only. Rows with no cause (ol
 hand rows) count as """ + UNRECORDED + """: the output says how many, and they are in neither
 side of a share.
 
-It also prints the runs and the rounds above the round cap in effect (fo.py policy). A round is
-above it when its K is above the cap: the fix rounds before it plus 1 when the whole run note
-(also the rows before --since) proves that count, else its round number.
+It also prints the runs and the rounds above the round cap in effect (fo.py policy).
 
 Rule: """ + AVOIDABLE_RULE + """.
 
@@ -1827,8 +1624,7 @@ def parser() -> tuple:
     rr.add_argument("--replace", action="store_true",
                     help="change this reviewer's row in this round; a new cause changes every row of the round")
     rr.add_argument("--over-cap", dest="over_cap",
-                    help="the reason to record a round above the round cap of fix rounds (stored in Note after "
-                         "'[fo:over-cap]')")
+                    help="the reason to record a round above the round cap (stored in Note after '[fo:over-cap]')")
     subs["run-close"].add_argument("id")
     rd = subs["rounds"]; rd.add_argument("--since", help="only rounds of this day or later (YYYY-MM-DD)")
     rd.add_argument("--json", action="store_true", help="print the counts as JSON")

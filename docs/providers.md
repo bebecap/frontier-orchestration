@@ -77,9 +77,9 @@ The contract:
   `providers.<vendor>.model` from the config. Without both, it gives no model to the CLI, so the
   CLI uses its own default model.
 - **A warning for a model outside the roster.** A `--model` that the shipped roster does not list
-  for that vendor gets one `warning:` line on stderr, and the ask goes on. `fo.py review` prints
-  the same line for each such reviewer. The line names the vendor, not the model. Nothing else
-  changes. An ask with a model outside the roster fails more often.
+  for that vendor gets one `warning:` line on stderr, after the ask ended. `fo.py review` prints
+  the same line for each such reviewer, after every reviewer ended. The line names the vendor,
+  not the model. Nothing else changes. An ask with a model outside the roster fails more often.
 - **Only the Claude `host` transport is refused.** On a Claude Code host, Claude is reached
   through the `host` transport, and `fo.py ask claude` refuses it with "you are Claude Code: use
   the Agent tool for Claude". Use the Agent tool for Claude work there.
@@ -109,17 +109,11 @@ reviewer is blind: it does not see the other answers.
 fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-file packet.md --cwd /path/to/repo --round 1
 ```
 
-Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--profile P`, `--round N`, `--run RUN`,
+Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--profile P`, `--round N`,
 `--over-cap REASON`, `--scope full|fix`, `--residue FILE`, `--labels` (default) or `--no-labels`,
 `--json`. The profile sets the
 default timeout and effort. Only Codex and Gemini through `agy` take an effort; for Claude and
-the `gemini` CLI one stderr line says that the effort is not passed. `--round N` above the round cap stops before any reviewer starts. With `--run RUN`, the round cap
-counts fix rounds: the earlier rounds of that run note with a request_changes row or a held
-finding. An approve round with Held 0 never counts. The cap uses that count only when the run
-note proves it (every earlier round recorded with `run-round`, `--held` on every approve row);
-else it counts the round number, and one stderr line says why. That count is a snapshot, so
-record every reviewer row of a round with `fo.py lessons run-round` before you start the next
-review.
+the `gemini` CLI one stderr line says that the effort is not passed. `--round N` above the round cap stops before any reviewer starts.
 `--labels` asks each reviewer for `FINDING` and `VERDICT` lines that `fo.py triage` sorts into
 `fix now`, `owner decision` and `deferred` (see the
 [pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles)),

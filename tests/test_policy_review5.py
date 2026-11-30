@@ -342,8 +342,8 @@ class F6Texts(LedgerBase):
                 self.assertIn(f"Only findings at {' or '.join(reopen)} reopen the gate", text)
         self.assertIn("Only findings at blocker reopen the gate", fo_policy.last_round_text(1, pol(fix_floor="blocker")))
         self.assertEqual(fo_policy.last_round_text(6, pol()),
-                         "last round: round 6 is the last fix round under the round cap 6 (profile frontier). Only "
-                         "findings at blocker or high reopen the gate; list the rest as residue.")  # Gate A wording
+                         "last round: round 6 is the round cap 6 (profile frontier). Only findings at blocker or "
+                         "high reopen the gate; list the rest as residue.")  # the default text did not change
         with ReviewBox() as box:
             write_config(box.home, {"policy": {"max_rounds": 1, "fix_floor": "blocker"}})
             p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--round", "1")

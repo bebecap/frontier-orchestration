@@ -287,13 +287,11 @@ class R3RefuseFirst(LedgerBase):
 
     def test_run_round_with_a_missing_external_log(self):
         with Isolated() as iso:
-            # Gate A: the cap counts the fix rounds of the run note, so record 6 with the default log.
-            self.rounds(iso.home, 6)
             log = os.path.join(iso.home, "elsewhere", "log.md")
             self.assert_untouched(iso.home, ["lessons", "run-round", RUN, "--round", "7", "--reviewer", "codex",
                                              "--verdict", "approve", "--cause", "fix_regression"],
                                   env={"FO_LEDGER_LOG": log}, start="STOP: round 7")
-            self.assertFalse(os.path.exists(os.path.join(iso.home, "elsewhere")))
+            self.assertFalse(os.path.exists(os.path.join(iso.home, ".local")))
 
     def test_run_round_replace_without_a_reason(self):
         """S5 and A6: a reasonless --replace above the cap, with a missing external log or a deleted

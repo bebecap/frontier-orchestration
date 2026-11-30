@@ -20,10 +20,10 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import time
 
 import fo_config
-import fo_policy
 
 LABELS = {"claude": "Claude", "codex": "Codex", "gemini": "Antigravity (Gemini)"}
 CLI = {"claude": "claude", "codex": "codex", "gemini": "agy"}
@@ -212,16 +212,24 @@ def roster_warning(vendor: str, tier: str, position: int | None = None) -> str |
     if tier != "other":
         return None
     who = vendor if position is None else f"reviewer {position} ({vendor})"
-    call = "ask" if position is None else "review"
     return (f"warning: the model given for {who} could not be checked against the shipped roster "
             f"(data/roster.json): it is not listed there for {vendor}, or the roster could not be read; "
-            f"a model outside the roster fails more often; the {call} goes on")
+            "a model outside the roster fails more often")
 
 
 def warn(text: str) -> None:
-    """Write the off-roster warning (one or more lines) to stderr: fo_policy.notice with wait=False,
-    so a full stderr pipe can never hold up the provider start."""
-    fo_policy.notice(text, wait=False)
+    """Write the off-roster warning (one or more lines) to stderr, best effort. The caller writes it
+    after the provider ended and its status is decided, so it cannot delay the start or change the
+    status. An error from stderr is ignored, and the text never goes to stdout. One os.write after
+    a flush of the earlier lines: a failed write leaves nothing in the buffer for the flush at exit."""
+    s = sys.stderr
+    if s is None:  # stderr was closed at start: print() would write to stdout
+        return
+    try:
+        s.flush()
+        os.write(s.fileno(), (text + "\n").encode("utf-8", "replace"))
+    except Exception:
+        pass
 
 
 ANSWER_PATH_EXIT = 3  # `fo.py ask` exit code when the answer path cannot be used
@@ -328,13 +336,10 @@ def describe(vendor: str, via: str, model: str | None) -> str:
 
 
 def run(cfg: dict, vendor: str, prompt: str, *, model: str | None = None, effort: str | None = None,
-        cwd: str | None = None, out_file: str, timeout: int = ASK_TIMEOUT_S, host: str | None = None,
-        notice: str | None = None) -> dict:
+        cwd: str | None = None, out_file: str, timeout: int = ASK_TIMEOUT_S, host: str | None = None) -> dict:
     """Run one read-only ask. Writes the answer to out_file. Never raises on a CLI failure.
 
-    Raises AnswerPathError when the answer path cannot be used (before any CLI starts). notice: a
-    line for stderr (warn, never waited on) after every check that can refuse, just before the CLI
-    starts."""
+    Raises AnswerPathError when the answer path cannot be used (before any CLI starts)."""
     res = resolve(cfg, host).get(vendor)
     if not res:
         raise AskError(f"unknown vendor {vendor!r}: use claude, codex or gemini")
@@ -362,8 +367,6 @@ def run(cfg: dict, vendor: str, prompt: str, *, model: str | None = None, effort
     fd, why = _claim(out_file)  # this run owns the answer path until it returns; nobody else may touch it
     if fd is None:
         raise AnswerPathError(why)  # bad input, not a CLI result: before the signal mask and Popen
-    if notice:
-        warn(notice)
     try:
         env = dict(os.environ, PATH=os.pathsep.join([os.environ.get("PATH", "")] + path_extra()))
         # Hold Ctrl-C and SIGTERM while the child is being created, so an interruption cannot land

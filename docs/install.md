@@ -115,7 +115,8 @@ fo.py setup --jev typesafe --providers claude,codex,gemini --telemetry no
 | `--non-interactive` | never prompt, also in a terminal |
 
 The three policy flags are never questions of `setup`: without them, `setup` does not exit 3 for
-them, and the profile is `frontier`. The `/frontier-orchestration:setup` command offers one
+them, and setup keeps the profile that is already set (`frontier` on a new install). The
+`/frontier-orchestration:setup` command offers one
 optional question for the profile after the required answers, and passes `--profile` only when
 the user picks one; `--max-rounds` and `--fix-floor` stay flags only. The setup summary prints the profile, the round cap and the fix floor.
 The installer asks one question for the profile.

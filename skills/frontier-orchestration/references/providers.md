@@ -30,14 +30,14 @@ fo.py ask claude --prompt-file packet.md            # from a Codex or agy host
   is stopped), `empty` (exit 0 but no answer). Only `ok` is a verdict.
 - No model given: the CLI's own default model is used. Pick a model only when a route says so.
 - A `--model` that the shipped roster (`data/roster.json`) does not list for that vendor gets one
-  `warning:` line on stderr. Then the ask goes on. The rule is the rule of the telemetry tier
+  `warning:` line on stderr. The ask runs as usual. The rule is the rule of the telemetry tier
   `other`: the roster key, an alias or the exact id of the same vendor, in any case. A model that
   is only in your own roster override also gets the line. When the roster cannot be read, every
-  model gets it. The line names the vendor, never the model text. It comes after every check
-  that can refuse, just before the CLI starts. When stderr is a file, the line is in it before
-  the CLI starts. To a pipe or a terminal, a thread that the call never waits for writes it, so a
-  full pipe never holds up the start; the line can then come later or be lost. The exit code,
-  stdout and telemetry do not change. An ask with a model outside the roster fails more often.
+  model gets it. The line names the vendor, never the model text. It is written after the CLI
+  ended and the status is decided, with one best-effort write: it cannot delay the start of the
+  CLI or change the status, and an error from stderr is ignored. A refused ask prints no line. The
+  exit code, stdout and telemetry do not change. An ask with a model outside the roster fails more
+  often.
 - From inside Claude Code, Claude is reached with the Agent tool. `fo.py ask claude` refuses on a
   Claude Code host because a same-vendor answer is not an independent review.
 - Long reviews: run the command in the background (your host's background shell) and read the
@@ -53,9 +53,8 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   entries are refused: two identical reviewers are not two opinions. A model id may have only
   letters, digits, `.`, `-` and `_`, and must not start with `-`.
 - A reviewer model that the shipped roster does not list gets the `fo.py ask` warning line, with
-  the reviewer position (`reviewer 2 (codex)`). The lines come after the other stderr lines,
-  just before the first reviewer starts, in one write (the same rule for a pipe). A refused or
-  stopped review prints none. All reviewers still run.
+  the reviewer position (`reviewer 2 (codex)`). The lines come in one write after every reviewer
+  ended. A refused or stopped review prints none. All reviewers still run.
 - Each reviewer is one `fo.py ask` child process, and all of them start at the same time. So the
   read-only command lines, refusals, statuses, timeouts and answer files are the same as for
   `fo.py ask`. `--effort`, `--cwd` and `--timeout` apply to every reviewer.
@@ -88,18 +87,6 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   line says that this is the last round and names the severities that reopen the gate: those at
   the last-round floor (the stricter of the fix floor and high) or above, so `blocker or high`, or
   `blocker` with a `blocker` fix floor.
-- `--run RUN` (needs `--round N`) counts the round cap from the run note: the round cap counts fix
-  rounds, the earlier rounds of the note with a request_changes row or a held finding, and an
-  approve round with Held 0 never counts. The cap uses that count only when the run note proves
-  it (the Rounds table that `run-round` writes and nothing else, every earlier round recorded,
-  `--held` on every approve row; see `ledger.md`); else it counts N. The first stderr line names
-  K: the fix-round count plus 1, or N when the note does not prove the count, and says why in a
-  few generic words. Pass `fo.py triage --round K`. The STOP, the `over cap:` line and the
-  last-round line follow K. K is a snapshot of the ledger: record every reviewer row of a round
-  with `fo.py lessons run-round` before you start the next review. A bad run id and a run note
-  that does not exist each give one `review refused:` line, exit 1, and no reviewer starts. A run
-  note that cannot be read is not refused: the cap counts N. Without `--run`, `--round N` is
-  your own count of the review rounds of this change.
 - `--labels` (the default) adds a fixed block to the end of every reviewer prompt. It asks for
   one plain line per finding, `FINDING | <severity> | <origin> | <file>:<line> | <title>`, and one
   last line, `VERDICT | approve` or `VERDICT | request_changes`. `fo.py triage` reads only these

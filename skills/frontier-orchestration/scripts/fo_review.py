@@ -16,14 +16,10 @@ The review policy (fo_policy) sets the default timeout and effort, checks --roun
 round cap before any child starts, and adds its fixed blocks to the prompt, in one order: the
 known residue (--residue FILE), the fix-round scope (--scope fix), then the severity scale and the
 finding label block (--labels, the default). The driver picks the blocks with flags; nothing reads
-the answer differently. Without --run, --round N is the driver's own count. With --run RUN, the cap
-checks K (fo_lessons.cap_round, read only, no lock): the fix rounds of that run note before round N
-plus 1 when the note proves them, else N. A snapshot, so record every row of the earlier rounds
-first; run-round checks again under the lock.
-It never drops a reviewer that the caller listed: it only advises a count on stderr. A reviewer
-model that the shipped roster does not list (the tier rule that fo.py passes in) gets one warning
-line, after the last refusal and before the first child starts (to a pipe or a terminal, from a
-thread that nobody waits for: fo_policy.notice); it changes nothing else.
+the answer differently. It never drops a reviewer that the caller listed: it only advises a count
+on stderr. A reviewer model that the shipped roster does not list (the tier rule that fo.py passes
+in) gets one warning line, after every reviewer ended (fo_providers.warn, best effort); it changes
+nothing else.
 """
 
 from __future__ import annotations
@@ -40,7 +36,6 @@ import time
 
 import fo_args
 import fo_config
-import fo_lessons
 import fo_policy
 import fo_providers
 
@@ -56,7 +51,7 @@ PARENT_MARGIN_S = 60
 STOP_GRACE_S = 10
 RESIDUE_MAX_BYTES = 8192
 VALUE_FLAGS = ("--reviewers", "--prompt-file", "--prompt", "--cwd", "--effort", "--timeout", "--out-dir",
-               "--profile", "--round", "--over-cap", "--run", "--scope", "--residue")
+               "--profile", "--round", "--over-cap", "--scope", "--residue")
 BOOL_FLAGS = ("--json", "--labels", "--no-labels")
 
 
@@ -171,19 +166,12 @@ def policy_checks(opts: dict, plan: dict, cfg: dict) -> dict:
     reason = opts.get("--over-cap")
     if reason is not None and n is None:
         raise Refused("--over-cap needs --round")
-    run = opts.get("--run")
-    if run is not None and n is None:
-        raise Refused("--run needs --round")
     pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
     plan["notices"] = []
     if n is not None:
-        cap, where, count = pol["max_rounds"], fo_policy.round_check(n, pol), ""
-        if run is not None:  # the cap checks K: fix rounds + 1 when the note proves them, else N
-            k, why = ledger_cap_round(run, n, cfg)
-            where, count = fo_policy.round_check(k, pol), fo_policy.count_text(n, run, k, why, cap)
-            plan["notices"].append(count)
+        cap, where = pol["max_rounds"], fo_policy.round_check(n, pol)
         if where == "over" and reason is None:
-            raise Stop(fo_policy.stop_text(n, pol) + (" " + count if count else ""))
+            raise Stop(fo_policy.stop_text(n, pol))
         if where != "over" and reason is not None:
             raise Refused(f"--over-cap is only for a round above the round cap {cap}")
         if where == "over":
@@ -192,18 +180,6 @@ def policy_checks(opts: dict, plan: dict, cfg: dict) -> dict:
         elif where == "last":
             plan["notices"].append(fo_policy.last_round_text(n, pol))
     return pol
-
-
-def ledger_cap_round(run: str, n: int, cfg: dict) -> tuple:
-    """(K, why) of round n in run note RUN of the ledger of this cfg (fo_lessons.cap_round; no
-    second config read). Read only: no lock, no write. A bad run id or a note that does not exist
-    is a refusal; a note that proves nothing gives K = n."""
-    root, log = fo_config.ledger_paths(cfg)  # a ConfigError goes to fo.py: config error
-    fo_lessons.configure(root, log)
-    try:
-        return fo_lessons.cap_round_of(run, n)
-    except fo_lessons.InputRefused as e:  # a SystemExit: give it the review refusal form
-        raise Refused(str(e)) from None
 
 
 def check(opts: dict, cfg: dict | None = None) -> dict:
@@ -399,8 +375,7 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
     telemetry). A refusal, a stop, or a reviewer that refused its answer path leaves stats empty.
     cfg: the config in effect (default: fo_config.load()). tier_of(vendor, model): the roster tier
     rule (fo.py passes fo_telemetry.ask_tier_value; this module does not import telemetry). A
-    reviewer whose model has the tier `other` gets one warning line before the first child starts
-    (fo_providers.warn: never waited on)."""
+    reviewer whose model has the tier `other` gets one warning line after every reviewer ended."""
     try:
         opts = parse_args(args)
         plan = check(opts, cfg)
@@ -410,10 +385,8 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
     except Refused as e:
         err(f"review refused: {e}")
         return 1
-    warnings = [w for w in (fo_providers.roster_warning(v, tier_of(v, m), i)  # classified once
-                            for i, (v, m) in enumerate(plan["reviewers"], 1)) if w] if tier_of else []
-    for line in plan["notices"]:  # best effort: an error from stderr never changes the result
-        fo_policy.notice(line)
+    for line in plan["notices"]:
+        err(line)
     try:
         folder = answers_dir(plan["out_dir"])
     except OSError as e:  # a race after check(), or a broken state folder
@@ -432,8 +405,6 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
     t0 = time.monotonic()
     try:
         prompt_file = write_prompt(plan["prompt"])
-        if warnings:  # after the last refusal; one write, never waited on; a broken stderr changes nothing
-            fo_providers.warn("\n".join(warnings))
         for (vendor, model), out in zip(plan["reviewers"], outs):
             start(child_argv(entry, plan, vendor, model, prompt_file, out), kids, env=child_env())
         wait_all(kids, time.monotonic() + plan["timeout"] + PARENT_MARGIN_S)
@@ -451,6 +422,10 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
                 pass
     signal.signal(signal.SIGTERM, old_term)
     wall = round(time.monotonic() - t0, 1)
+    warnings = [w for w in (fo_providers.roster_warning(v, tier_of(v, m), i)
+                            for i, (v, m) in enumerate(plan["reviewers"], 1)) if w] if tier_of else []
+    if warnings:  # after every reviewer ended: one best-effort write, never on stdout
+        fo_providers.warn("\n".join(warnings))
     path_refused = any(k["proc"].returncode == fo_providers.ANSWER_PATH_EXIT for k in kids)
 
     rows = []

@@ -64,9 +64,8 @@ A command that stops with an error before it starts its work sends nothing. Thes
 2. A file named on the command line that cannot be read, is not UTF-8, is not JSON, or has the
    wrong top-level shape.
 3. A ledger reference that you typed and that does not resolve: an unknown lesson id, a bad run
-   id, a run note that does not exist or that cannot be found (its folder cannot be listed), a
-   run note that already exists, a duplicate rule without `--force`, or a retired lesson without
-   `--unretire`.
+   id, a run note that does not exist, a run note that already exists, a duplicate rule without
+   `--force`, or a retired lesson without `--unretire`.
 4. An answer path that cannot be used, found before a vendor CLI starts. For `ask`: an `--out`
    that is a folder, a symbolic link, a file with other hard links, a file that you cannot write,
    a file that another run is using, or a file in a folder that you cannot write or that cannot be

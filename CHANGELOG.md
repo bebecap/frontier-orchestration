@@ -125,81 +125,49 @@ All notable changes to this project are listed here. The format follows
 - `fo.py lessons run-round` refuses a round above the round cap (default 6, profile `frontier`)
   unless `--over-cap "REASON"` is given. Notes that already have such rounds still read and lint
   as before.
-- The round cap counts fix rounds, not checks: the earlier rounds of the run note with a
-  request_changes row or a held finding (a Held value above 0, which a `fix now` item under an
-  approve verdict gives). An approve round with Held 0, such as one check per round, never
-  counts, so a run of 48 checks that all approve with `--held 0` is no longer stopped at round 7.
-  The cap uses this count only when the run note proves it: one `## Rounds` heading, no code
-  fence and no `<!--` before the end of that section, the exact header that `run-round` writes
-  and nothing else in the section, every earlier round recorded with a verdict, and a Held number
-  (plain digits of any length) on every approve row of those rounds. Then it checks
-  K = the count plus 1; else it checks the round number, as before. K is never above the round
-  number, so the cap never stops a round that the round number alone lets through, except a
-  `--replace` that turns a fix round into a round that is not one while a later round exists:
-  that needs a fresh `--over-cap "REASON"`. A note that does not prove the count is not refused;
-  one stderr line says why, from the decision under the ledger lock, and an error on stderr
-  never changes the result. A missing run note is refused before the ledger lock, with no event;
-  a run note that cannot be read (also one that breaks while `run-round` waits for the lock)
-  proves nothing: above the cap it gets the STOP, under it the command ends as before the round
-  cap counted fix rounds. A missing row
-  of a second reviewer cannot be seen. `lessons rounds` uses the same K on the whole note, also
-  with `--since`, with one proof per note and the same frontmatter read as the cap. A STOP gives
-  one more sentence that names K. No refusal of `run-round` that depends only on the arguments
-  and the note sends an event (the cap, an unneeded `--over-cap`, the downgrade check, the row
-  rules): the ledger folder and the log are checked after them. The downgrade check finds a later
-  round in every table-like line after the Rounds heading. A runs
-  folder that cannot be listed is a refusal, not a crash. A row with the `[fo:over-cap]` marker
-  that is now under the cap keeps its marker. `lint`, `rounds` and `run-close` read old notes as
-  before.
-- `fo.py review --run RUN` (with `--round N`) uses the same K from the run note and prints it for
-  `fo.py triage --round K`. K is a snapshot: record every reviewer row of a round with
-  `run-round` before the next review. Without `--run`, `--round N` is the driver's own count, as
-  before. The last-round line now says "the last fix round".
 - `fo.py review` adds the finding label block to every reviewer prompt by default. `--no-labels`
   sends the prompt unchanged.
 - The loop protocol. `fo.py review` adds only fixed blocks, in one order: the packet, the known
   residue, the fix scope, a severity scale and the label block. `--labels` (the default) now also
   adds the severity scale before the label block. `--scope full|fix` (default `full`, which adds
-  nothing): `fix` adds a block that limits the review to the fix diff and the closure list. An open
-  closure item comes back as introduced, and a defect that relaxes a safety rule of the packet is
-  introduced at any place. `--residue FILE` adds the file (UTF-8, at most 8192 bytes, no line with
-  FINDING or VERDICT in upper case) as known residue that is out of scope; the safety rules still
-  come first. `--no-labels` with `--residue` or `--scope fix` is refused. No new command, config
-  key or telemetry field. The recipe in SKILL.md section 8 and `references/pipeline.md`: one design
-  pass on the spec before the build, one feature per gate, round 1 at full scope, fix rounds with
-  `--scope fix` and one reviewer, and one final full-scope round on the final commit, which is the
-  only round that closes the gate.
-- After the first review of the loop protocol: in the fix-round block, the closure rule comes
-  before the origin rules and wins over the residue list and the severity scale, so an open
-  closure item comes back with the severity written in its entry. The recipe writes each closure
-  entry with its earlier severity first and keeps FINDING and VERDICT in upper case out of the
-  closure and backlog lists; a round where triage gives a `fix now` item is recorded with
-  `--held` above 0; a fix round starts only while K is below the cap, so the last round under
-  the cap stays for the final full-scope round; the route's reviewer count is for full-scope
-  rounds. The residue block makes a reviewer report a protected defect, but in a full-scope round
-  the label block alone decides the origin. `--residue` refuses a file with a NUL byte.
-- The README quick-start opens the run note first, records every reviewer row right after triage
-  and before the next review, passes `--held` on every approve row, and keeps the last round under
-  the cap for the final full-scope round, as `references/pipeline.md` does.
+  nothing): `fix` adds a block that limits the review to the fix diff and the closure list. In
+  that block the closure rule comes first: an open closure item comes back as introduced, with
+  the severity written in its entry, also when the residue names it. A defect that relaxes a
+  safety rule of the packet is introduced at any place. `--residue FILE` adds the file (UTF-8, at
+  most 8192 bytes, no NUL byte, no line with FINDING or VERDICT in upper case) as known residue
+  that is out of scope; the safety rules still come first, but in a full-scope round the label
+  block alone decides the origin. `--no-labels` with `--residue` or `--scope fix` is refused. No
+  new command, config key or telemetry field.
+- The recipe in SKILL.md section 8, `references/pipeline.md` and the README quick-start: one
+  design pass on the spec before the build, one feature per gate, round 1 at full scope, at most
+  one `--scope fix` round with one reviewer after each fix, and a final full-scope round on the
+  final commit, which is the only round that closes the gate. Each closure entry starts with its
+  earlier severity, and the closure and backlog lists never hold FINDING or VERDICT in upper
+  case. The run note is opened before the first review, every reviewer row is recorded right
+  after triage, a round where triage gives a `fix now` item is recorded with `--held` above 0,
+  and every example that records an approve row passes `--held`. A `--scope fix` round starts
+  only while the round number is below the cap, so the round at the cap is a full-scope round.
+  The round cap counts review rounds, as before: a verification run of many approve-only checks
+  passes `--over-cap "verification checks, no fix"` above the cap.
 - "Agile rounds" in SKILL.md section 8 and `references/pipeline.md` (docs only, design defaults
   from one run): route the fix check on the real fix diff; skip the optional fix-scoped round when
   the fix adds a mechanism or touches a safety rule; a fix-scoped approve is a closure check, never
-  a gate; stop patching after two rounds with the same defect class in one mechanism; one loop
-  budget: after each fix at most one `--scope fix` round, then a full-scope round, and the round
-  cap still wins. Every recipe opens the run note before the first `review --run`, and every
-  example that records an approve row passes `--held`.
+  a gate; after two rounds with the same defect class in one mechanism, no patch round: replace or
+  remove the mechanism. One loop budget: after each fix at most one `--scope fix` round, then a
+  full-scope round; when a full-scope round after a fix still gives `fix now` items, one more fix
+  and one more full-scope round at most, then the STOP choices. The round cap still wins.
 - `/frontier-orchestration:setup` offers one optional question after the required answers: the
-  review profile (`cheap`, `fast` or `frontier`, the default). Each option line states the
-  profile row, also the reviewer count and the effort at stakes 0.80 and above.
+  review profile (`cheap`, `fast` or `frontier`, the default on a new install). Each option line
+  states the profile row, also the reviewer count and the effort at stakes 0.80 and above. A
+  skipped question keeps the profile that is already set.
 - `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
   Every listed reviewer still runs.
 - `fo.py ask` and `fo.py review` print one `warning:` line on stderr for a `--model` that the
-  shipped roster does not list for that vendor (the rule of the telemetry tier `other`), and go
-  on. The line names the vendor (and the reviewer position), never the model text. It comes after
-  every check that can refuse, just before the CLI or the first reviewer starts. A closed or
-  broken stderr does not change the result. A full stderr pipe never blocks the start: to a pipe
-  or a terminal, a thread that nobody waits for writes the line (it can then come late or be
-  lost); to a file, the line is written at once. Exit codes, stdout and telemetry do not change.
+  shipped roster does not list for that vendor (the rule of the telemetry tier `other`). The line
+  names the vendor (and the reviewer position), never the model text. It is written after the
+  vendor CLI or every reviewer ended and the status is decided, with one best-effort write, so it
+  cannot delay the start or change the status. A refused or stopped call prints none. Exit codes,
+  stdout and telemetry do not change.
 - A clarification in `references/ledger.md`: add lessons only with `lessons add`, which refuses a
   kind outside the list, also with `--force`. `lint` reports a bad kind in a hand-written file.
   `lessons add --help` lists the kinds. No code check changed.

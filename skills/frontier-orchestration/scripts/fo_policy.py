@@ -11,19 +11,12 @@ The `policy` section of the config is never sent to the decision engine and neve
 telemetry. It is a different thing from the free-text `policy` line of a task file, which the
 engine reads.
 
-This module imports no fo_* module, reads no file, starts no process and uses no network. Its
-one output is notice(): a best-effort advisory line on stderr (for the off-roster warning, from a
-daemon thread).
+This module imports no fo_* module, reads no file, starts no process and uses no network.
 """
 
 from __future__ import annotations
 
-import os
 import re
-import signal
-import stat
-import sys
-import threading
 
 SEVERITIES = ("blocker", "high", "medium", "low")  # high to low
 ORIGINS = ("introduced", "pre-existing")
@@ -58,17 +51,8 @@ POLICY_KEYS = ("profile", "max_rounds", "fix_floor", "fix_order")
 STOP_TEXT = ("STOP: round {n} is above the round cap {cap} (profile {profile}). Do not start another "
              "fix-and-review round. Choose one: ship with the residue listed in the run note; replace "
              "the mechanism instead of patching it; or ask the owner. To go on, pass --over-cap \"REASON\".")
-LAST_ROUND_TEXT = ("last round: round {n} is the last fix round under the round cap {cap} (profile {profile}). "
-                   "Only findings at {severities} reopen the gate; list the rest as residue.")
-# With a run note (lessons run-round, review --run), the cap checks K: the fix rounds before round N
-# plus 1 when the note proves that count (fo_lessons.cap_round), else N. K is the round that
-# triage --round needs. One of the two lines below names it.
-FIX_COUNT_TEXT = ("Fix rounds before round {n} in run {run}: {fixes} (rounds with a request_changes row or a "
-                  "held finding); "
-                  "the round cap {cap} counts only these, so this is fix round {k}; pass triage --round {k}.")
-UNPROVEN_TEXT = ("Round {n} in run {run}: the run note does not prove the fix rounds before it ({why}), so the "
-                 "round cap {cap} counts the round number; pass triage --round {n}. To count fix rounds, "
-                 "record every reviewer row with lessons run-round and give --held on every approve row.")
+LAST_ROUND_TEXT = ("last round: round {n} is the round cap {cap} (profile {profile}). Only findings at "
+                   "{severities} reopen the gate; list the rest as residue.")
 # The marker at the start of a Note cell that only `lessons run-round --over-cap` writes. A row has an
 # over-cap reason only when its Note starts with it: free text such as "over cap: ..." (also in a
 # note from before the round cap existed) never counts as a reason.
@@ -316,57 +300,6 @@ def round_check(n: int, policy: dict) -> str:
 
 def stop_text(n: int, policy: dict) -> str:
     return STOP_TEXT.format(n=n, cap=policy["max_rounds"], profile=policy["profile"])
-
-
-def fix_count_text(n: int, run: str, fixes: int, cap: int) -> str:
-    return FIX_COUNT_TEXT.format(n=n, run=run, fixes=fixes, cap=cap, k=fixes + 1)
-
-
-def count_text(n: int, run: str, k: int, why, cap: int) -> str:
-    """The line that names K for round n (fo_lessons.cap_round gives k and why)."""
-    if why:
-        return UNPROVEN_TEXT.format(n=n, run=run, why=why, cap=cap)
-    return fix_count_text(n, run, k - 1, cap)
-
-
-def _write(fd: int, data: bytes) -> None:
-    try:
-        os.write(fd, data)
-    except OSError:
-        pass
-
-
-def notice(text: str, wait: bool = True) -> None:
-    """Write advisory lines to stderr, best effort: an error from stderr (closed at start, a broken
-    pipe) never changes the result, and the text never goes to stdout. The text goes to the file
-    with one os.write after a flush of the earlier lines, so a failed write leaves nothing for the
-    flush at exit. wait=False (the off-roster warning): when stderr is not a regular file (a pipe
-    that another writer can fill), the write runs in a daemon thread that nobody joins, so it can
-    never hold up the caller; the text can then come late or be lost. The thread touches only the
-    file descriptor, never the stream object, and it blocks every signal."""
-    s = sys.stderr
-    if s is None:  # stderr was closed at start: print() would write to stdout
-        return
-    try:
-        try:
-            fd = s.fileno()
-        except (AttributeError, OSError, ValueError):  # a stream with no file under it
-            s.write(text + "\n")
-            return
-        data = (text + "\n").encode("utf-8", "replace")
-        if not wait and not stat.S_ISREG(os.fstat(fd).st_mode):
-            # The thread starts with every signal blocked, so Ctrl-C or SIGTERM never lands in it
-            # while the caller holds them around Popen (it inherits this mask).
-            old = signal.pthread_sigmask(signal.SIG_BLOCK, signal.valid_signals())
-            try:
-                threading.Thread(target=_write, args=(fd, data), daemon=True).start()
-            finally:
-                signal.pthread_sigmask(signal.SIG_SETMASK, old)
-            return
-        s.flush()  # keep the order of the earlier lines
-        os.write(fd, data)
-    except Exception:
-        pass
 
 
 def last_round_text(n: int, policy: dict) -> str:

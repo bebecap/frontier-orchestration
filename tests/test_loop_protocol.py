@@ -55,9 +55,15 @@ class Blocks(unittest.TestCase):
                 self.assertEqual(fo_policy.parse_answer(block, "x"), ([], [], "request_changes"))
                 self.assertTrue(block.startswith("---\n"))
                 self.assertFalse(block.endswith("\n"))
-        sev = flat(fo_policy.SEVERITY_BLOCK)
-        self.assertIn("high:", sev)
-        self.assertIn("at most medium", sev)
+        # The whole scale, line by line: dropping a condition from it must turn this test red.
+        self.assertEqual(fo_policy.SEVERITY_BLOCK.split("\n"), [
+            "---",
+            "Use this severity scale in every round.",
+            "high: a real user loses work, data or a real blocker; a safety rule that the packet names is",
+            "relaxed; a limit that the project sets is passed with no reason; data is sent that must not be",
+            "sent; or a normal command crashes or corrupts state.",
+            "A defect that needs a contrived config, which the owner must write by hand and which hurts only",
+            "the owner, is at most medium."])
         fix = flat(fo_policy.SCOPE_FIX_BLOCK)
         for word in ("fix diff", "closure list", "pre-existing", "introduced", "safety rule"):
             self.assertIn(word, fix)
@@ -137,6 +143,7 @@ class Prompt(unittest.TestCase):
                     path = r.get("out_file")
                     self.assertTrue(isinstance(path, str) and path.startswith(box.home), r)
                     self.assertTrue(os.path.isfile(path), r)
+                    self.assertEqual(read_text(path), "REVIEW gpt-6.1-sol\n", r)  # the answer, not the input
 
     def test_block_order(self):
         sev, lab = fo_policy.SEVERITY_BLOCK, fo_policy.LABELS_BLOCK
@@ -403,9 +410,9 @@ class Telemetry(unittest.TestCase):
 
 
 class Ledger(LedgerBase):
-    """The recipe's ledger rule, against Gate A's code: a fix round that approves while a final
-    full round still follows is approve with cause other; final_approve is only for the round
-    that closes the gate."""
+    """The recipe's ledger rule: a fix round that approves while a final full round still follows
+    is approve with cause other; final_approve is only for the round that closes the gate. The
+    rows are ledger truth: the round cap counts round numbers and does not read them."""
 
     CHEAP = {"FO_PROFILE": "cheap"}  # cap 3
 
@@ -420,47 +427,41 @@ class Ledger(LedgerBase):
         with ReviewBox(**self.CHEAP) as box:
             self.new_run(box.home)
             self.rr(box.home, 1, "request_changes", "first_review")
-            self.rr(box.home, 2, "request_changes", "fix_regression")
-            self.rr(box.home, 3, "approve", "other")  # the fix round approves; the final round follows
-            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "4")
+            self.rr(box.home, 2, "approve", "other")  # the fix round approves; the final round follows
+            p = box.run("--reviewers", "codex:gpt-6.1-sol", "--prompt", "x", "--round", "3")
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("this is fix round 3; pass triage --round 3", p.stderr)
+            self.assertEqual(p.stderr.splitlines(), [fo_policy.last_round_text(3, pol("cheap"))])
             self.assertTrue(box.ran())
-            self.rr(box.home, 4, "approve", "final_approve")
+            self.rr(box.home, 3, "approve", "final_approve")
 
-    def test_approve_with_fix_now_items_is_a_fix_round(self):
-        """Ruling B3 (the reviewer's case, cap 2): triage gives a `fix now` item under approve; the
-        round is recorded with --held above 0, so it counts and round 3 stops."""
+    def test_approve_with_fix_now_items_is_recorded_with_held(self):
+        """Ruling B3: triage gives a `fix now` item under approve; the round is recorded with
+        --held above 0, as ledger truth. The cap does not read it."""
         answer = "FINDING | blocker | introduced | a.py:7 | the draft is lost\nVERDICT | approve\n"
         d = fo_policy.triage([answer_file(answer)], pol("cheap"), round_n=2)
         self.assertEqual((d["files"][0]["verdict"], [i["file"] for i in d["fix_now"]]), ("approve", ["a.py"]))
-        with ReviewBox(**self.CHEAP) as box:
-            write_config(box.home, {"policy": {"max_rounds": 2}})
-            self.new_run(box.home)
-            self.rr(box.home, 1, "request_changes", "first_review")
-            p = self.fo(box.home, "run-round", RUN, "--round", "2", "--reviewer", "codex", "--verdict", "approve",
+        with Isolated() as iso:
+            self.new_run(iso.home)
+            self.rr(iso.home, 1, "request_changes", "first_review")
+            p = self.fo(iso.home, "run-round", RUN, "--round", "2", "--reviewer", "codex", "--verdict", "approve",
                         "--cause", "fix_regression", "--findings", "1", "--held", "1", env=self.CHEAP)
             self.assertEqual(p.returncode, 0, p.stderr)
-            p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "3")
-            self.assertEqual(p.returncode, 1, p.stderr)
-            self.assertTrue(p.stderr.startswith("STOP: round 3 is above the round cap 2 (profile cheap)."), p.stderr)
-            self.assertFalse(box.ran())
-            p = self.rr(box.home, 3, "approve", "other", ok=False)
-            self.assertIn(f"Fix rounds before round 3 in run {RUN}: 2 ", p.stderr)
+            row = [x for x in read_text(self.note(iso.home)).splitlines() if x.startswith("| 2 |")]
+            self.assertEqual([c.strip() for c in row[0].split("|")[3:7]], ["approve", "fix_regression", "1", "1"])
         for rel in ("skills/frontier-orchestration/SKILL.md", "skills/frontier-orchestration/references/pipeline.md",
                     "skills/frontier-orchestration/references/ledger.md"):
             with self.subTest(doc=rel):
-                self.assertIn("When triage gives any `fix now` item, record the round with --held above 0, whatever "
-                              "the verdict", flat(read_text(os.path.join(ROOT, rel))))
+                text = flat(read_text(os.path.join(ROOT, rel)))
+                self.assertIn("When triage gives any `fix now` item, record the round with", text)
+                self.assertNotIn("fix round for the round cap", text)
 
     def test_final_approve_on_a_fix_round_blocks_the_final_round(self):
         with Isolated() as iso:
             self.new_run(iso.home)
             self.rr(iso.home, 1, "request_changes", "first_review")
-            self.rr(iso.home, 2, "request_changes", "fix_regression")
-            self.rr(iso.home, 3, "approve", "final_approve")
-            p = self.rr(iso.home, 4, "approve", "final_approve", ok=False)
-            self.assertIn("round 3 has cause final_approve, so no round can follow it", p.stderr)
+            self.rr(iso.home, 2, "approve", "final_approve")  # under the cap 3 of cheap
+            p = self.rr(iso.home, 3, "approve", "final_approve", ok=False)
+            self.assertIn("round 2 has cause final_approve, so no round can follow it", p.stderr)
 
 
 # ---------- help and docs ----------
@@ -513,10 +514,9 @@ class HelpAndDocs(unittest.TestCase):
                 # The ledger: a clean fix round is approve + other; final_approve closes the gate.
                 self.assertIn("verdict approve and cause other", loop)
                 self.assertIn("cause final_approve only for the round that closes the gate", loop)
-                # The three numbers, together.
-                self.assertIn("fo.py review --scope fix --run RUN --round N (N: the ledger round), fo.py triage "
-                              "--round K (K: the fix round that review prints), fo.py lessons run-round RUN "
-                              "--round N", loop)
+                # One round number for review, triage and run-round.
+                self.assertIn("N is the review round number of this gate: review, triage and run-round get the "
+                              "same N", loop)
                 self.assertIn("review `tests` (0 reviewers)", loop)
                 self.assertLess(loop.index("design pass"), loop.index("--scope fix"))
                 self.assertLess(loop.index("--scope fix"), loop.index("final full-scope round"))
@@ -550,27 +550,27 @@ class HelpAndDocs(unittest.TestCase):
                 self.assertIn("--residue FILE", text)
 
 
-LOOP_BUDGET = ("then after each fix at most ONE --scope fix round; after it, or instead of it, the next review is "
-               "a full-scope round. When that --scope fix round gives a `fix now` item, fix it; the next review "
-               "is still the full-scope round, not a second --scope fix round. The round cap still wins: above it, "
-               "the STOP choices")
+LOOP_BUDGET = ("then after each fix at most ONE --scope fix round (optional), then a full-scope round. When a "
+               "full-scope round after a fix still gives `fix now` items: ONE more fix and ONE more full-scope round "
+               "at most, then the STOP choices (ship with the residue listed, replace the mechanism, or ask the "
+               "owner). The round cap still wins: above it, the STOP choices")
 
 
 class RoundOneRulings(unittest.TestCase):
     def test_the_last_slot_under_the_cap_is_for_the_full_round(self):
-        """Ruling B5: a fix-scoped round starts only while K is below the cap; at K equal to the
-        cap the round is the final full-scope round. round_check agrees: K = cap is "last"."""
+        """Ruling B5, with round numbers (ruling C3): a fix-scoped round starts only while N is below
+        the cap; round N equal to the cap is a full-scope round. round_check agrees: N = cap is "last"."""
         self.assertEqual(fo_policy.round_check(3, pol("cheap")), "last")
         self.assertEqual(fo_policy.round_check(2, pol("cheap")), "under")
-        rule = ("start a --scope fix round only while K is below the cap. When K equals the cap, that round is the "
-                "final full-scope round, with the reviewer count of the route (K: the number that review prints; at K "
-                "equal to the cap it prints the last-round line)")
+        rule = ("keep the last round under the cap for a full-scope round: start a --scope fix round only while N is "
+                "below the cap. Round N equal to the cap is a full-scope round, with the reviewer count of the route "
+                "(review prints the last-round line for it)")
         for where in (SKILL_LOOP, PIPE_LOOP):
             with self.subTest(path=where[0]):
                 self.assertIn(rule, section(*where))
         graph = section(*PIPE_GRAPH)
-        self.assertIn("K below the cap -> the next round can be a fix round", graph)
-        self.assertIn("K at the cap -> the next round is the final full-scope round, not a fix round", graph)
+        self.assertIn("N below the cap -> the next round can be a --scope fix round", graph)
+        self.assertIn("N at the cap -> the round is a full-scope round, not a --scope fix round", graph)
 
     def test_agile_rounds_in_both_recipes(self):
         """Gate D: docs only, no config key, design defaults from one run."""
@@ -583,7 +583,8 @@ class RoundOneRulings(unittest.TestCase):
                                "that the packet names",
                                "A fix-scoped approve is a closure check, never a gate",
                                "small-tier reviewer at low effort gives no evidence about new code",
-                               "same defect class in the same mechanism", "write one invariant", LOOP_BUDGET):
+                               "same defect class in the same mechanism", "no patch round",
+                               "replace or remove the mechanism", "write one invariant", LOOP_BUDGET):
                     self.assertIn(phrase.lower(), text.lower())
                 # The action, not only the condition (ruling Y1).
                 self.assertIn("optional: skip it and go to the full-scope round when the fix adds a mechanism",
@@ -607,17 +608,19 @@ class RoundOneRulings(unittest.TestCase):
                     with self.subTest(doc=where, cmd=cmd.strip()[:60]):
                         self.assertIn("--held", cmd)
         self.assertGreaterEqual(seen, 5)
-        source = read_text(os.path.join(SKILL, "scripts", "fo_lessons.py"))
-        self.assertIn('" --reviewer <id> --verdict approve --cause <cause> --held <count> --replace")', source)
 
     def test_x2_run_new_comes_before_the_first_review(self):
-        """Ruling X2: review --run refuses a run note that does not exist."""
-        for where in (SKILL_LOOP, PIPE_LOOP, PIPE_GRAPH):
+        """Ruling X2, kept as ledger hygiene (ruling C3): the run note exists before the first
+        round, so each row is recorded right after its triage. No recipe names a --run flag."""
+        for where, review in ((SKILL_LOOP, "fo.py review --round N"), (PIPE_LOOP, "fo.py review --round N"),
+                              (PIPE_GRAPH, "fo.py review --reviewers")):
             loop = section(*where)
             with self.subTest(path=where[0], start=where[1]):
-                self.assertLess(loop.index("fo.py lessons run-new --id RUN"), loop.index("--run RUN"))
+                self.assertLess(loop.index("fo.py lessons run-new --id RUN"), loop.index(review))
+                self.assertNotIn("--run", loop)
         readme = flat(read_text(os.path.join(ROOT, "README.md")))
-        self.assertLess(readme.index("FO lessons run-new --id RUN"), readme.index("--run RUN"))
+        self.assertLess(readme.index("FO lessons run-new --id RUN"), readme.index("FO review --reviewers"))
+        self.assertNotIn("--run", readme)
 
     def test_x3_one_loop_budget(self):
         """Ruling X3: the budget is stated once per recipe, and the loop text uses it."""
@@ -628,15 +631,19 @@ class RoundOneRulings(unittest.TestCase):
                               loop)
                 self.assertIn("after that --scope fix round, or instead of it, the next review is a full-scope round "
                               "(also when the --scope fix round gives a `fix now` item: fix it first)", loop)
-                self.assertIn("fix, at most one --scope fix round, then a full-scope round again", loop)
+                self.assertIn("When a full-scope round after a fix still gives `fix now` items: ONE more fix and "
+                              "ONE more full-scope round at most, then the STOP choices", loop)
                 self.assertIn("the round cap is the hard limit", loop)
         self.assertIn("then at most ONE --scope fix round on the new frozen commit", section(*PIPE_GRAPH))
+        self.assertIn("When a full-scope round after a fix still gives `fix now` items: ONE more fix and ONE more "
+                      "full-scope round at most, then the STOP choices", section(*PIPE_GRAPH))
         for rel in ("README.md", "skills/frontier-orchestration/SKILL.md",
                     "skills/frontier-orchestration/references/pipeline.md"):
             text = flat(read_text(os.path.join(ROOT, rel)))
             with self.subTest(doc=rel):
                 for gone in ("repeat until", "until the fix reviewer approves", "fix, fix rounds, then",
-                             "at most one fix round,", "the round cap is the budget"):
+                             "at most one fix round,", "the round cap is the budget", "--run", "fix-round count",
+                             "triage --round K"):
                     self.assertNotIn(gone, text)
         for rel in ("skills/frontier-orchestration/SKILL.md", "skills/frontier-orchestration/references/pipeline.md"):
             with self.subTest(doc=rel):
@@ -669,6 +676,12 @@ class RoundOneRulings(unittest.TestCase):
             self.assertIn(option, text)
         self.assertIn("`--max-rounds N` and `--fix-floor F` stay flags only: never ask them", text)
         self.assertIn("Add `--profile P` only when the user picked a profile", text)
+        # Ruling C5: setup without --profile keeps the stored profile (fo.py cmd_setup sets
+        # policy.profile only from the flag), so a skipped question does not select frontier.
+        self.assertIn("The user can skip it: then the profile that is already set stays (`frontier` on a new "
+                      "install).", text)
+        self.assertIn("Without `--profile`, setup keeps the profile that is already set in the config", text)
+        self.assertNotIn("the profile is then `frontier`", text)
         caps = {p: fo_policy.resolve({"policy": {"profile": p}}, {})["max_rounds"] for p in ("cheap", "fast", "frontier")}
         for p, cap in caps.items():
             self.assertRegex(text, rf"`{p}`(?: \(default\))?: [^`]*round cap {cap}\.")

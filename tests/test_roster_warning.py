@@ -1,23 +1,24 @@
 """The off-roster model warning of `fo.py ask` and `fo.py review`.
 
 A --model that the shipped roster does not list for that vendor (the rule of the telemetry tier:
-fo_telemetry.ask_tier_value gives `other`) gets one warning line on stderr. The call goes on with
-the same exit code, stdout and telemetry. The line names the vendor (and for review the reviewer
-position), never the model text. It prints only after every input check that can refuse, just
-before the vendor CLI (ask) or the first reviewer (review) starts, and a closed or broken stderr
-cannot change the result. Vendor CLIs are fake shell scripts.
+fo_telemetry.ask_tier_value gives `other`) gets one warning line on stderr. The call runs with the
+same exit code, stdout and telemetry. The line names the vendor (and for review the reviewer
+position), never the model text. It is written after the vendor CLI (ask) or every reviewer
+(review) ended and the status is decided, with one plain best-effort write: it cannot delay the
+start or change the status, and a closed or broken stderr cannot change the result. Vendor CLIs
+are fake shell scripts.
 """
 
 from __future__ import annotations
 
 import fcntl
+import io
 import json
 import os
 import stat
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 from helpers import FO, ROOT, SKILL, clean_env, read_text
@@ -28,7 +29,7 @@ import fo_telemetry
 DEBUG = "telemetry debug (not sent): "
 ASK_LINE = ("warning: the model given for codex could not be checked against the shipped roster "
             "(data/roster.json): it is not listed there for codex, or the roster could not be read; "
-            "a model outside the roster fails more often; the ask goes on")
+            "a model outside the roster fails more often")
 
 # Each fake copies the stderr file of the fo.py that it runs under (PARENT_ERR) when it starts, so
 # a test can see what was on stderr before the vendor CLI started.
@@ -39,6 +40,7 @@ echo "$*" >> "$MARKS/codex.ran"
 out=""
 while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
 cat > /dev/null
+[ -n "$NO_ANSWER" ] && exit 0
 echo "CODEX REVIEW" > "$out"
 '''
 CLAUDE = r'''#!/bin/sh
@@ -106,9 +108,23 @@ class AskWarning(unittest.TestCase):
             self.assertEqual(p.returncode, 0, err)
             self.assertEqual(err.splitlines(), [ASK_LINE])
             self.assertIn("codex via cli (gpt-x): ok", p.stdout)
-            self.assertEqual(len(box.ran("codex")), 1, "the ask did not go on")
-            # The line was on stderr before the vendor CLI started.
-            self.assertEqual([warnings(t) for t in box.at_start("codex")], [[ASK_LINE]])
+            self.assertEqual(len(box.ran("codex")), 1, "the ask did not run")
+            # The line was not on stderr when the vendor CLI started: it comes after the CLI ended.
+            self.assertEqual([warnings(t) for t in box.at_start("codex")], [[]])
+
+    def test_ask_warning_cannot_turn_empty_into_ok(self):
+        """The answer file is also stderr (--out a.md 2>a.md) and the CLI writes no answer: the
+        status stays empty, because the warning is written after the status is decided."""
+        with Box(NO_ANSWER="1") as box:
+            out = os.path.join(box.home, "a.md")
+            with open(out, "w+") as e:
+                p = box.fo("ask", "codex", "--model", "gpt-x", "--prompt", "x", "--out", out, "--json",
+                           capture_output=False, stdout=subprocess.PIPE, stderr=e)
+                e.seek(0)
+                err = e.read()  # the runner removes an empty answer file; the open file stays readable
+            self.assertEqual(json.loads(p.stdout)["status"], "empty", p.stdout)
+            self.assertEqual(p.returncode, 1)
+            self.assertEqual(warnings(err), [ASK_LINE])
 
     def test_ask_roster_names_do_not_warn(self):
         cases = [("codex", "gpt-6.1-sol"), ("codex", "SOL"), ("claude", "opus"), ("claude", "claude-opus-5-5"),
@@ -220,167 +236,28 @@ class AskWarning(unittest.TestCase):
         finally:
             sys.stderr = saved
 
-    def test_warn_never_waits_on_a_full_stderr_pipe(self):
-        """A pipe that nobody reads and that is full: the line is dropped at once, so the provider
-        timeout starts. Run in a thread with a watchdog, so a block is a red test, not a hang."""
-        import threading
-        r, w = os.pipe()
-        os.set_blocking(w, False)
-        try:
-            while True:
-                os.write(w, b"x" * 4096)
-        except BlockingIOError:
-            pass
-        os.set_blocking(w, True)
-        saved, stream = sys.stderr, os.fdopen(w, "w", closefd=False)
-        done = threading.Event()
-
-        def call():
-            fo_providers.warn(ASK_LINE)
-            done.set()
-        try:
-            sys.stderr = stream
-            t = threading.Thread(target=call, daemon=True)
-            t.start()
-            ok = done.wait(5)
-        finally:
-            sys.stderr = saved
-            os.set_blocking(r, False)
+    def test_warn_writes_to_stderr_only(self):
+        saved_err, saved_out = sys.stderr, sys.stdout
+        out = io.StringIO()
+        with tempfile.TemporaryFile() as f:
             try:
-                while os.read(r, 65536):  # drain, so a blocked writer can end
-                    pass
-            except BlockingIOError:
-                pass
-            t.join(5)
-            os.close(r)
-            os.close(w)
-        self.assertTrue(ok, "warn() waited on a full stderr pipe")
-
-    def test_warn_never_waits_when_another_writer_fills_the_pipe(self):
-        """Ruling W1: select can say "writable" and a second writer can fill the pipe before the
-        write. Here select always says writable and the pipe is full: warn must still return."""
-        import select
-        import threading
-        r, w = os.pipe()
-        os.set_blocking(w, False)
-        try:
-            while True:
-                os.write(w, b"x" * 4096)
-        except BlockingIOError:
-            pass
-        os.set_blocking(w, True)
-        saved, stream, real = sys.stderr, os.fdopen(w, "w", closefd=False), select.select
-        done = threading.Event()
-
-        def call():
-            fo_providers.warn(ASK_LINE)
-            done.set()
-        try:
-            sys.stderr = stream
-            select.select = lambda rl, wl, xl, t=None: ([], list(wl), [])
-            t = threading.Thread(target=call, daemon=True)
-            t.start()
-            ok = done.wait(5)
-        finally:
-            select.select = real
-            sys.stderr = saved
-            os.set_blocking(r, False)
-            deadline = time.monotonic() + 5
-            got = b""
-            while time.monotonic() < deadline and not got.endswith((ASK_LINE + "\n").encode()):
-                try:
-                    got += os.read(r, 65536)  # drain, so the late write can end
-                except BlockingIOError:
-                    time.sleep(0.01)
-            t.join(5)
-            os.close(r)
-            os.close(w)
-        self.assertTrue(ok, "warn() waited on a pipe that another writer filled")
-        self.assertTrue(got.endswith((ASK_LINE + "\n").encode()), "the line was not written after the drain")
-
-    def test_the_warning_thread_takes_no_signal(self):
-        """The thread can live on a full pipe while fo_providers.run holds SIGINT and SIGTERM around
-        Popen (a mask of the main thread only). A process signal must wait for that mask, not land
-        in the thread. SIGUSR1 stands in for SIGINT. A child process: the test process has other
-        threads (the telemetry sink) that would take the signal."""
-        script = """
-import os, signal, sys, time
-sys.path.insert(0, sys.argv[1])
-import fo_policy
-r, w = os.pipe()
-os.set_blocking(w, False)
-try:
-    while True:
-        os.write(w, b"x" * 4096)
-except BlockingIOError:
-    pass
-os.set_blocking(w, True)
-got = []
-signal.signal(signal.SIGUSR1, lambda *a: got.append(1))
-saved = sys.stderr
-sys.stderr = os.fdopen(w, "w", closefd=False)
-fo_policy.notice("line", wait=False)
-sys.stderr = saved
-old = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
-os.kill(os.getpid(), signal.SIGUSR1)
-for _ in range(50):
-    time.sleep(0.01)
-inside = list(got)
-signal.pthread_sigmask(signal.SIG_SETMASK, old)
-for _ in range(50):
-    if got:
-        break
-    time.sleep(0.01)
-print(inside, got, flush=True)
-os._exit(0)
-"""
-        p = subprocess.run([sys.executable, "-I", "-c", script, os.path.join(SKILL, "scripts")],
-                           capture_output=True, text=True, timeout=60)
-        self.assertEqual(p.stdout.strip(), "[] [1]", p.stdout + p.stderr)
-
-    def test_warn_writes_one_line_when_stderr_can_take_it(self):
-        """A pipe: the line comes from a thread that nobody joins, so read it with a deadline."""
-        r, w = os.pipe()
-        saved = sys.stderr
-        try:
-            sys.stderr = os.fdopen(w, "w", closefd=False)
-            fo_providers.warn(ASK_LINE)
-        finally:
-            sys.stderr = saved
-        os.set_blocking(r, False)
-        got, deadline = b"", time.monotonic() + 5
-        while time.monotonic() < deadline and not got.endswith(b"\n"):
-            try:
-                got += os.read(r, 65536)
-            except BlockingIOError:
-                time.sleep(0.01)
-        os.close(w)
-        os.close(r)
-        self.assertEqual(got, (ASK_LINE + "\n").encode())
-
-    def test_warn_to_a_file_is_written_before_it_returns(self):
-        """A regular file cannot be filled by a second writer: the line is there before the call ends,
-        so the order tests (stderr in a file) need no wait."""
-        from unittest import mock
-        import fo_policy
-        with tempfile.TemporaryFile() as f, mock.patch.object(fo_policy.threading, "Thread") as thread:
-            saved = sys.stderr
-            try:
-                sys.stderr = os.fdopen(f.fileno(), "w", closefd=False)
+                sys.stderr, sys.stdout = os.fdopen(f.fileno(), "w", closefd=False), out
+                print("earlier", file=sys.stderr)  # buffered: warn keeps the order
                 fo_providers.warn(ASK_LINE)
-                f.seek(0)
-                self.assertEqual(f.read(), (ASK_LINE + "\n").encode())
+                sys.stderr = None  # closed at start: nothing goes to stdout
+                fo_providers.warn(ASK_LINE)
             finally:
-                sys.stderr = saved
-        thread.assert_not_called()
+                sys.stderr, sys.stdout = saved_err, saved_out
+            f.seek(0)
+            self.assertEqual(f.read(), ("earlier\n" + ASK_LINE + "\n").encode())
+        self.assertEqual(out.getvalue(), "")
 
     def test_roster_warning_uses_the_tier_only(self):
         self.assertIsNone(fo_providers.roster_warning("codex", "frontier"))
         self.assertIsNone(fo_providers.roster_warning("codex", "default"))
         self.assertEqual(fo_providers.roster_warning("codex", "other"), ASK_LINE)
         self.assertEqual(fo_providers.roster_warning("codex", "other", 2),
-                         ASK_LINE.replace("for codex could", "for reviewer 2 (codex) could")
-                         .replace("the ask goes on", "the review goes on"))
+                         ASK_LINE.replace("for codex could", "for reviewer 2 (codex) could"))
         self.assertEqual(fo_telemetry.ask_tier_value("codex", "gpt-x"), "other")
 
 
@@ -398,11 +275,11 @@ class ReviewWarning(unittest.TestCase):
             self.assertEqual(len(box.ran("codex")), 3, "a reviewer did not run")
             self.assertNotIn("m1", err)
             self.assertNotIn("m2", err)
-            # Both lines were on the parent's stderr before any reviewer started.
+            # No line was on the parent's stderr when a reviewer started: they come after all ended.
             seen = box.at_start("codex")
             self.assertEqual(len(seen), 3)
             for text in seen:
-                self.assertEqual(warnings(text), [self.line(1, "codex"), self.line(3, "codex")])
+                self.assertEqual(warnings(text), [])
 
     def test_review_notice_order(self):
         with Box() as box:
@@ -416,8 +293,7 @@ class ReviewWarning(unittest.TestCase):
                 self.line(1, "codex"), self.line(2, "claude")])
             self.assertEqual(len(box.ran("codex")) + len(box.ran("claude")), 2)
             for cli in ("codex", "claude"):
-                self.assertEqual([warnings(t) for t in box.at_start(cli)], [[self.line(1, "codex"),
-                                                                             self.line(2, "claude")]])
+                self.assertEqual([warnings(t) for t in box.at_start(cli)], [[]])
             # A round above the cap: the STOP text only.
             p = box.fo("review", "--reviewers", "codex:m1,claude:m2", "--prompt", "x", "--profile", "cheap",
                        "--round", "4")
@@ -432,7 +308,7 @@ class ReviewWarning(unittest.TestCase):
             p = box.fo("review", "--reviewers", "codex:m1", "--prompt", "x", "--cwd", "missing")
             self.assertEqual(p.returncode, 1)
             self.assertEqual(p.stderr.splitlines(), ["review refused: --cwd missing is not an existing folder"])
-            # The answers folder is refused after the notices: the warning must not come first.
+            # The answers folder is refused after the notices and before any reviewer: no warning.
             state = os.path.join(box.home, ".local", "state")
             os.makedirs(os.path.dirname(state))
             with open(state, "w") as f:
@@ -474,11 +350,13 @@ class Docs(unittest.TestCase):
     def test_help_and_docs_state_the_rule(self):
         for cmd, call in (("ask", "the ask"), ("review", "the review")):
             p = subprocess.run([sys.executable, "-I", FO, cmd, "--help"], capture_output=True, text=True, timeout=60)
-            self.assertIn(f"an id that the shipped roster does not list: one warning, then {call}", p.stdout)
+            self.assertIn(f"an id that the shipped roster does not list: {call} runs, then one warning line",
+                          " ".join(p.stdout.split()))
         flat = " ".join(read_text(os.path.join(SKILL, "references", "providers.md")).split())
         self.assertIn("The rule is the rule of the telemetry tier `other`", flat)
         self.assertIn("The line names the vendor, never the model text.", flat)
-        self.assertIn("just before the first reviewer starts", flat)
+        self.assertIn("after the CLI ended and the status is decided", flat)
+        self.assertIn("after every reviewer ended", flat)
         self.assertIn("The line names the vendor, not the model.",
                       " ".join(read_text(os.path.join(ROOT, "docs", "providers.md")).split()))
         ledger = " ".join(read_text(os.path.join(SKILL, "references", "ledger.md")).split())

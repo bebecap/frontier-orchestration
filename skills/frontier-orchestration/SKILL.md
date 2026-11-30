@@ -272,28 +272,23 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
   -> one feature per gate. Rule of thumb, not measured: split a change with more than one
      feature, or more than about 500 changed lines, into more gates
   -> before the first review: fo.py lessons run-new --id RUN --project <slug> --artefact code
-     --title <title> (review --run refuses a run note that does not exist)
+     --title <title> (the run note that keeps the rows of each round)
   -> round 1: full scope (the default), with the reviewer count of the route
-  -> per round N (the round number of the run note): fo.py review --run RUN --round N on ONE
-     frozen commit (blind, cross-vendor), also with one reviewer: fo.py ask adds no label
-     block, so triage cannot sort its answer; the label block asks for
-     FINDING | severity | origin | file:line | title lines
-  -> the round cap counts fix rounds: the earlier rounds of the run note with a
-     request_changes row or a held finding; an approve round with Held 0 (one check) never
-     counts. The cap uses the count only when the run note proves it (every earlier round
-     recorded, --held on every approve row: references/ledger.md); else it counts N.
-     review --run prints K on its first stderr line (K is the fix-round count plus 1, or N
-     when the note does not prove the count). It is a snapshot: record every reviewer row of
-     a round before you start the next review
-  -> fo.py triage --round K on the answer files: fix only the `fix now` list, in its
+  -> per round N: fo.py review --round N on ONE frozen commit (blind, cross-vendor), also with
+     one reviewer: fo.py ask adds no label block, so triage cannot sort its answer;
+     the label block asks for FINDING | severity | origin | file:line | title lines.
+     N is the review round number of this gate: review, triage and run-round get the same N
+  -> fo.py triage --round N on the answer files: fix only the `fix now` list, in its
      order; give the `owner decision` list (pre-existing blocker or high) to the owner; write
      the `deferred` list into the run note. Never fix an item that triage
-     deferred. The last round is still reviewed and triaged: the round where the fix-round
-     count reaches the cap minus 1 (K equals the cap; without --run, N equals the cap). With
+     deferred. The last round (N equals the cap) is still reviewed and triaged. With
      max_rounds 1: review, triage, fix `fix now`, then the STOP choices
   -> above the cap: STOP. Do not start round N+1. Ship with the residue listed, replace the
      mechanism instead of patching it, or ask the owner (--over-cap "REASON" only when the
      owner says go on)
+  -> the cap counts review rounds, also --scope fix rounds and rounds that approve. For a
+     verification run (many checks of one run that only approve, with no fix between them),
+     pass --over-cap "verification checks, no fix" above the cap
   -> the driver opens each cited line; a prescribed fix is a hypothesis
   -> record each reviewer's row now, right after triage and before the next review:
      fo.py lessons run-round RUN --round N (verdict, the cause of the round from a closed
@@ -313,16 +308,11 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
      writes a label-like line, and triage then reopens the gate. Known residue goes in
      --residue FILE: only items that the owner accepted, not the deferred list or the backlog
      as they are
-  -> the three numbers of a fix round, together:
-     fo.py review --scope fix --run RUN --round N (N: the ledger round),
-     fo.py triage --round K (K: the fix round that review prints),
-     fo.py lessons run-round RUN --round N
   -> after that --scope fix round, or instead of it, the next review is a full-scope round
      (also when the --scope fix round gives a `fix now` item: fix it first).
-     When triage gives any `fix now` item,
-     record the round with --held above 0, whatever the verdict: it is a fix round for the
-     round cap. A clean fix round (every reviewer approves and triage gives no `fix now` item)
-     gets verdict approve and cause other, with --held 0: the final round still follows
+     When triage gives any `fix now` item, record the round with --held above 0, whatever
+     the verdict. A clean fix round (every reviewer approves and triage gives no `fix now`
+     item) gets verdict approve and cause other, with --held 0: the final round still follows
   -> findings outside the fix reach triage as pre-existing (`deferred` or `owner decision`):
      write them into the run note as the backlog
   -> a --scope fix round never closes the gate. Before ship: ONE final full-scope round (no
@@ -331,13 +321,13 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
      backlog item at blocker or high that is not resolved. The gate closes only when every
      reviewer of that round approves the same commit (the count is the `reviewers` field of the
      route or `fo.py policy`); use cause final_approve only for the round that closes the gate
-     (round 1 keeps cause first_review). Round 1 is the final round when it approves with no fix. A final round with `fix now`
-     items: fix, at most one --scope fix round, then a full-scope round again
-  -> keep the last round under the cap for the final round: start a --scope fix round only
-     while K is below the cap. When K equals the cap, that round is the final full-scope
-     round, with the reviewer count of the route (K: the number that review prints; at K
-     equal to the cap it prints the last-round line). The cap wins: above it, the STOP
-     choices, and the run note says that no final full round ran
+     (round 1 keeps cause first_review). Round 1 is the final round when it approves with no fix.
+     When a full-scope round after a fix still gives `fix now` items: ONE more fix and ONE
+     more full-scope round at most, then the STOP choices
+  -> keep the last round under the cap for a full-scope round: start a --scope fix round only
+     while N is below the cap. Round N equal to the cap is a full-scope round, with the
+     reviewer count of the route (review prints the last-round line for it). The cap wins:
+     above it, the STOP choices, and the run note says that no final full round ran
   -> execution evidence: tests, device or simulator, real data
 -> RETRO
 ```
@@ -348,12 +338,13 @@ fix-scoped round is optional: skip it and go to the full-scope round when the fi
 mechanism (a new parse, fallback, lock, cache or flag) or touches a safety rule that the packet
 names. A fix-scoped approve is a closure check, never a gate; an approve by a small-tier
 reviewer at low effort gives no evidence about new code. Two rounds that find the same defect
-class in the same mechanism: stop patching, write one invariant, redesign, and run one design
-pass before code. The loop budget: one design pass (one reviewer, before code, for a change that
-touches a safety rule), round 1 at full scope, then after each fix at most ONE --scope fix
-round; after it, or instead of it, the next review is a full-scope round. When that --scope fix
-round gives a `fix now` item, fix it; the next review is still the full-scope round, not a
-second --scope fix round. The round cap still wins: above it, the STOP choices. Details:
+class in the same mechanism: no patch round. Replace or remove the mechanism: write one
+invariant, and run one design pass on the new design before code. The loop budget: one design
+pass (one reviewer, before code, for a change that touches a safety rule), round 1 at full
+scope, then after each fix at most ONE --scope fix round (optional), then a full-scope round.
+When a full-scope round after a fix still gives `fix now` items: ONE more fix and ONE more
+full-scope round at most, then the STOP choices (ship with the residue listed, replace the mechanism, or
+ask the owner). The round cap still wins: above it, the STOP choices. Details:
 `references/pipeline.md`.
 
 Rules that keep it honest: lanes never overlap; every produced claim carries a citation; the

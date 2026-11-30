@@ -243,8 +243,7 @@ class OverCapReason(LedgerBase):
             p = run_dbg(iso.home, "lessons", "run-round", RUN, "--round", "7", "--reviewer", "codex", "--verdict",
                         "approve", "--cause", "fix_regression", env={"FO_LEDGER_LOG": log})
             self.assertEqual(p.returncode, 1)
-            # Gate A: the cap counts the fix rounds of the run note, so a missing note is refused first.
-            self.assertTrue(p.stderr.startswith(f"run note fo-run-{RUN}.md does not exist"), p.stderr)
+            self.assertTrue(p.stderr.startswith("STOP: round 7"), p.stderr)
             self.assertEqual(events(p.stderr), [])
             self.assertFalse(os.path.exists(os.path.join(iso.home, ".local", "share", "frontier-orchestration")))
 
@@ -361,14 +360,7 @@ class DocsAndCollector(unittest.TestCase):
         text = read_text(os.path.join(SKILL, "SKILL.md"))
         gate = text[text.index("**Code ship-gate loop:**"):]
         gate = " ".join(gate[:gate.index("RETRO\n```")].split()).lower()
-        # Gate A: with --run the last round is the one where the fix-round count reaches the cap
-        # minus 1; review prints K, triage gets K, run-round gets the ledger round N.
-        self.assertIn("the last round is still reviewed and triaged: the round where the fix-round count reaches "
-                      "the cap minus 1 (k equals the cap; without --run, n equals the cap)", gate)
-        self.assertIn("fo.py review --run run --round n", gate)
-        self.assertIn("k is the fix-round count plus 1", gate)
-        self.assertIn("fo.py triage --round k", gate)
-        self.assertIn("fo.py lessons run-round run --round n", gate)
+        self.assertIn("the last round (n equals the cap) is still reviewed and triaged", gate)
         self.assertLess(gate.index("fo.py triage"), gate.index("above the cap: stop"))
 
     def test_install_guide_lists_the_profile_question(self):

@@ -19,9 +19,8 @@
                        [--effort E] [--cwd DIR] [--out FILE] [--timeout S] [--json]
                                           one read-only ask through that vendor's own CLI
     fo.py review       --reviewers LIST [--prompt-file F | --prompt TEXT] [--cwd DIR] [--effort E]
-                       [--timeout S] [--out-dir DIR] [--profile P] [--round N] [--run RUN]
-                       [--over-cap REASON] [--scope full|fix] [--residue FILE] [--labels | --no-labels]
-                       [--json]
+                       [--timeout S] [--out-dir DIR] [--profile P] [--round N] [--over-cap REASON]
+                       [--scope full|fix] [--residue FILE] [--labels | --no-labels] [--json]
                                           1 to 4 blind read-only reviewers at the same time
     fo.py policy       [--profile P] [--json]
                                           the review policy in effect: profile, round cap, fix floor
@@ -128,7 +127,8 @@ exit 0 when the status is ok; 3 when the --out path cannot be used (no CLI start
   --prompt-file F           read the prompt from file F
   --prompt TEXT             the prompt text
   --model M                 the model id
-                            an id that the shipped roster does not list: one warning, then the ask
+                            an id that the shipped roster does not list: the ask runs, then
+                            one warning line
   --effort E                the reasoning effort
   --cwd DIR                 the folder the CLI runs in
   --out FILE                write the answer to FILE (default: a private file in the state folder)
@@ -138,12 +138,13 @@ exit 0 when the status is ok; 3 when the --out path cannot be used (no CLI start
     "review": """usage: fo.py review --reviewers LIST [flags]
 send the same prompt to 1 to 4 blind reviewers at the same time and wait for all of them
 (prompt from stdin when no prompt flag); each reviewer is one read-only fo.py ask
-exit 0 only when every reviewer has status ok; else exit 1 (also when the round is above the
+exit 0 only when every reviewer has status ok; else exit 1 (also when --round is above the
 round cap and --over-cap is not given: no reviewer starts)
 a reviewer of the producer's own vendor does not count as the independent review
   --reviewers LIST          comma list of vendor or vendor:model, for example
                             codex:gpt-6.1-sol,gemini (vendors: claude, codex, gemini)
-                            an id that the shipped roster does not list: one warning, then the review
+                            an id that the shipped roster does not list: the review runs, then
+                            one warning line
   --prompt-file F           read the prompt from file F
   --prompt TEXT             the prompt text
   --effort E                the reasoning effort for every reviewer
@@ -155,11 +156,6 @@ a reviewer of the producer's own vendor does not count as the independent review
                             sets the default timeout and effort; it never drops a listed reviewer;
                             for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --round N                 the round number, 1 to 9999; checked against the round cap
-  --run RUN                 count the round cap from this run note: the fix rounds (rounds with a
-                            request_changes row or a held finding) before --round N, when the
-                            note proves that count (else the cap counts N); needs --round;
-                            prints K for triage --round K; a snapshot: record every reviewer
-                            row of the earlier rounds with lessons run-round first
   --over-cap REASON         go on with a round above the round cap; REASON is required text
   --scope full|fix          full (default): review the whole change; fix: add a block that
                             limits the review to the fix diff and the closure list in the packet
@@ -203,8 +199,7 @@ verdict request_changes. An answer with the verdict request_changes (also one wi
 VERDICT line) always gives at least one fix now item. Prose is never parsed; read only, no network
 exit 0 when every file was read; else exit 1
   FILE                      a reviewer answer file (the reviewer label is its name without .md)
-  --round N                 the round number: on the round cap the fix floor is at least high;
-                            after fo.py review --run, give the fix round K that review prints
+  --round N                 the round number: on the round cap the fix floor is at least high
   --profile P               cheap|fast|frontier (default: FO_PROFILE, then the config, then frontier);
                             for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --json                    print the lists as JSON
@@ -256,10 +251,7 @@ print the last model snapshot; start one background refresh when it is stale
   run-round  RUN --round N --reviewer ID --verdict approve|request_changes|no_verdict
              --cause CAUSE [--findings N] [--held N] [--refuted N]
              [--introduced N --preexisting N] [--fix-design yes|no] [--note TEXT] [--replace]
-             [--over-cap REASON]   the round cap counts fix rounds (rounds with a request_changes
-                                   row or a held finding) when the run note proves that count,
-                                   else round numbers; pass --held on every approve row; a
-                                   round above the cap needs --over-cap (fo.py policy)
+             [--over-cap REASON]   a round above the round cap needs --over-cap (fo.py policy)
   run-close  RUN
   rounds     [--since YYYY-MM-DD] [--json]   rounds per cause, verdicts and reviewers (read only)
   lint                      check every note in the ledger
@@ -879,7 +871,6 @@ def cmd_ask(args: list, cfg: dict) -> int:
     host = fo_providers.detect_host()
     model = flag(args, "--model")
     tier = fo_telemetry.ask_tier_value(vendor, model)
-    notice = fo_providers.roster_warning(vendor, tier)  # the same rule as the tier: no second roster read
     t0 = time.monotonic()
 
     def _stop(signum, frame):  # a supervisor's SIGTERM must reach the runner's cleanup too
@@ -888,7 +879,7 @@ def cmd_ask(args: list, cfg: dict) -> int:
     signal.signal(signal.SIGTERM, _stop)
     try:
         r = fo_providers.run(cfg, vendor, prompt, model=model, effort=flag(args, "--effort"),
-                             cwd=cwd, out_file=out, timeout=timeout, host=host, notice=notice)
+                             cwd=cwd, out_file=out, timeout=timeout, host=host)
     except fo_providers.AnswerPathError as e:  # a race after the check, a busy path, or the default folder
         err(f"ask refused: {e}")
         return fo_providers.ANSWER_PATH_EXIT  # bad input: no event
@@ -899,6 +890,11 @@ def cmd_ask(args: list, cfg: dict) -> int:
     fo_telemetry.record("ask", {"ask_vendor": vendor, "ask_status": r["status"], "ok": r["status"] == "ok",
                                 "ask_tier": tier,
                                 "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
+    # After the provider ended and its status is decided: the warning cannot delay the start or
+    # change the status. The same tier rule as telemetry: no second roster read.
+    notice = fo_providers.roster_warning(vendor, tier)
+    if notice:
+        fo_providers.warn(notice)
     if "--json" in args:
         print(json.dumps(r, indent=1))
     else:
