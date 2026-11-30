@@ -789,8 +789,8 @@ class RoundSixRulings(unittest.TestCase):
         the label block, ruling B4)."""
         rule = ("the backlog: write into the run note each finding outside the fix that triage gives as `deferred` "
                 "or `owner decision`. In a --scope fix round, an open closure item and a protected defect (one that "
-                "relaxes a safety rule that the packet names) come back as introduced and are `fix now`: fix them, "
-                "never put them in the backlog")
+                "relaxes a safety rule that the packet names) come back as introduced: triage gives them as `fix now` "
+                "at or above the fix floor (fix them, never put them in the backlog) and as `deferred` below it")
         for where in (SKILL_LOOP, PIPE_LOOP):
             with self.subTest(path=where[0]):
                 loop = section(*where)

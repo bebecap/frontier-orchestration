@@ -319,7 +319,8 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
   -> the backlog: write into the run note each finding outside the fix that triage gives as
      `deferred` or `owner decision`. In a --scope fix round, an open closure item and a
      protected defect (one that relaxes a safety rule that the packet names) come back as
-     introduced and are `fix now`: fix them, never put them in the backlog
+     introduced: triage gives them as `fix now` at or above the fix floor (fix them, never put
+     them in the backlog) and as `deferred` below it
   -> a --scope fix round never closes the gate. Before ship: ONE final full-scope round (no
      --scope) with the reviewer count of the route, on the final commit. Its packet covers the
      change from the original base of the gate to the final commit, and it lists in prose each

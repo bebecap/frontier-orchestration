@@ -149,7 +149,7 @@ All notable changes to this project are listed here. The format follows
   that held (0 for a reviewer that found nothing), never the round total, and every example that
   records an approve row passes `--held`. Findings outside the fix that triage gives as `deferred`
   or `owner decision` go to the backlog; in a `--scope fix` round, an open closure item and a
-  protected defect come back as introduced and are `fix now`. A `--scope fix` round starts only
+  protected defect come back as introduced (`fix now` at or above the fix floor). A `--scope fix` round starts only
   while the round number is below the cap, so the round at the cap is a full-scope round. The
   round cap counts review rounds, as before: a verification run of many approve-only checks passes
   `--over-cap "verification checks, no fix"` above the cap.
