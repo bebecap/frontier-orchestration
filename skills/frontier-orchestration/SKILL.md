@@ -41,7 +41,7 @@ What setup decides (all stored in `~/.config/frontier-orchestration/config.json`
 | Providers (`--providers`) | any of `claude,codex,gemini`; each reached by the first transport found (§1a) |
 | Telemetry (`--telemetry`) | `yes` or `no`. Opt-in, anonymous counts only (see `references/privacy.md`) |
 | Ledger (`--ledger`) | a folder for lessons and runs; default `~/.local/share/frontier-orchestration/ledger` |
-| Profile (`--profile`, `--max-rounds`, `--fix-floor`) | `cheap`, `fast`, `frontier` (default); see `fo.py policy`. Optional flags, not questions: do not ask them unless the user wants a profile |
+| Profile (`--profile`, `--max-rounds`, `--fix-floor`) | `cheap`, `fast`, `frontier` (default); see `fo.py policy`. Optional. After the required answers, offer one optional question for the profile (one line per option, default `frontier`); pass `--profile` only when the user picks one. `--max-rounds` and `--fix-floor` stay flags only |
 
 Then `fo.py doctor --live` makes one tiny Jev call and checks every provider transport.
 
@@ -335,6 +335,17 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
   -> execution evidence: tests, device or simulator, real data
 -> RETRO
 ```
+
+**Agile rounds** (design defaults from one run, not measured over many runs; no config key):
+route the fix check after the fix exists, with `fo.py route` on the real fix diff. The
+fix-scoped round is optional: skip it and go to the final full-scope round when the fix adds a
+mechanism (a new parse, fallback, lock, cache or flag) or touches a safety rule that the packet
+names. A fix-scoped approve is a closure check, never a gate; an approve by a small-tier
+reviewer at low effort gives no evidence about new code. Two rounds that find the same defect
+class in the same mechanism: stop patching, write one invariant, redesign, and run one design
+pass before code. Budget: one design pass (one reviewer, before code, for a change that touches
+a safety rule), round 1 at full scope, at most one fix round, the final full-scope round; then
+the STOP choices. Details: `references/pipeline.md`.
 
 Rules that keep it honest: lanes never overlap; every produced claim carries a citation; the
 reviewer is read-only; say who did what, and show before and after when a number changed.

@@ -16,10 +16,15 @@ that holds `skills/frontier-orchestration/`.
 2. If it exits 3 ("SETUP NEEDS ANSWERS"), ask the user each listed question with its options (use
    AskUserQuestion when you have it). Never answer a question for the user, and never pick the
    telemetry answer yourself.
-3. Run `FO setup` again with the answers as flags (`--jev`, `--providers`, `--telemetry`).
-   `--profile cheap|fast|frontier`, `--max-rounds N` and `--fix-floor F` are optional flags, not
-   questions. Do not ask them, unless the user wants a review profile. Without them the profile is
-   `frontier` (see `FO policy`).
-4. If it prints "API key ... NOT FOUND", show the user the exact command it printed. The user runs
+3. After the required answers, offer the user ONE optional question: the review profile. Give
+   one line for each option, and say that `frontier` is the default:
+   - `cheap`: lower model tiers, one reviewer where the route says two, round cap 3.
+   - `fast`: lower model tiers, low effort, a 900-second review timeout, round cap 3.
+   - `frontier` (default): no tier or effort cap, two reviewers where the route says two, round cap 6.
+   The user can skip it. `--max-rounds N` and `--fix-floor F` stay flags only: never ask them.
+4. Run `FO setup` again with the answers as flags (`--jev`, `--providers`, `--telemetry`). Add
+   `--profile P` only when the user picked a profile; else leave it out (the profile is then
+   `frontier`, see `FO policy`).
+5. If it prints "API key ... NOT FOUND", show the user the exact command it printed. The user runs
    it; never ask the user to paste a key into the chat.
-5. Run `FO doctor --live` and report each FAIL or note in one line.
+6. Run `FO doctor --live` and report each FAIL or note in one line.

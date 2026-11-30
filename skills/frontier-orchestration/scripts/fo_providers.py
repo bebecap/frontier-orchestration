@@ -16,6 +16,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import select
 import shutil
 import signal
 import stat
@@ -220,7 +221,10 @@ def roster_warning(vendor: str, tier: str, position: int | None = None) -> str |
 
 def warn(line: str) -> None:
     """Write one advisory line to stderr, best effort: an error (stderr closed at start, a broken
-    pipe) is ignored, so the line cannot change the result. It never goes to stdout."""
+    pipe) is ignored, so the line cannot change the result. It never goes to stdout, and it never
+    waits: when stderr cannot take the line now (a full pipe that nobody reads), the line is
+    dropped. One os.write of at most PIPE_BUF bytes after select says the file can take it does
+    not block, and the file stays in blocking mode (a child shares it)."""
     s = sys.stderr
     if s is None:  # stderr was closed at start: print() would write to stdout
         return
@@ -230,10 +234,11 @@ def warn(line: str) -> None:
         except (AttributeError, OSError, ValueError):  # a stream with no file under it
             s.write(line + "\n")
             return
-        s.flush()  # keep the order of the earlier lines
         data = (line + "\n").encode("utf-8", "replace")
-        while data:  # unbuffered: a failed write leaves nothing for the flush at exit
-            data = data[os.write(fd, data):]
+        if len(data) > select.PIPE_BUF or not select.select([], [fd], [], 0)[1]:
+            return
+        s.flush()  # keep the order of the earlier lines (stderr is line-buffered: nothing waits here)
+        os.write(fd, data)  # unbuffered: a failed write leaves nothing for the flush at exit
     except Exception:
         pass
 

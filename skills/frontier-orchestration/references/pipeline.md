@@ -122,6 +122,25 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
 -> RETRO
 ```
 
+## Agile rounds
+
+Design defaults from one run, not measured over many runs. No config key: the driver follows
+them.
+
+- Route the fix check after the fix exists. Run `fo.py route` on the real fix diff (its size, its
+  files and the safety rules that it touches), not before the loop starts.
+- A fix-scoped round (`--scope fix`) is optional. Skip it and go to the final full-scope round
+  when the fix adds a mechanism (a new parse, fallback, lock, cache or flag) or touches a safety
+  rule that the packet names.
+- A fix-scoped approve is a closure check, never a gate. An approve by a small-tier reviewer at
+  low effort gives no evidence about new code: it only says that the closure list reads as
+  closed.
+- Two rounds that find the same defect class in the same mechanism: stop patching. Write one
+  invariant, redesign the mechanism, and run one design pass on the new design before code.
+- Budget: one design pass (one reviewer, before code, for a change that touches a safety rule),
+  round 1 at full scope, at most one fix round, then the final full-scope round. After that, the
+  STOP choices: ship with the residue listed, replace the mechanism, or ask the owner.
+
 ## Policy profiles
 
 A profile is one row of fixed knobs. `fo.py policy` prints the profile in effect and where it

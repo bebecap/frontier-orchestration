@@ -219,6 +219,54 @@ class AskWarning(unittest.TestCase):
         finally:
             sys.stderr = saved
 
+    def test_warn_never_waits_on_a_full_stderr_pipe(self):
+        """A pipe that nobody reads and that is full: the line is dropped at once, so the provider
+        timeout starts. Run in a thread with a watchdog, so a block is a red test, not a hang."""
+        import threading
+        r, w = os.pipe()
+        os.set_blocking(w, False)
+        try:
+            while True:
+                os.write(w, b"x" * 4096)
+        except BlockingIOError:
+            pass
+        os.set_blocking(w, True)
+        saved, stream = sys.stderr, os.fdopen(w, "w", closefd=False)
+        done = threading.Event()
+
+        def call():
+            fo_providers.warn(ASK_LINE)
+            done.set()
+        try:
+            sys.stderr = stream
+            t = threading.Thread(target=call, daemon=True)
+            t.start()
+            ok = done.wait(5)
+        finally:
+            sys.stderr = saved
+            os.set_blocking(r, False)
+            try:
+                while os.read(r, 65536):  # drain, so a blocked writer can end
+                    pass
+            except BlockingIOError:
+                pass
+            t.join(5)
+            os.close(r)
+            os.close(w)
+        self.assertTrue(ok, "warn() waited on a full stderr pipe")
+
+    def test_warn_writes_one_line_when_stderr_can_take_it(self):
+        r, w = os.pipe()
+        saved = sys.stderr
+        try:
+            sys.stderr = os.fdopen(w, "w", closefd=False)
+            fo_providers.warn(ASK_LINE)
+        finally:
+            sys.stderr = saved
+            os.close(w)
+        with os.fdopen(r, "rb") as f:
+            self.assertEqual(f.read(), (ASK_LINE + "\n").encode())
+
     def test_roster_warning_uses_the_tier_only(self):
         self.assertIsNone(fo_providers.roster_warning("codex", "frontier"))
         self.assertIsNone(fo_providers.roster_warning("codex", "default"))

@@ -131,6 +131,11 @@ class Prompt(unittest.TestCase):
             stable = lambda rows: [{k: v for k, v in r.items() if k not in ("seconds", "out_file")} for r in rows]
             self.assertEqual(stable(ja["reviewers"]), stable(jb["reviewers"]))
             self.assertEqual([r["status"] for r in jb["reviewers"]], ["ok"])
+            for box, j in ((a, ja), (b, jb)):  # the paths differ per home; each must name its answer
+                for r in j["reviewers"]:
+                    path = r.get("out_file")
+                    self.assertTrue(isinstance(path, str) and path.startswith(box.home), r)
+                    self.assertTrue(os.path.isfile(path), r)
 
     def test_block_order(self):
         sev, lab = fo_policy.SEVERITY_BLOCK, fo_policy.LABELS_BLOCK
@@ -559,6 +564,33 @@ class RoundOneRulings(unittest.TestCase):
         graph = section(*PIPE_GRAPH)
         self.assertIn("K below the cap -> the next round can be a fix round", graph)
         self.assertIn("K at the cap -> the next round is the final full-scope round, not a fix round", graph)
+
+    def test_agile_rounds_in_both_recipes(self):
+        """Gate D: docs only, no config key, design defaults from one run."""
+        for rel in ("skills/frontier-orchestration/SKILL.md", "skills/frontier-orchestration/references/pipeline.md"):
+            text = flat(read_text(os.path.join(ROOT, rel)))
+            with self.subTest(doc=rel):
+                for phrase in ("design defaults from one run, not measured over many runs",
+                               "route the fix check after the fix exists", "on the real fix diff",
+                               "adds a mechanism (a new parse, fallback, lock, cache or flag) or touches a safety rule "
+                               "that the packet names",
+                               "A fix-scoped approve is a closure check, never a gate",
+                               "small-tier reviewer at low effort gives no evidence about new code",
+                               "same defect class in the same mechanism", "write one invariant",
+                               "at most one fix round"):
+                    self.assertIn(phrase.lower(), text.lower())
+        self.assertNotIn("agile", read_text(os.path.join(SKILL, "scripts", "fo_policy.py")).lower())
+
+    def test_setup_offers_one_optional_profile_question(self):
+        text = flat(read_text(os.path.join(ROOT, "commands", "setup.md")))
+        self.assertIn("After the required answers, offer the user ONE optional question: the review profile", text)
+        for option in ("- `cheap`:", "- `fast`:", "- `frontier` (default):"):
+            self.assertIn(option, text)
+        self.assertIn("`--max-rounds N` and `--fix-floor F` stay flags only: never ask them", text)
+        self.assertIn("Add `--profile P` only when the user picked a profile", text)
+        caps = {p: fo_policy.resolve({"policy": {"profile": p}}, {})["max_rounds"] for p in ("cheap", "fast", "frontier")}
+        for p, cap in caps.items():
+            self.assertRegex(text, rf"`{p}`(?: \(default\))?: [^`]*round cap {cap}\.")
 
     def test_full_scope_promises_no_origin_override(self):
         """Ruling B4: only the fix-round block sets a protected origin; in a full-scope round the

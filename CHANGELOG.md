@@ -174,13 +174,21 @@ All notable changes to this project are listed here. The format follows
 - The README quick-start opens the run note first, records every reviewer row right after triage
   and before the next review, passes `--held` on every approve row, and keeps the last round under
   the cap for the final full-scope round, as `references/pipeline.md` does.
+- "Agile rounds" in SKILL.md section 8 and `references/pipeline.md` (docs only, design defaults
+  from one run): route the fix check on the real fix diff; skip the optional fix-scoped round when
+  the fix adds a mechanism or touches a safety rule; a fix-scoped approve is a closure check, never
+  a gate; stop patching after two rounds with the same defect class in one mechanism; one budget
+  line.
+- `/frontier-orchestration:setup` offers one optional question after the required answers: the
+  review profile (`cheap`, `fast` or `frontier`, the default).
 - `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
   Every listed reviewer still runs.
 - `fo.py ask` and `fo.py review` print one `warning:` line on stderr for a `--model` that the
   shipped roster does not list for that vendor (the rule of the telemetry tier `other`), and go
   on. The line names the vendor (and the reviewer position), never the model text. It comes after
   every check that can refuse, just before the CLI or the first reviewer starts. A closed or
-  broken stderr does not change the result. Exit codes, stdout and telemetry do not change.
+  broken stderr does not change the result, and a full stderr pipe never blocks the start: the
+  line is then dropped. Exit codes, stdout and telemetry do not change.
 - A clarification in `references/ledger.md`: add lessons only with `lessons add`, which refuses a
   kind outside the list, also with `--force`. `lint` reports a bad kind in a hand-written file.
   `lessons add --help` lists the kinds. No code check changed.

@@ -11,6 +11,8 @@ from helpers import Isolated, read_text, run_fo
 
 import fo_lessons
 
+KINDS = ["routing", "reviewer-prior", "review-loop", "fix-design", "verification", "estimating", "scheduling",
+         "harness", "release"]
 RUN = "2026-11-20-demo-kind"
 DEBUG = "telemetry debug (not sent): "
 
@@ -97,7 +99,11 @@ class LessonKind(unittest.TestCase):
             p = self.fo(iso.home, "add", "--help")
             self.assertEqual(p.returncode, 0, p.stderr)
             text = " ".join(p.stdout.split()).replace("- ", "-")  # argparse may wrap after a hyphen
-            self.assertIn("one of: " + ", ".join(fo_lessons.KINDS), text)
+            self.assertIn("one of: " + ", ".join(KINDS), text)
+
+    def test_the_kinds_are_pinned(self):
+        """A literal list: dropping or renaming a kind must turn this test red."""
+        self.assertEqual(fo_lessons.KINDS, KINDS)
 
 
 if __name__ == "__main__":
