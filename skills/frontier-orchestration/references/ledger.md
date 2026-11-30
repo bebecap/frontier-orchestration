@@ -145,12 +145,14 @@ Rules (`run-round` refuses a row that breaks one; `lint` reports a hand edit tha
   round finds defects that you then fix, use the cause of those defects.
 - `refuted_only`: no row of the round has a held finding.
 
-When triage gives any `fix now` item, record the round with `--held` above 0, whatever the
-verdict: triage can give a `fix now` item under `approve`, and the Held cell then shows that the
-round found defects to fix. A clean fix round (`fo.py review --scope fix`), in which every
-reviewer approves and triage gives no `fix now` item, while a final full-scope round still
-follows, gets verdict `approve` and cause `other`, with `--held 0`. `final_approve` is only for
-the round that closes the gate: `run-round` refuses every round after a `final_approve` round.
+`--held` on a row is the number of that reviewer's findings that held (0 for a reviewer that
+found nothing), never the round total. Pass it on every approve row. The count stays per
+reviewer, whatever the verdict: triage can give a `fix now` item under `approve`, and the Held
+cell of that reviewer's row then shows the defects that it found. A clean fix round
+(`fo.py review --scope fix`), in which every reviewer approves and triage gives no `fix now`
+item, while a final full-scope round still follows, gets verdict `approve` and cause `other`,
+with each reviewer's own `--held`. `final_approve` is only for the round that closes the gate:
+`run-round` refuses every round after a `final_approve` round.
 
 Avoidable causes: `fix_regression`, `incomplete_fix`, `same_class`, `packet_error`, `no_verdict`.
 A round is avoidable when its cause is one of them. A round with only `no_verdict` rows has cause

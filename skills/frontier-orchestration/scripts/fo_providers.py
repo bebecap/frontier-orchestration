@@ -20,7 +20,6 @@ import shutil
 import signal
 import stat
 import subprocess
-import sys
 import time
 
 import fo_config
@@ -203,33 +202,6 @@ def configured_vendors(cfg: dict) -> set:
 
 class AskError(Exception):
     pass
-
-
-def roster_warning(vendor: str, tier: str, position: int | None = None) -> str | None:
-    """The warning line for a --model with the telemetry tier `other` (fo_telemetry.ask_tier_value:
-    the shipped roster does not list it for this vendor, or the roster could not be read), else
-    None. It names the vendor (and the reviewer position for review), never the model text."""
-    if tier != "other":
-        return None
-    who = vendor if position is None else f"reviewer {position} ({vendor})"
-    return (f"warning: the model given for {who} could not be checked against the shipped roster "
-            f"(data/roster.json): it is not listed there for {vendor}, or the roster could not be read; "
-            "a model outside the roster fails more often")
-
-
-def warn(text: str) -> None:
-    """Write the off-roster warning (one or more lines) to stderr, best effort. The caller writes it
-    after the provider ended and its status is decided, so it cannot delay the start or change the
-    status. An error from stderr is ignored, and the text never goes to stdout. One os.write after
-    a flush of the earlier lines: a failed write leaves nothing in the buffer for the flush at exit."""
-    s = sys.stderr
-    if s is None:  # stderr was closed at start: print() would write to stdout
-        return
-    try:
-        s.flush()
-        os.write(s.fileno(), (text + "\n").encode("utf-8", "replace"))
-    except Exception:
-        pass
 
 
 ANSWER_PATH_EXIT = 3  # `fo.py ask` exit code when the answer path cannot be used

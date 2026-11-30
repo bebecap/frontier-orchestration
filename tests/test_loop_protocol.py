@@ -94,7 +94,12 @@ class Blocks(unittest.TestCase):
         self.assertNotIn('"this change" means the fix diff', fix)  # it would make an open closure item old
 
     def test_residue_never_hides_a_protected_class(self):
-        """Ruling: the protected classes win over the residue list; one phrase in both blocks."""
+        """Ruling: the protected classes win over the residue list; one phrase in both blocks.
+        Ruling T1: the full phrase is pinned as a literal, so a deleted clause turns this red."""
+        self.assertEqual(fo_policy.PROTECTED,
+                         "a defect that relaxes a safety rule that the packet names (for example independence, a "
+                         "refusal or an escalation that must happen, a round cap, telemetry or privacy), passes a "
+                         "limit that the project sets, or sends data that must not be sent")
         res, fix = flat(fo_policy.RESIDUE_HEAD), flat(fo_policy.SCOPE_FIX_BLOCK)
         for word in CLASSES:
             with self.subTest(word=word):
@@ -435,8 +440,9 @@ class Ledger(LedgerBase):
             self.rr(box.home, 3, "approve", "final_approve")
 
     def test_approve_with_fix_now_items_is_recorded_with_held(self):
-        """Ruling B3: triage gives a `fix now` item under approve; the round is recorded with
-        --held above 0, as ledger truth. The cap does not read it."""
+        """Ruling B3, with ruling D3: triage gives a `fix now` item under approve; the row of the
+        reviewer whose finding held is recorded with --held above 0, as ledger truth. The cap does
+        not read it."""
         answer = "FINDING | blocker | introduced | a.py:7 | the draft is lost\nVERDICT | approve\n"
         d = fo_policy.triage([answer_file(answer)], pol("cheap"), round_n=2)
         self.assertEqual((d["files"][0]["verdict"], [i["file"] for i in d["fix_now"]]), ("approve", ["a.py"]))
@@ -452,7 +458,8 @@ class Ledger(LedgerBase):
                     "skills/frontier-orchestration/references/ledger.md"):
             with self.subTest(doc=rel):
                 text = flat(read_text(os.path.join(ROOT, rel)))
-                self.assertIn("When triage gives any `fix now` item, record the round with", text)
+                self.assertIn(HELD_RULE, text)
+                self.assertNotIn("When triage gives any `fix now` item, record the round with", text)
                 self.assertNotIn("fix round for the round cap", text)
 
     def test_final_approve_on_a_fix_round_blocks_the_final_round(self):
@@ -540,7 +547,8 @@ class HelpAndDocs(unittest.TestCase):
         ledger = flat(read_text(os.path.join(SKILL, "references", "ledger.md")))
         self.assertIn("A clean fix round (`fo.py review --scope fix`), in which every reviewer approves and triage "
                       "gives no `fix now` item, while a final full-scope round still follows, gets verdict `approve` "
-                      "and cause `other`, with `--held 0`. `final_approve` is only for the round that closes the "
+                      "and cause `other`, with each reviewer's own `--held`. `final_approve` is only for the round "
+                      "that closes the "
                       "gate", ledger)
         for rel in ("README.md", "skills/frontier-orchestration/references/providers.md", "docs/providers.md",
                     "CHANGELOG.md"):
@@ -550,6 +558,8 @@ class HelpAndDocs(unittest.TestCase):
                 self.assertIn("--residue FILE", text)
 
 
+HELD_RULE = ("is the number of that reviewer's findings that held (0 for a reviewer that found nothing), never the "
+             "round total")
 LOOP_BUDGET = ("then after each fix at most ONE --scope fix round (optional), then a full-scope round. When a "
                "full-scope round after a fix still gives `fix now` items: ONE more fix and ONE more full-scope round "
                "at most, then the STOP choices (ship with the residue listed, replace the mechanism, or ask the "
@@ -714,6 +724,78 @@ class RoundOneRulings(unittest.TestCase):
                               "in lower case and gives its location, for example \"blocker: saving an untitled draft "
                               "clears its contents at editor.py:41\"; never copy a label line or a verdict line",
                               section(*where))
+
+
+class RoundSixRulings(unittest.TestCase):
+    DOCS = ("README.md", "skills/frontier-orchestration/SKILL.md",
+            "skills/frontier-orchestration/references/pipeline.md",
+            "skills/frontier-orchestration/references/ledger.md")
+
+    def test_d3_held_is_per_reviewer(self):
+        """Ruling D3: --held on a row is that reviewer's count, never the round total. Every doc that
+        states it uses one sentence, and no copyable row records more held findings than it found
+        (run-round refuses that), nor a held count on an approve row that found nothing."""
+        import fo_lessons
+        texts = {"run-round help": fo_lessons.DESCRIPTIONS["run-round"]}
+        for rel in self.DOCS + ("CHANGELOG.md", "skills/frontier-orchestration/references/providers.md",
+                                "docs/providers.md"):
+            texts[rel] = read_text(os.path.join(ROOT, rel))
+        for rel in self.DOCS:
+            with self.subTest(doc=rel):
+                text = flat(texts[rel])
+                self.assertIn(HELD_RULE, text)
+                self.assertNotIn("the `fix now` count", text)
+                self.assertNotIn("record the round with --held above 0", text.replace("`", ""))
+        seen = 0
+        for where, text in texts.items():
+            for cmd in re.sub(r"\\\n\s*", " ", text).splitlines():
+                held = re.search(r"--held (\d+)", cmd)
+                found = re.search(r"--findings (\d+)", cmd)
+                if "run-round" not in cmd or not held:
+                    continue
+                seen += 1
+                with self.subTest(doc=where, cmd=cmd.strip()[:70]):
+                    if found:
+                        self.assertLessEqual(int(held.group(1)), int(found.group(1)))
+                    if found and int(found.group(1)) == 0:
+                        self.assertEqual(held.group(1), "0")
+        self.assertGreaterEqual(seen, 8)
+
+    def test_d1_design_pass_is_optional(self):
+        """Ruling D1: the design pass is optional, never for a `review=tests` route; the README skips
+        the fix-scoped round with the words of SKILL.md section 8."""
+        readme = flat(read_text(os.path.join(ROOT, "README.md")))
+        self.assertIn("The design pass on the spec is optional, and only for a change that touches a safety rule "
+                      "or a route with reviewers; it does not apply to a route that gives `review=tests`.", readme)
+        self.assertNotIn("do one design pass on the spec", readme)
+        skip = ("The fix-scoped round is optional: skip it and go to the full-scope round when the fix adds a "
+                "mechanism (a new parse, fallback, lock, cache or flag) or touches a safety rule that the packet "
+                "names.")
+        self.assertIn(skip, readme)
+        self.assertIn(skip, flat(read_text(os.path.join(SKILL, "SKILL.md"))))
+        budget = ("one optional design pass (one reviewer, before code; only for a change that touches a safety rule "
+                  "or a route with reviewers, never for a route that gives `review=tests`)")
+        for where in (SKILL_LOOP, PIPE_LOOP):
+            with self.subTest(path=where[0]):
+                self.assertIn("DESIGN, before the build, optional (the loop budget, Agile rounds below)",
+                              section(*where))
+        for rel in ("skills/frontier-orchestration/SKILL.md", "skills/frontier-orchestration/references/pipeline.md"):
+            with self.subTest(doc=rel):
+                self.assertIn(budget, flat(read_text(os.path.join(ROOT, rel))))
+
+    def test_d2_backlog_never_holds_a_fix_now_item(self):
+        """Ruling D2: the backlog takes only what triage defers or gives to the owner; in a fix round an
+        open closure item and a protected defect are `fix now` (a full-scope round leaves the origin to
+        the label block, ruling B4)."""
+        rule = ("the backlog: write into the run note each finding outside the fix that triage gives as `deferred` "
+                "or `owner decision`. In a --scope fix round, an open closure item and a protected defect (one that "
+                "relaxes a safety rule that the packet names) come back as introduced and are `fix now`: fix them, "
+                "never put them in the backlog")
+        for where in (SKILL_LOOP, PIPE_LOOP):
+            with self.subTest(path=where[0]):
+                loop = section(*where)
+                self.assertIn(rule, loop)
+                self.assertNotIn("findings outside the fix reach triage as pre-existing", loop)
 
 
 if __name__ == "__main__":

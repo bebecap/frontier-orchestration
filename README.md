@@ -193,13 +193,18 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    list to the owner, and write the `deferred` list into the run note. Right after triage, record
    each reviewer's row with
    `FO lessons run-round RUN --round N --reviewer <id> --verdict <verdict> --cause <cause> --held <count>`,
-   before the next review. Pass `--held` on every approve row: the `fix now` count, 0 for a clean
-   round. Stop at the round cap (`FO policy`): it counts review rounds. Before the build, do one
-   design pass on the spec and triage it. Round 1 has the full scope. After each fix, at most one
-   round can be a fix round with `--scope fix` and one different-vendor reviewer; after it, or
-   instead of it, the next review is a full-scope round. When a full-scope round after a fix
-   still gives `fix now` items: one more fix and one more full-scope round at most, then the STOP
-   choices (the loop budget: SKILL.md section 8). Start a `--scope fix` round only while N is
+   before the next review. Pass `--held` on every approve row: `--held` on a row is the number
+   of that reviewer's findings that held (0 for a reviewer that found nothing), never the round
+   total. Stop at the round cap (`FO policy`): it counts review rounds. The design pass on the
+   spec is optional, and only for a change that touches a safety rule or a route with reviewers;
+   it does not apply to a route that gives `review=tests`. When you do one, do it before the
+   build and triage it. Round 1 has the full scope. After each fix, at most one round can be a
+   fix round with `--scope fix` and one different-vendor reviewer. The fix-scoped round is
+   optional: skip it and go to the full-scope round when the fix adds a mechanism (a new parse,
+   fallback, lock, cache or flag) or touches a safety rule that the packet names. After the fix
+   round, or instead of it, the next review is a full-scope round. When a full-scope round after
+   a fix still gives `fix now` items: one more fix and one more full-scope round at most, then the
+   STOP choices (the loop budget: SKILL.md section 8). Start a `--scope fix` round only while N is
    below the cap: round N equal to the cap is a full-scope round, with the reviewer count of the
    route. Known residue that the owner accepted goes in `--residue FILE`. The gate closes when
    every reviewer of that round approves the same commit, in a full-scope round. A fix round

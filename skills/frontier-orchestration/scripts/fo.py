@@ -127,8 +127,6 @@ exit 0 when the status is ok; 3 when the --out path cannot be used (no CLI start
   --prompt-file F           read the prompt from file F
   --prompt TEXT             the prompt text
   --model M                 the model id
-                            an id that the shipped roster does not list: the ask runs, then
-                            one warning line
   --effort E                the reasoning effort
   --cwd DIR                 the folder the CLI runs in
   --out FILE                write the answer to FILE (default: a private file in the state folder)
@@ -143,8 +141,6 @@ round cap and --over-cap is not given: no reviewer starts)
 a reviewer of the producer's own vendor does not count as the independent review
   --reviewers LIST          comma list of vendor or vendor:model, for example
                             codex:gpt-6.1-sol,gemini (vendors: claude, codex, gemini)
-                            an id that the shipped roster does not list: the review runs, then
-                            one warning line
   --prompt-file F           read the prompt from file F
   --prompt TEXT             the prompt text
   --effort E                the reasoning effort for every reviewer
@@ -890,11 +886,6 @@ def cmd_ask(args: list, cfg: dict) -> int:
     fo_telemetry.record("ask", {"ask_vendor": vendor, "ask_status": r["status"], "ok": r["status"] == "ok",
                                 "ask_tier": tier,
                                 "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
-    # After the provider ended and its status is decided: the warning cannot delay the start or
-    # change the status. The same tier rule as telemetry: no second roster read.
-    notice = fo_providers.roster_warning(vendor, tier)
-    if notice:
-        fo_providers.warn(notice)
     if "--json" in args:
         print(json.dumps(r, indent=1))
     else:
@@ -975,7 +966,7 @@ def main(argv: list) -> int:
         return cmd_ask(args, cfg)
     if cmd == "review":
         stats = {}  # filled only when every reviewer ended and none refused its answer path
-        code = fo_review.run(args, ENTRY, stats, cfg=cfg, tier_of=fo_telemetry.ask_tier_value)
+        code = fo_review.run(args, ENTRY, stats, cfg=cfg)
         if stats:
             fo_telemetry.record("review", fo_telemetry.review_props(stats["rows"], stats["wall"]), cfg)
         return code

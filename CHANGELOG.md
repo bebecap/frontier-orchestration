@@ -138,17 +138,21 @@ All notable changes to this project are listed here. The format follows
   that is out of scope; the safety rules still come first, but in a full-scope round the label
   block alone decides the origin. `--no-labels` with `--residue` or `--scope fix` is refused. No
   new command, config key or telemetry field.
-- The recipe in SKILL.md section 8, `references/pipeline.md` and the README quick-start: one
-  design pass on the spec before the build, one feature per gate, round 1 at full scope, at most
-  one `--scope fix` round with one reviewer after each fix, and a final full-scope round on the
-  final commit, which is the only round that closes the gate. Each closure entry starts with its
-  earlier severity, and the closure and backlog lists never hold FINDING or VERDICT in upper
-  case. The run note is opened before the first review, every reviewer row is recorded right
-  after triage, a round where triage gives a `fix now` item is recorded with `--held` above 0,
-  and every example that records an approve row passes `--held`. A `--scope fix` round starts
-  only while the round number is below the cap, so the round at the cap is a full-scope round.
-  The round cap counts review rounds, as before: a verification run of many approve-only checks
-  passes `--over-cap "verification checks, no fix"` above the cap.
+- The recipe in SKILL.md section 8, `references/pipeline.md` and the README quick-start: an
+  optional design pass on the spec before the build (only for a change that touches a safety rule
+  or a route with reviewers, never for a route that gives `review=tests`), one feature per gate,
+  round 1 at full scope, at most one `--scope fix` round with one reviewer after each fix, and a
+  final full-scope round on the final commit, which is the only round that closes the gate. Each
+  closure entry starts with its earlier severity, and the closure and backlog lists never hold
+  FINDING or VERDICT in upper case. The run note is opened before the first review, every reviewer
+  row is recorded right after triage, `--held` on a row is the number of that reviewer's findings
+  that held (0 for a reviewer that found nothing), never the round total, and every example that
+  records an approve row passes `--held`. Findings outside the fix that triage gives as `deferred`
+  or `owner decision` go to the backlog; in a `--scope fix` round, an open closure item and a
+  protected defect come back as introduced and are `fix now`. A `--scope fix` round starts only
+  while the round number is below the cap, so the round at the cap is a full-scope round. The
+  round cap counts review rounds, as before: a verification run of many approve-only checks passes
+  `--over-cap "verification checks, no fix"` above the cap.
 - "Agile rounds" in SKILL.md section 8 and `references/pipeline.md` (docs only, design defaults
   from one run): route the fix check on the real fix diff; skip the optional fix-scoped round when
   the fix adds a mechanism or touches a safety rule; a fix-scoped approve is a closure check, never
@@ -162,12 +166,6 @@ All notable changes to this project are listed here. The format follows
   skipped question keeps the profile that is already set.
 - `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
   Every listed reviewer still runs.
-- `fo.py ask` and `fo.py review` print one `warning:` line on stderr for a `--model` that the
-  shipped roster does not list for that vendor (the rule of the telemetry tier `other`). The line
-  names the vendor (and the reviewer position), never the model text. It is written after the
-  vendor CLI or every reviewer ended and the status is decided, with one best-effort write, so it
-  cannot delay the start or change the status. A refused or stopped call prints none. Exit codes,
-  stdout and telemetry do not change.
 - A clarification in `references/ledger.md`: add lessons only with `lessons add`, which refuses a
   kind outside the list, also with `--force`. `lint` reports a bad kind in a hand-written file.
   `lessons add --help` lists the kinds. No code check changed.

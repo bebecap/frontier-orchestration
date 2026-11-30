@@ -17,9 +17,7 @@ round cap before any child starts, and adds its fixed blocks to the prompt, in o
 known residue (--residue FILE), the fix-round scope (--scope fix), then the severity scale and the
 finding label block (--labels, the default). The driver picks the blocks with flags; nothing reads
 the answer differently. It never drops a reviewer that the caller listed: it only advises a count
-on stderr. A reviewer model that the shipped roster does not list (the tier rule that fo.py passes
-in) gets one warning line, after every reviewer ended (fo_providers.warn, best effort); it changes
-nothing else.
+on stderr.
 """
 
 from __future__ import annotations
@@ -370,12 +368,10 @@ def result(k: dict, vendor: str, model: str | None, planned_out: str) -> tuple[d
     return row, (tail or "").strip()[-400:]
 
 
-def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None = None, tier_of=None) -> int:
+def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None = None) -> int:
     """Run the review. When every reviewer ended, put rows and wall into stats (for the parent's
     telemetry). A refusal, a stop, or a reviewer that refused its answer path leaves stats empty.
-    cfg: the config in effect (default: fo_config.load()). tier_of(vendor, model): the roster tier
-    rule (fo.py passes fo_telemetry.ask_tier_value; this module does not import telemetry). A
-    reviewer whose model has the tier `other` gets one warning line after every reviewer ended."""
+    cfg: the config in effect (default: fo_config.load())."""
     try:
         opts = parse_args(args)
         plan = check(opts, cfg)
@@ -422,10 +418,6 @@ def run(args: list, entry: str, stats: dict | None = None, *, cfg: dict | None =
                 pass
     signal.signal(signal.SIGTERM, old_term)
     wall = round(time.monotonic() - t0, 1)
-    warnings = [w for w in (fo_providers.roster_warning(v, tier_of(v, m), i)
-                            for i, (v, m) in enumerate(plan["reviewers"], 1)) if w] if tier_of else []
-    if warnings:  # after every reviewer ended: one best-effort write, never on stdout
-        fo_providers.warn("\n".join(warnings))
     path_refused = any(k["proc"].returncode == fo_providers.ANSWER_PATH_EXIT for k in kids)
 
     rows = []

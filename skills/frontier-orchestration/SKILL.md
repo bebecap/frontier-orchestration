@@ -265,8 +265,9 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
      loop budget is in Agile rounds below
   -> a route with review `tests` (0 reviewers): run the check; the design pass and the model
      rounds below do not apply
-  -> DESIGN, before the build: one cross-vendor design pass on the spec (fo.py review of the
-     spec packet). It is not a round of the loop: no --round and no run-round row. Then
+  -> DESIGN, before the build, optional (the loop budget, Agile rounds below): one cross-vendor
+     design pass on the spec (fo.py review of the spec packet). It is not a round of the
+     loop: no --round and no run-round row. Then
      run fo.py triage on its answers and resolve every `fix now` item in the spec, or record a
      ruling against it, before the build starts
   -> one feature per gate. Rule of thumb, not measured: split a change with more than one
@@ -292,8 +293,9 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
   -> the driver opens each cited line; a prescribed fix is a hypothesis
   -> record each reviewer's row now, right after triage and before the next review:
      fo.py lessons run-round RUN --round N (verdict, the cause of the round from a closed
-     list, held, refuted, introduced / pre-existing, fix design; --held on every approve row:
-     the `fix now` count, 0 for a clean round)
+     list, held, refuted, introduced / pre-existing, fix design; --held on every approve
+     row). --held on a row is the number of that reviewer's findings that held (0 for a
+     reviewer that found nothing), never the round total
   -> a failing test per accepted finding, then the fix
   -> before the next round: sweep the code for the same defect class at other places
   -> prefer removing a mechanism to adding one late in a release
@@ -310,11 +312,14 @@ RECALL -> set the profile once, before the route (fo.py config set policy.profil
      as they are
   -> after that --scope fix round, or instead of it, the next review is a full-scope round
      (also when the --scope fix round gives a `fix now` item: fix it first).
-     When triage gives any `fix now` item, record the round with --held above 0, whatever
-     the verdict. A clean fix round (every reviewer approves and triage gives no `fix now`
-     item) gets verdict approve and cause other, with --held 0: the final round still follows
-  -> findings outside the fix reach triage as pre-existing (`deferred` or `owner decision`):
-     write them into the run note as the backlog
+     --held stays per reviewer, whatever the verdict (triage can give a `fix now` item under
+     approve). A clean fix round (every reviewer approves and triage gives no `fix now` item)
+     gets verdict approve and cause other, with each reviewer's own --held: the final round
+     still follows
+  -> the backlog: write into the run note each finding outside the fix that triage gives as
+     `deferred` or `owner decision`. In a --scope fix round, an open closure item and a
+     protected defect (one that relaxes a safety rule that the packet names) come back as
+     introduced and are `fix now`: fix them, never put them in the backlog
   -> a --scope fix round never closes the gate. Before ship: ONE final full-scope round (no
      --scope) with the reviewer count of the route, on the final commit. Its packet covers the
      change from the original base of the gate to the final commit, and it lists in prose each
@@ -339,9 +344,10 @@ mechanism (a new parse, fallback, lock, cache or flag) or touches a safety rule 
 names. A fix-scoped approve is a closure check, never a gate; an approve by a small-tier
 reviewer at low effort gives no evidence about new code. Two rounds that find the same defect
 class in the same mechanism: no patch round. Replace or remove the mechanism: write one
-invariant, and run one design pass on the new design before code. The loop budget: one design
-pass (one reviewer, before code, for a change that touches a safety rule), round 1 at full
-scope, then after each fix at most ONE --scope fix round (optional), then a full-scope round.
+invariant, and run one design pass on the new design before code. The loop budget: one
+optional design pass (one reviewer, before code; only for a change that touches a safety rule
+or a route with reviewers, never for a route that gives `review=tests`), round 1 at full scope,
+then after each fix at most ONE --scope fix round (optional), then a full-scope round.
 When a full-scope round after a fix still gives `fix now` items: ONE more fix and ONE more
 full-scope round at most, then the STOP choices (ship with the residue listed, replace the mechanism, or
 ask the owner). The round cap still wins: above it, the STOP choices. Details:
@@ -410,8 +416,9 @@ computes each lesson's status (candidate -> confirmed at 2 runs -> disputed when
    --project <project> --artefact <estimate-raw|estimate-verified|code|schedule|content|other>
    --title "..."`. Record each review round only with `fo.py lessons run-round RUN --round N
    --reviewer <exact id> --verdict <approve|request_changes|no_verdict> --cause <cause> --held <count>`,
-   one row per reviewer, as the round ends (`--held` on every approve row: the `fix now` count, 0
-   for a clean round). Do not add round rows by hand. Add `--findings`, `--refuted` (after you
+   one row per reviewer, as the round ends. Pass `--held` on every approve row: `--held` on a row
+   is the number of that reviewer's findings that held (0 for a reviewer that found nothing),
+   never the round total. Do not add round rows by hand. Add `--findings`, `--refuted` (after you
    opened the code), `--introduced N --preexisting N` and `--fix-design yes|no`. To change a
    row, run it again with `--replace`.
    The cause is what the round found, and every row of a round has the same cause:
