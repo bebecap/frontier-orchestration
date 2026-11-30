@@ -181,26 +181,33 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
    run-round, and do not pass `--profile` to a command inside the loop. To change the profile,
    route again. Then `FO route --check tasks.json`, then `FO route tasks.json --json`. Act,
    escalate or stop. Follow the `review` and `effort` fields of each decision.
-5. Run every review of the loop with `FO review`, also with one reviewer, so that each reviewer
+5. Open the run note first: `FO lessons run-new --id RUN --project <slug> --artefact code --title <title>`.
+   Run every review of the loop with `FO review`, also with one reviewer, so that each reviewer
    gets the label block.
    List as many reviewers as the `reviewers` field of the decision says (or `FO policy`). For two
    reviewers and a Claude producer, use
-   `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo> --round N`;
+   `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo> --run RUN --round N`;
    for one, list one reviewer. `FO ask` is for a second opinion outside the loop: `FO triage`
    needs an answer written under the label block. Only status `ok` is a verdict. Then
-   `FO triage <answer files> --round N`: fix only the `fix now` list, give the `owner decision`
-   list to the owner, and write the `deferred` list into the run note. The gate closes when
-   every reviewer of that round approves the same commit, in a full-scope round. Stop at the round cap (`FO policy`).
-   The round cap counts fix rounds: the earlier rounds of the run note with a request_changes
-   row or a held finding; an approve round with nothing held never counts. With a run note, add `--run RUN` to `FO review`, and pass
-   the fix round K that it prints to `FO triage --round K`. Before the build, do one design pass
-   on the spec and triage it. Round 1 has the full scope. Rounds 2 and later are fix rounds with
-   `--scope fix` and one different-vendor reviewer; known residue that the owner accepted goes in
-   `--residue FILE`. A fix round never closes the gate: before ship, one final full-scope round
-   on the final commit closes it (SKILL.md section 8).
-6. Record the run: `FO lessons run-new ...`, `FO lessons run-time RUN --stage <stage> --seconds N`
-   per stage, `FO lessons run-round RUN --round N --reviewer <id> --verdict <verdict> --cause <cause>`
-   per reviewer per round, then `run-close` and `lint`. Over a week: `FO lessons rounds --since <date>`.
+   `FO triage <answer files> --round K`, with the K that `FO review` prints: fix only the
+   `fix now` list, give the `owner decision` list to the owner, and write the `deferred` list
+   into the run note. Right after triage, record each reviewer's row with
+   `FO lessons run-round RUN --round N --reviewer <id> --verdict <verdict> --cause <cause> --held <count>`,
+   before the next review. Pass `--held` on every approve row: the `fix now` count, 0 for a clean
+   round. The round cap counts fix rounds: the earlier rounds of the run note with a
+   request_changes row or a held finding; an approve round with Held 0 never counts. The cap
+   uses this count only when the run note proves it (every earlier round recorded, `--held` on
+   every approve row); else it counts the round number. A missing row of a second reviewer
+   cannot be seen. Stop at the round cap (`FO policy`). Before the build, do one design pass on
+   the spec and triage it. Round 1 has the full scope. A later round can be a fix round with
+   `--scope fix` and one different-vendor reviewer: start a --scope fix round only while K is
+   below the cap. When K equals the cap, that round is the final full-scope round, with the
+   reviewer count of the route. Known residue that the owner accepted goes in
+   `--residue FILE`. The gate closes when every reviewer of that round approves the same commit,
+   in a full-scope round. A fix round never closes the gate: before ship, one final full-scope
+   round on the final commit closes it (SKILL.md section 8).
+6. Record the stages: `FO lessons run-time RUN --stage <stage> --seconds N` per stage, then
+   `run-close` and `lint`. Over a week: `FO lessons rounds --since <date>`.
 
 Exit codes: 0 ok; 1 failure (also a `plan` refusal); 2 `route` REJECT (or an `eval` error); 3
 `setup` needs answers (or `ask` cannot use its `--out` path; no CLI starts). `review` exits 0 only when every reviewer has status `ok`.

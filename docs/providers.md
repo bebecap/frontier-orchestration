@@ -115,8 +115,11 @@ Options: `--effort E`, `--timeout S`, `--out-dir DIR`, `--profile P`, `--round N
 default timeout and effort. Only Codex and Gemini through `agy` take an effort; for Claude and
 the `gemini` CLI one stderr line says that the effort is not passed. `--round N` above the round cap stops before any reviewer starts. With `--run RUN`, the round cap
 counts fix rounds: the earlier rounds of that run note with a request_changes row or a held
-finding. An approve round with nothing held never counts. That count is a snapshot, so record
-every reviewer row of a round with `fo.py lessons run-round` before you start the next review.
+finding. An approve round with Held 0 never counts. The cap uses that count only when the run
+note proves it (every earlier round recorded with `run-round`, `--held` on every approve row);
+else it counts the round number, and one stderr line says why. That count is a snapshot, so
+record every reviewer row of a round with `fo.py lessons run-round` before you start the next
+review.
 `--labels` asks each reviewer for `FINDING` and `VERDICT` lines that `fo.py triage` sorts into
 `fix now`, `owner decision` and `deferred` (see the
 [pipeline reference](../skills/frontier-orchestration/references/pipeline.md#policy-profiles)),

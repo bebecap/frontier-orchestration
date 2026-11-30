@@ -53,12 +53,15 @@ STOP_TEXT = ("STOP: round {n} is above the round cap {cap} (profile {profile}). 
              "the mechanism instead of patching it; or ask the owner. To go on, pass --over-cap \"REASON\".")
 LAST_ROUND_TEXT = ("last round: round {n} is the last fix round under the round cap {cap} (profile {profile}). "
                    "Only findings at {severities} reopen the gate; list the rest as residue.")
-# With a run note (lessons run-round, review --run), the cap counts fix rounds: the earlier rounds
-# of the note with a request_changes row or a held finding. K = fixes + 1 is the fix round that
-# triage --round needs.
+# With a run note (lessons run-round, review --run), the cap checks K: the fix rounds before round N
+# plus 1 when the note proves that count (fo_lessons.cap_round), else N. K is the round that
+# triage --round needs. One of the two lines below names it.
 FIX_COUNT_TEXT = ("Fix rounds before round {n} in run {run}: {fixes} (rounds with a request_changes row or a "
                   "held finding); "
                   "the round cap {cap} counts only these, so this is fix round {k}; pass triage --round {k}.")
+UNPROVEN_TEXT = ("Round {n} in run {run}: the run note does not prove the fix rounds before it ({why}), so the "
+                 "round cap {cap} counts the round number; pass triage --round {n}. To count fix rounds, "
+                 "record every reviewer row with lessons run-round and give --held on every approve row.")
 # The marker at the start of a Note cell that only `lessons run-round --over-cap` writes. A row has an
 # over-cap reason only when its Note starts with it: free text such as "over cap: ..." (also in a
 # note from before the round cap existed) never counts as a reason.
@@ -310,6 +313,13 @@ def stop_text(n: int, policy: dict) -> str:
 
 def fix_count_text(n: int, run: str, fixes: int, cap: int) -> str:
     return FIX_COUNT_TEXT.format(n=n, run=run, fixes=fixes, cap=cap, k=fixes + 1)
+
+
+def count_text(n: int, run: str, k: int, why, cap: int) -> str:
+    """The line that names K for round n (fo_lessons.cap_round gives k and why)."""
+    if why:
+        return UNPROVEN_TEXT.format(n=n, run=run, why=why, cap=cap)
+    return fix_count_text(n, run, k - 1, cap)
 
 
 def last_round_text(n: int, policy: dict) -> str:

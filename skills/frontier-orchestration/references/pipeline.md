@@ -52,23 +52,28 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
      FINDING | severity | origin | file:line | title line per finding (origin: introduced or
      pre-existing) and one VERDICT line
   -> the round cap counts fix rounds: the earlier rounds of the run note with a
-     request_changes row or a held finding; an approve round with nothing held (one check)
-     never counts. review --run prints the
-     fix round K on its first stderr line (K is the fix-round count plus 1). It is a
-     snapshot: record every reviewer row of a round before you start the next review
-  -> above the cap (the fix-round count is at the cap or more): STOP. Ship with the residue
+     request_changes row or a held finding; an approve round with Held 0 (one check) never
+     counts. The cap uses the count only when the run note proves it (every earlier round
+     recorded, --held on every approve row: references/ledger.md); else it counts N.
+     review --run prints K on its first stderr line (K is the fix-round count plus 1, or N
+     when the note does not prove the count). It is a snapshot: record every reviewer row of
+     a round before you start the next review
+  -> above the cap (K above the cap; with a proven count: the fix-round count is at the cap
+     or more): STOP. Ship with the residue
      listed in the run note, replace the mechanism instead of patching it, or ask the owner.
      Only the owner's go gives --over-cap "REASON"
-  -> K at the cap (the fix-round count is the cap minus 1): the last round; only findings at
+  -> K at the cap (with a proven count: the fix-round count is the cap minus 1): the last round; only findings at
      the last-round floor (the stricter of the fix floor and high) reopen the gate
   -> fo.py triage --round K <answer files>: fix only the `fix now` list, in its order; give the
      `owner decision` list (pre-existing blocker or high) to the owner; write the `deferred`
      list into the run note. Never fix an item that triage deferred. With max_rounds 1:
      review, triage, fix `fix now`, then the STOP choices
   -> the driver opens each cited line; a prescribed fix is a hypothesis until reproduced
-  -> record each reviewer's row: fo.py lessons run-round RUN --round N --reviewer <exact id>
+  -> record each reviewer's row now, right after triage and before the next review:
+     fo.py lessons run-round RUN --round N --reviewer <exact id>
      --verdict <approve|request_changes|no_verdict> --cause <cause> --findings N --held N
-     --refuted N --introduced N --preexisting N --fix-design yes|no (never a row by hand)
+     --refuted N --introduced N --preexisting N --fix-design yes|no (never a row by hand;
+     --held on every approve row: the `fix now` count, 0 for a clean round)
   -> a failing test per accepted finding, then the fix
   -> before the next round: sweep the code for the same defect class at other places
   -> the driver states the fix design; prefer removing a mechanism, or matching the baseline,
@@ -108,10 +113,10 @@ RECALL -> set the profile once, before the route: fo.py config set policy.profil
      final round with `fix now` items: fix, fix rounds, then a full-scope round again.
      Re-review after any change
   -> keep the last round under the cap for the final round: start a --scope fix round only
-     while K (the fix-round count plus 1, the number that review prints) is below the cap.
-     When K equals the cap (review prints the last-round line), that round is the final
-     full-scope round. The cap wins: above it, the STOP choices, and the run note says that
-     no final full round ran.
+     while K is below the cap. When K equals the cap, that round is the final full-scope
+     round, with the reviewer count of the route (K: the number that review prints; at K
+     equal to the cap it prints the last-round line). The cap wins: above it, the STOP
+     choices, and the run note says that no final full round ran.
      With max_rounds 1 the STOP choices come after round 1
   -> execution evidence: tests, device or simulator, real data, machine under load
 -> RETRO
@@ -153,10 +158,16 @@ default `frontier`). The values are design defaults, not measured results.
   deferred. An introduced finding below the floor is deferred: it goes into the run note and
   does not reopen the gate. `fix_order` sets the order of the origins inside each list.
 - The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row
-  or a held finding (a Held value above 0). An approve round with nothing held, such as one check
-  per round, never counts. `fo.py lessons run-round` and `fo.py lessons rounds` count them from
-  the run note. `fo.py review --run RUN --round N` counts them too, and prints the fix round K
-  (the fix-round count plus 1) on its first stderr line.
+  or a held finding (a Held value above 0). An approve round with Held 0, such as one check per
+  round, never counts. The cap uses this count only when the run note proves it; else it counts
+  the round number. The note proves it for round N when its Rounds section is the table that
+  `run-round` writes and nothing else, every round 1 to N-1 has a row with a verdict, and every
+  approve row of those rounds has a Held number (references/ledger.md). So pass `--held` on every
+  approve row. A missing row of a second reviewer cannot be seen: a known limit.
+  `fo.py lessons run-round`, `fo.py lessons rounds` and `fo.py review --run RUN --round N` use
+  the same K: the fix-round count plus 1 when the note proves it, else N. `review --run` prints
+  K on its first stderr line. A note that does not prove the count is not refused: one stderr
+  line says why, and the cap counts N.
   Without `--run`, `--round N` is your own count of review rounds of this change. Record round N-1
   with `run-round` before you start the review of round N with `--run`, or the count is short:
   record every reviewer row of a round with `run-round` before you start the next review. The
@@ -255,12 +266,13 @@ RECALL + fo.py doctor --live + fo.py route --check tasks.json      (fail early)
   -> per finding: verifier agents in parallel (one refuter, one confirmer); the driver decides
      and opens the cited file for every finding it accepts
   -> record each reviewer's row now, before the next review:
-     fo.py lessons run-round RUN --round N (verdict, cause, held, refuted); the next
-     review --run counts from these rows
+     fo.py lessons run-round RUN --round N (verdict, cause, held, refuted; --held on every
+     approve row); the next review --run counts from these rows
   -> fix: a failing test first, then the fix; then fix rounds on the new frozen commit
      (--scope fix, --round N+1, ONE different-vendor reviewer) until the fix reviewer approves;
      record the rows of each round with run-round before the next review. Before each round,
-     K is the fix-round count plus 1 (the number that review prints):
+     K is the fix-round count plus 1, or N when the note does not prove the count (the
+     number that review prints):
        K below the cap -> the next round can be a fix round
        K at the cap -> the next round is the final full-scope round, not a fix round
   -> ONE final full-scope round on the final commit, with the reviewer count of the decision,

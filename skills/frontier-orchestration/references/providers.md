@@ -88,13 +88,16 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   `blocker` with a `blocker` fix floor.
 - `--run RUN` (needs `--round N`) counts the round cap from the run note: the round cap counts fix
   rounds, the earlier rounds of the note with a request_changes row or a held finding, and an
-  approve round with nothing held never counts. The first stderr line gives the count and the
-  fix round K (the count plus 1); pass `fo.py triage --round K`. The STOP, the `over cap:` line and the last-round line follow that
-  count. The count is a snapshot of the ledger: record every reviewer row of a round with
-  `fo.py lessons run-round` before you start the next review. A run id that is bad, a run note that
-  is missing or cannot be read, and a malformed round row each give one `review refused:` line,
-  exit 1, and no reviewer starts. Without `--run`, `--round N` is your own count of the review
-  rounds of this change.
+  approve round with Held 0 never counts. The cap uses that count only when the run note proves
+  it (the Rounds table that `run-round` writes and nothing else, every earlier round recorded,
+  `--held` on every approve row; see `ledger.md`); else it counts N. The first stderr line names
+  K: the fix-round count plus 1, or N when the note does not prove the count, and says why in a
+  few generic words. Pass `fo.py triage --round K`. The STOP, the `over cap:` line and the
+  last-round line follow K. K is a snapshot of the ledger: record every reviewer row of a round
+  with `fo.py lessons run-round` before you start the next review. A bad run id and a run note
+  that does not exist each give one `review refused:` line, exit 1, and no reviewer starts. A run
+  note that cannot be read is not refused: the cap counts N. Without `--run`, `--round N` is
+  your own count of the review rounds of this change.
 - `--labels` (the default) adds a fixed block to the end of every reviewer prompt. It asks for
   one plain line per finding, `FINDING | <severity> | <origin> | <file>:<line> | <title>`, and one
   last line, `VERDICT | approve` or `VERDICT | request_changes`. `fo.py triage` reads only these

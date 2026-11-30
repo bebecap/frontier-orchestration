@@ -1,12 +1,11 @@
-"""The round cap counts fix rounds, not checks (Gate A).
+"""The round cap counts fix rounds, not checks (Gate A, as corrected by Gate D).
 
-A fix round is an earlier round of the same run note with at least one counted request_changes
-row or a row with a held finding (ruling A1). `lessons run-round`, `lessons rounds` and `review --run` count the same number from the run
-note; `review --round N` without `--run` keeps the driver's own count. A cap input that cannot be
-read or trusted (a missing or unreadable note, broken frontmatter, any malformed round row) is
-refused before any write, child or event; so is a Rounds section with a line that holds a "|"
-outside the table (ruling A2). Vendor CLIs are fake shell scripts; no test calls a
-real vendor.
+A fix round is an earlier round of the same run note with a request_changes row or a row with a
+held finding (ruling A1). `lessons run-round`, `lessons rounds` and `review --run` use that count
+only when the run note proves it (fo_lessons.cap_round; tests/test_cap_proof.py); else the cap
+counts the round number, as `review --round N` without `--run` does. A missing note is refused;
+a note that cannot be read or that proves nothing is never refused for that reason. Vendor CLIs
+are fake shell scripts; no test calls a real vendor.
 """
 
 from __future__ import annotations
@@ -32,14 +31,19 @@ import fo_review
 
 DAY = "2026-11-20"
 RULE = ("The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row "
-        "or a held finding (a Held value above 0). An approve round with nothing held, such as one check "
-        "per round, never counts.")
+        "or a held finding (a Held value above 0). An approve round with Held 0, such as one check per "
+        "round, never counts. The cap uses this count only when the run note proves it; else it counts "
+        "the round number.")
 
 
-def row(n, verdict, cause=None, reviewer="codex", date=DAY, note=""):
+def row(n, verdict, cause=None, reviewer="codex", date=DAY, note="", held=None):
+    """A recorded row. An approve row gets Held 0 (the recipe passes --held on every approve row);
+    held="" gives the empty cell of a row recorded without --held."""
     if cause is None:
         cause = "first_review" if n == 1 else ("fix_regression" if verdict == "request_changes" else "other")
-    return f"| {n} | {reviewer} | {verdict} | {cause} |  |  |  |  |  | {date} | {note} |\n"
+    if held is None:
+        held = "0" if verdict == "approve" else ""
+    return f"| {n} | {reviewer} | {verdict} | {cause} |  | {held} |  |  |  | {date} | {note} |\n"
 
 
 def put_rows(path, rows):
@@ -60,8 +64,11 @@ class Base(LedgerBase):
     CHEAP = {"FO_PROFILE": "cheap"}
 
     def rr(self, home, n, verdict, cause=None, *extra, env=None, run=RUN):
+        """One run-round call. An approve row gets --held 0 unless the call gives --held (R3)."""
         if cause is None:
             cause = "first_review" if n == 1 else ("fix_regression" if verdict == "request_changes" else "other")
+        if verdict == "approve" and "--held" not in extra:
+            extra += ("--held", "0")
         return run_dbg(home, "lessons", "run-round", run, "--round", str(n), "--reviewer", "codex",
                        "--verdict", verdict, "--cause", cause, *extra, env=env)
 
@@ -119,10 +126,10 @@ class RunRound(Base):
                 self.assertEqual(p.returncode, 0, f"round {n}: {p.stderr}")
 
     def test_over_cap_needs_cap_fix_rounds(self):
-        """A4: round 7 after one fix round is not above the cap, so --over-cap is refused."""
+        """A4: round 7 after one fix round and five checks is not above the cap, so --over-cap is refused."""
         with Isolated() as iso:
             self.new_run(iso.home)
-            self.assertEqual(self.rr(iso.home, 1, "request_changes").returncode, 0)
+            put_rows(self.note(iso.home), pattern(["rc", "ok", "ok", "ok", "ok", "ok"]))
             before = home_tree(iso.home)
             p = self.rr(iso.home, 7, "request_changes", None, "--over-cap", "R")
             self.assertEqual((p.returncode, p.stderr.strip()),
@@ -148,14 +155,14 @@ class RunRound(Base):
             root = os.path.dirname(os.path.dirname(self.note(iso.home)))
             fo_lessons.configure(root, os.path.join(root, "log.md"))
             fo_lessons.configure_policy(lambda: pol("cheap"))
-            real = fo_lessons.fix_rounds_of
-            fo_lessons.fix_rounds_of = lambda run, n: 0
+            real = fo_lessons.cap_round_of
+            fo_lessons.cap_round_of = lambda run, n: (1, None)
             try:
                 with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(fo_lessons.InputRefused) as cm:
                     fo_lessons.main(["run-round", RUN, "--round", "4", "--reviewer", "codex", "--verdict",
                                      "request_changes", "--cause", "fix_regression"])
             finally:
-                fo_lessons.fix_rounds_of = real
+                fo_lessons.cap_round_of = real
                 fo_lessons.configure_policy(None)
             msg = str(cm.exception)
             self.assertTrue(msg.startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), msg)
@@ -174,15 +181,17 @@ class RunRound(Base):
             self.assertEqual(self.notes_of(iso.home)[-1], "[fo:over-cap] R; T")
             before = read_text(self.note(iso.home))
             p = self.rr(iso.home, 7, "approve", None, "--replace", "--over-cap", "X")
-            self.assertEqual((p.returncode, p.stderr.strip()),
-                             (1, "--over-cap is only for a round above the round cap 6"))
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertTrue(p.stderr.startswith("--over-cap is only for a round above the round cap 6"), p.stderr)
             self.assertEqual(read_text(self.note(iso.home)), before)
             p = self.fo(iso.home, "lint")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
 
-class FailClosed(Base):
-    """Ruling: a cap input that cannot be read or trusted fails closed and sends no event."""
+class BrokenNote(Base):
+    """Gate D: a note that cannot be read is not refused on the cap path. The cap uses the round
+    number, and run-round ends as the reference build cf1fd99 did (measured): above the cap a STOP
+    before the lock with no event; under it, or with --over-cap, the old note error of the writer."""
 
     def broken(self, home, kind):
         path = self.note(home)
@@ -194,33 +203,26 @@ class FailClosed(Base):
             text = read_text(path)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text.replace("\n---\n", "\n!! not a key\n---\n", 1))
-        elif kind == "not UTF-8":
-            with open(path, "ab") as f:
-                f.write(b"\xff\xfe\xfa")
-        elif kind == "malformed row":
-            put_rows(path, [row(2, "request_changes", cause="lazy")])
-        elif kind == "malformed round":
-            put_rows(path, [row("two", "request_changes", cause="fix_regression")])
         return path
 
-    KINDS = ("no frontmatter", "bad frontmatter line", "not UTF-8", "malformed row", "malformed round")
-
-    def test_run_round_refuses_a_note_it_cannot_count(self):
-        for kind in self.KINDS:
+    def test_run_round_ends_as_the_reference_build(self):
+        for kind in ("no frontmatter", "bad frontmatter line"):
             with self.subTest(kind=kind), Isolated() as iso:
                 self.new_run(iso.home)
                 self.assertEqual(self.rr(iso.home, 1, "request_changes").returncode, 0)
                 self.broken(iso.home, kind)
                 before = home_tree(iso.home)
-                for n in (2, 7):  # under the cap and above it: the cap is counted for every round
-                    p = self.rr(iso.home, n, "request_changes")
+                p = self.rr(iso.home, 7, "request_changes")
+                self.assertTrue(p.stderr.startswith("STOP: round 7 is above the round cap 6"), p.stderr)
+                self.assertIn("(the run note cannot be read)", p.stderr)
+                self.assertNotIn(iso.home, p.stderr.split("telemetry debug")[0])
+                self.assertEqual(events(p.stderr), [])
+                for argv in ((2,), (7, "--over-cap", "R")):
+                    p = self.rr(iso.home, argv[0], "request_changes", None, *argv[1:])
                     self.assertEqual(p.returncode, 1, p.stderr)
-                    self.assertTrue(p.stderr.startswith(f"run note fo-run-{RUN}.md "), p.stderr)
-                    self.assertIn("the round cap cannot be counted", p.stderr)
-                    self.assertIn("fo.py lessons lint", p.stderr)
-                    self.assertNotIn(iso.home, p.stderr)  # the reason never quotes the path or the note
-                    self.assertNotIn("The round was not recorded", p.stderr)  # refused before the lock
-                    self.assertEqual(events(p.stderr), [])
+                    self.assertIn("Fix the note by hand", p.stderr)
+                    self.assertEqual([(e["event"], e["properties"]["ok"]) for e in events(p.stderr)],
+                                     [("fo_lessons", False)])
                     self.assertEqual(home_tree(iso.home), before)
 
     def test_direct_main_keeps_the_old_note_error(self):
@@ -265,13 +267,13 @@ class UnderTheLock(Base):
         return proc.returncode, out, err, after
 
     def test_history_that_crosses_the_cap_while_the_writer_waits(self):
-        """The check before the lock sees 2 fix rounds (cheap, cap 3); a third is recorded while the
-        writer waits; the count under the lock decides."""
+        """The check before the lock sees 2 fix rounds and a check (cheap, cap 3); a second reviewer
+        of round 3 asks for changes while the writer waits; the count under the lock decides."""
         with Isolated() as iso:
             self.new_run(iso.home)
-            for n in (1, 2):
-                self.assertEqual(self.rr(iso.home, n, "request_changes", env=self.CHEAP).returncode, 0)
-            code, out, err, after = self.held(iso.home, lambda p: put_rows(p, [row(3, "request_changes")]))
+            for n, v in ((1, "request_changes"), (2, "request_changes"), (3, "approve")):
+                self.assertEqual(self.rr(iso.home, n, v, env=self.CHEAP).returncode, 0)
+            code, out, err, after = self.held(iso.home, lambda p: put_rows(p, [row(3, "request_changes", reviewer="b")]))
             self.assertEqual(code, 1, out + err)
             self.assertTrue(err.startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), err)
             self.assertIn(f"Fix rounds before round 4 in run {RUN}: 3 ", err)
@@ -279,14 +281,23 @@ class UnderTheLock(Base):
             self.assertEqual(events(err), [])
             self.assertEqual(read_text(self.note(iso.home)), after)
 
-    def test_malformed_row_added_while_the_writer_waits(self):
+    def test_a_note_that_stops_proving_while_the_writer_waits(self):
+        """Before the lock the note proves 2 fix rounds (K = 3, cheap); a line of prose with a "|"
+        is added while the writer waits, so under the lock K = N = 4: STOP, nothing written."""
         with Isolated() as iso:
             self.new_run(iso.home)
-            self.assertEqual(self.rr(iso.home, 1, "request_changes", env=self.CHEAP).returncode, 0)
-            code, out, err, after = self.held(iso.home, lambda p: put_rows(p, [row(2, "request_changes", "lazy")]))
+            for n in (1, 2, 3):
+                v = "approve" if n == 3 else "request_changes"
+                self.assertEqual(self.rr(iso.home, n, v, env=self.CHEAP).returncode, 0)
+
+            def prose(p):
+                text = read_text(p)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(text.replace("\n\n## Timing", "\nsee a | b\n\n## Timing", 1))
+            code, out, err, after = self.held(iso.home, prose)
             self.assertEqual(code, 1, out + err)
-            self.assertIn("the round cap cannot be counted", err)
-            self.assertIn("fo.py lessons lint", err)
+            self.assertTrue(err.startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), err)
+            self.assertIn("does not prove the fix rounds", err)
             self.assertTrue(err.rstrip().endswith("The round was not recorded."), err)
             self.assertEqual(events(err), [])
             self.assertEqual(read_text(self.note(iso.home)), after)
@@ -296,7 +307,8 @@ class UnderTheLock(Base):
 
 class Counter(Base):
     def test_hand_row_verdicts(self):
-        """A10: a hand verdict counts after norm_verdict; a replaced or repeated row does not."""
+        """A hand verdict that is not one of the closed values proves nothing (Gate D): the cap uses
+        the round number. The tolerant reader of lint and rounds still reads the rows."""
         body = ("## Rounds\n" + fo_lessons.ROUNDS_HEAD
                 + "| 1 | a | REQUEST_CHANGES |  |  |  |  |  |  |  |  |\n"
                 + "| 2 | a | Request changes |  |  |  |  |  |  |  |  |\n"
@@ -308,7 +320,7 @@ class Counter(Base):
                 + row(6, "approve", reviewer="b"))
         rounds, bad = fo_lessons.counted_rounds(body)
         self.assertEqual(bad, 0)
-        self.assertEqual([fo_lessons.fix_rounds(rounds, n) for n in range(1, 8)], [0, 1, 2, 2, 2, 2, 2])
+        self.assertEqual([fo_lessons.cap_round(body, n)[0] for n in range(1, 8)], [1, 2, 3, 4, 5, 6, 7])
 
     def test_text_and_tuple_round_keys_never_count_and_never_crash(self):
         body = ("## Rounds\n" + fo_lessons.ROUNDS_HEAD
@@ -318,7 +330,7 @@ class Counter(Base):
         rounds, bad = fo_lessons.counted_rounds(body)
         self.assertEqual(bad, 0)
         self.assertTrue(any(isinstance(k, str) for k in rounds) and any(isinstance(k, tuple) for k in rounds))
-        self.assertEqual(fo_lessons.fix_rounds(rounds, 4), 3)
+        self.assertEqual(fo_lessons.cap_round(body, 4)[0], 4)  # a text key proves nothing
         s = fo_lessons.round_summary([body], ["2026-11-20-demo-cache"], None, 3)
         self.assertEqual((s["rounds_over_cap"], s["runs_over_cap"]), (1, 1))  # round 4 only
         with Isolated() as iso:
@@ -409,35 +421,25 @@ class ReviewRun(unittest.TestCase):
                               "over cap: round 8 is above the round cap 6; going on because: the owner said so"])
 
     def test_review_run_fails_closed(self):
-        """A13 and the ruling: every case is one `review refused:` line, exit 1, no child, no write and
-        no event."""
+        """A13: every case is one `review refused:` line, exit 1, no child, no write and no event. A
+        note that cannot be read or that proves nothing is not refused (test_cap_proof.py)."""
         cases = (
             ("bad id", ("--run", "Not-A-Run", "--round", "2"), "bad run id"),
             ("missing note", ("--run", "2026-11-21-demo-none", "--round", "2"),
              "run note fo-run-2026-11-21-demo-none.md does not exist (exact name)"),
-            ("no frontmatter", ("--run", RUN, "--round", "2"), "the round cap cannot be counted"),
-            ("malformed row", ("--run", RUN, "--round", "2"), "the round cap cannot be counted"),
             ("no round", ("--run", RUN), "--run needs --round"),
             ("over-cap not above", ("--run", RUN, "--round", "7", "--over-cap", "R"),
              "--over-cap is only for a round above the round cap 6"),
         )
         for name, argv, msg in cases:
             with self.subTest(case=name), ReviewBox(FO_TELEMETRY_DEBUG="1") as box:
-                path = self.ledger(box, ["rc"])
-                if name == "no frontmatter":
-                    text = read_text(path)
-                    with open(path, "w", encoding="utf-8") as f:
-                        f.write(text[text.index("\n---\n") + 5:])
-                if name == "malformed row":
-                    put_rows(path, [row(2, "approve", cause="lazy")])
+                self.ledger(box, ["rc", "ok", "ok", "ok", "ok", "ok"])
                 before = home_tree(box.home)
                 p = box.run("--reviewers", "codex:m1", "--prompt", "x", *argv)
                 self.assertEqual(p.returncode, 1, p.stderr)
                 self.assertTrue(p.stderr.startswith("review refused: "), p.stderr)
                 self.assertIn(msg, p.stderr)
                 self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
-                if "cannot be counted" in msg:
-                    self.assertIn("fo.py lessons lint", p.stderr)
                 self.assertEqual(events(p.stderr), [])
                 self.assertFalse(box.ran())
                 self.assertEqual(home_tree(box.home), before)
@@ -588,16 +590,15 @@ class HeldFindingsCount(Base):
                 + held_row(2, "request_changes", 1, "a") + held_row(2, "request_changes", 2, "b")
                 + held_row(3, "approve", 0, "a") + held_row(3, "approve", 2, "b")
                 + held_row(4, "approve", 0, "a", "other") + held_row(4, "approve", 0, "b", "other"))
-        rounds, bad = fo_lessons.counted_rounds(body)
-        self.assertEqual(bad, 0)
-        self.assertEqual([fo_lessons.fix_rounds(rounds, n) for n in range(1, 6)], [0, 1, 2, 3, 3])
+        self.assertEqual([fo_lessons.cap_round(body, n) for n in range(1, 6)],
+                         [(1, None), (2, None), (3, None), (4, None), (4, None)])
         with Isolated() as iso:
             self.new_run(iso.home)
             for n in (1, 2, 3):  # reviewer a approves, the second reviewer b asks for changes
                 cause = "first_review" if n == 1 else "fix_regression"
-                self.assertEqual(self.rr2(iso.home, n, "a", "approve", cause, env=self.CHEAP).returncode, 0)
+                self.assertEqual(self.rr2(iso.home, n, "a", "approve", cause, "--held", "0", env=self.CHEAP).returncode, 0)
                 self.assertEqual(self.rr2(iso.home, n, "b", "request_changes", cause, env=self.CHEAP).returncode, 0)
-            p = self.rr2(iso.home, 4, "a", "approve", "other", env=self.CHEAP)
+            p = self.rr2(iso.home, 4, "a", "approve", "other", "--held", "0", env=self.CHEAP)
             self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
             self.assertIn(f"Fix rounds before round 4 in run {RUN}: 3 ", p.stderr)
 
@@ -620,10 +621,9 @@ class HeldFindingsCount(Base):
 
 
 class RoundsSectionTrust(Base):
-    """Ruling A2: the Rounds section is trusted only when every line of it is understood. A line
-    outside the table that holds a "|" can be a hidden row, so it is malformed. Text with no "|"
-    (prose, a list, a sub-heading) is allowed: the survey of a real ledger found it under the
-    table in 9 notes."""
+    """Gate D (replaces ruling A2): a Rounds section with a line that the proof does not understand
+    proves nothing, so the cap counts the round number. It is never refused for that reason, and
+    the tolerant reader of lint, rounds and run-close reads it as the reference build did."""
 
     ROWS = pattern(["rc", "rc", "rc"])
     HIDDEN = {
@@ -632,87 +632,69 @@ class RoundsSectionTrust(Base):
         "a second table": ROWS[0] + "\n### more\n" + fo_lessons.ROUNDS_HEAD + ROWS[1] + ROWS[2],
         "a row with no leading pipe": ROWS[0] + ROWS[1] + "\n" + ROWS[2][1:],
         "a quoted row": ROWS[0] + "\n> " + ROWS[1] + "> " + ROWS[2],
+        "prose with no pipe": "".join(ROWS) + "\nShared findings: both reviewers saw the cache defect.\n",
     }
 
-    def test_a_table_line_outside_the_table_is_malformed(self):
+    def test_a_line_the_proof_does_not_understand_gives_k_equal_to_n(self):
         for name, rows in self.HIDDEN.items():
             with self.subTest(case=name):
-                rounds, bad = fo_lessons.counted_rounds("## Rounds\n" + fo_lessons.ROUNDS_HEAD + rows)
-                self.assertGreater(bad, 0)
+                body = "## Rounds\n" + fo_lessons.ROUNDS_HEAD + rows
+                self.assertEqual([fo_lessons.cap_round(body, n)[0] for n in (2, 4)], [2, 4])
+                self.assertEqual(fo_lessons.counted_rounds(body)[1], 0)  # lint and rounds: as before Gate A
                 with Isolated() as iso:
                     self.new_run(iso.home)
                     put_rows(self.note(iso.home), [rows])
                     before = home_tree(iso.home)
-                    for n in (2, 4):  # under the cap and above it
-                        p = self.rr(iso.home, n, "request_changes", env=self.CHEAP)
-                        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-                        self.assertTrue(p.stderr.startswith(f"run note fo-run-{RUN}.md has "), p.stderr)
-                        self.assertIn("the round cap cannot be counted", p.stderr)
-                        self.assertIn("fo.py lessons lint", p.stderr)
-                        self.assertEqual(events(p.stderr), [])
-                        self.assertEqual(home_tree(iso.home), before)
-                    p = self.fo(iso.home, "lint")  # the advice leads somewhere: lint names the line
-                    self.assertNotEqual(p.returncode, 0, p.stdout)
-                    self.assertIn("is outside the table", p.stdout)
-                    self.assertIn("of the Rounds section)", p.stdout)
-                    p = self.fo(iso.home, "rounds", env=self.CHEAP)
-                    self.assertIn("malformed", p.stdout)
+                    p = self.rr(iso.home, 4, "request_changes", env=self.CHEAP)
+                    self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+                    self.assertTrue(p.stderr.startswith("STOP: round 4 is above the round cap 3"), p.stderr)
+                    self.assertIn("does not prove the fix rounds", p.stderr)
+                    self.assertEqual(events(p.stderr), [])
+                    self.assertEqual(home_tree(iso.home), before)
+                    p = self.fo(iso.home, "lint")
+                    self.assertNotIn("Rounds section)", p.stdout)
 
-    def test_text_with_no_pipe_is_allowed(self):
-        body = ("Each reviewer has one row.\n" + fo_lessons.ROUNDS_HEAD + "".join(self.ROWS)
-                + "\nShared findings: both reviewers saw the cache defect.\n- a list item\n\n### Notes\nMore text.\n")
-        _, bad = fo_lessons.counted_rounds("## Rounds\n" + body)
-        self.assertEqual(bad, 0)
-        with Isolated() as iso:
-            self.new_run(iso.home)
-            path = self.note(iso.home)
-            text = read_text(path)
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(text.replace("## Rounds\n" + fo_lessons.ROUNDS_HEAD, "## Rounds\n" + body))
-            p = self.rr(iso.home, 4, "request_changes", env=self.CHEAP)
-            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-            self.assertTrue(p.stderr.startswith("STOP: round 4 is above the round cap 3"), p.stderr)
-            p = self.fo(iso.home, "lint")
-            self.assertNotIn("Rounds section", p.stdout)
-
-    def test_review_run_refuses_a_split_table(self):
+    def test_review_run_uses_the_round_number_for_a_split_table(self):
         with ReviewBox(FO_PROFILE="cheap", FO_TELEMETRY_DEBUG="1") as box:
             ReviewRun.ledger(self, box, [])
             put_rows(box_note(box), [self.HIDDEN["a blank line splits the table"]])
             p = box.run("--reviewers", "codex:m1", "--prompt", "x", "--run", RUN, "--round", "4")
             self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-            self.assertTrue(p.stderr.startswith("review refused: run note "), p.stderr)
-            self.assertIn("fo.py lessons lint", p.stderr)
+            self.assertTrue(p.stderr.startswith("STOP: round 4 is above the round cap 3"), p.stderr)
+            self.assertIn("pass triage --round 4", p.stderr)
             self.assertEqual(events(p.stderr), [])
             self.assertFalse(box.ran())
 
 
 class LegacyVerdictColumn(Base):
-    """Ruling A3: a row's verdict is its Verdict cell when that is not empty, else the older
-    column that held the verdict. Writing a new row never lowers the earlier fix-round count."""
+    """Gate D (replaces ruling A3): a table with an older header proves nothing, so the cap counts
+    the round number, before and after run-round appends the missing columns. The empty Verdict
+    cell of a recorded row stays malformed for lint (no fallback to another column)."""
 
     LEGACY = "| Round | Reviewer | Decision |\n|---|---|---|\n| 1 | a | request_changes |\n| 2 | a | request_changes |\n"
 
-    def test_a_new_verdict_column_never_lowers_the_count(self):
+    def test_an_older_header_gives_k_equal_to_n(self):
         with Isolated() as iso:
             self.new_run(iso.home)
             path = self.note(iso.home)
             text = read_text(path)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text.replace("## Rounds\n" + fo_lessons.ROUNDS_HEAD, "## Rounds\n" + self.LEGACY))
-            self.assertEqual(fo_lessons.fix_rounds(fo_lessons.counted_rounds(read_text(path))[0], 3), 2)
+            self.assertEqual(fo_lessons.cap_round(read_text(path), 3)[0], 3)
             p = self.rr(iso.home, 3, "request_changes", env=self.CHEAP)
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertIn("| Decision |", read_text(path))
-            self.assertEqual(fo_lessons.fix_rounds(fo_lessons.counted_rounds(read_text(path))[0], 4), 3)
+            self.assertEqual(fo_lessons.cap_round(read_text(path), 4)[0], 4)
             p = self.rr(iso.home, 4, "request_changes", env=self.CHEAP)
             self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-            self.assertIn(f"Fix rounds before round 4 in run {RUN}: 3 ", p.stderr)
+            self.assertIn(f"Round 4 in run {RUN}: the run note does not prove the fix rounds", p.stderr)
 
     def test_an_empty_verdict_of_a_recorded_row_stays_malformed(self):
         body = "## Rounds\n" + fo_lessons.ROUNDS_HEAD + row(1, "")
         _, rows = fo_lessons.parse_rows(body)
         self.assertTrue(rows[0]["bad"])
+        body = "## Rounds\n| Round | Verdict | Note | Reviewer | Cause |\n|---|---|---|---|---|\n| 1 | | approve | a | first_review |\n"
+        self.assertTrue(fo_lessons.parse_rows(body)[1][0]["bad"])  # no verdict from the Note column
 
 
 class CapPathRefusalsUnderTheLock(Base):
@@ -746,10 +728,10 @@ class CapPathRefusalsUnderTheLock(Base):
     def test_history_crosses_the_cap_while_the_writer_waits_with_a_missing_log(self):
         with Isolated() as iso:
             self.new_run(iso.home)
-            for n in (1, 2):
-                self.assertEqual(self.rr(iso.home, n, "request_changes", env=self.CHEAP).returncode, 0)
+            for n, v in ((1, "request_changes"), (2, "request_changes"), (3, "approve")):
+                self.assertEqual(self.rr(iso.home, n, v, env=self.CHEAP).returncode, 0)
             code, out, err, after = self.held_writer(iso.home, 4, self.missing_log(iso.home),
-                                                     lambda p: put_rows(p, [row(3, "request_changes")]))
+                                                     lambda p: put_rows(p, [row(3, "request_changes", reviewer="b")]))
             self.assertEqual(code, 1, out + err)
             self.assertTrue(err.startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), err)
             self.assertIn(f"Fix rounds before round 4 in run {RUN}: 3 ", err)
@@ -758,17 +740,19 @@ class CapPathRefusalsUnderTheLock(Base):
             self.assertEqual(read_text(self.note(iso.home)), after)
             self.assertFalse(os.path.exists(os.path.join(iso.home, "elsewhere")))
 
-    def test_malformed_row_added_while_the_writer_waits_with_a_missing_log(self):
+    def test_a_note_that_stops_proving_while_the_writer_waits_with_a_missing_log(self):
         with Isolated() as iso:
             self.new_run(iso.home)
-            self.assertEqual(self.rr(iso.home, 1, "request_changes", env=self.CHEAP).returncode, 0)
-            code, out, err, after = self.held_writer(iso.home, 2, self.missing_log(iso.home),
-                                                     lambda p: put_rows(p, [row(2, "approve", "lazy")]))
+            for n in (1, 2, 3):
+                v = "approve" if n == 3 else "request_changes"
+                self.assertEqual(self.rr(iso.home, n, v, env=self.CHEAP).returncode, 0)
+            code, out, err, after = self.held_writer(iso.home, 4, self.missing_log(iso.home),
+                                                     lambda p: put_rows(p, ["see a | b\n\n"]))
             self.assertEqual(code, 1, out + err)
-            self.assertIn("the round cap cannot be counted", err)
-            self.assertIn("fo.py lessons lint", err)
+            self.assertTrue(err.startswith("STOP: round 4 is above the round cap 3 (profile cheap)."), err)
             self.assertEqual(events(err), [])
             self.assertEqual(read_text(self.note(iso.home)), after)
+            self.assertFalse(os.path.exists(os.path.join(iso.home, "elsewhere")))
 
     def test_a_round_that_passes_the_cap_with_a_missing_log_is_ok_false(self):
         """The control: a ledger that cannot be written stays an ok=false event (PRIVACY.md)."""

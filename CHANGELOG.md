@@ -127,22 +127,27 @@ All notable changes to this project are listed here. The format follows
   as before.
 - The round cap counts fix rounds, not checks: the earlier rounds of the run note with a
   request_changes row or a held finding (a Held value above 0, which a `fix now` item under an
-  approve verdict gives). An approve round with nothing held, such as one check per round, never
-  counts, so a run of
-  48 checks that all approve is no longer stopped at round 7. A loop of request_changes rounds
-  stops where it stopped before. `lessons run-round` and `lessons rounds` count from the run note
-  (`rounds` counts on the whole note, also with `--since`). A STOP gives one more sentence with
-  the count. `run-round` refuses, before the ledger lock and with no telemetry event, a run note
-  that is missing, that cannot be read, or that has a malformed round row (run `lessons lint`). A line with a
-  `|` outside the Rounds table is a malformed row, and an empty `Verdict` cell of a table from before
-  that column reads the third cell. A cap refusal under the ledger lock also sends no event: the
-  ledger folder and the log are checked after the cap decision. A runs folder that cannot be listed
-  is a refusal, not a crash. A row with the
-  `[fo:over-cap]` marker that is now under the cap keeps its marker.
-- `fo.py review --run RUN` (with `--round N`) reads the same count from the run note and prints
-  the fix round K for `fo.py triage --round K`. The count is a snapshot: record every reviewer row
-  of a round with `run-round` before the next review. Without `--run`, `--round N` is the
-  driver's own count, as before. The last-round line now says "the last fix round".
+  approve verdict gives). An approve round with Held 0, such as one check per round, never
+  counts, so a run of 48 checks that all approve with `--held 0` is no longer stopped at round 7.
+  The cap uses this count only when the run note proves it: one `## Rounds` heading, the exact
+  header that `run-round` writes and nothing else in the section, every earlier round recorded
+  with a verdict, and a Held number on every approve row of those rounds. Then it checks
+  K = the count plus 1; else it checks the round number, as before. K is never above the round
+  number, so the cap never stops a round that the round number alone lets through, except a
+  `--replace` that turns a fix round into a round that is not one while a later round exists:
+  that needs a fresh `--over-cap "REASON"`. A note that does not prove the count is not refused;
+  one stderr line says why. A missing run note is refused before the ledger lock, with no event;
+  a run note that cannot be read ends as before the round cap counted fix rounds. A missing row
+  of a second reviewer cannot be seen. `lessons rounds` uses the same K on the whole note, also
+  with `--since`. A STOP gives one more sentence that names K. A cap refusal under the ledger lock
+  also sends no event: the ledger folder and the log are checked after the cap decision. A runs
+  folder that cannot be listed is a refusal, not a crash. A row with the `[fo:over-cap]` marker
+  that is now under the cap keeps its marker. `lint`, `rounds` and `run-close` read old notes as
+  before.
+- `fo.py review --run RUN` (with `--round N`) uses the same K from the run note and prints it for
+  `fo.py triage --round K`. K is a snapshot: record every reviewer row of a round with
+  `run-round` before the next review. Without `--run`, `--round N` is the driver's own count, as
+  before. The last-round line now says "the last fix round".
 - `fo.py review` adds the finding label block to every reviewer prompt by default. `--no-labels`
   sends the prompt unchanged.
 - The loop protocol. `fo.py review` adds only fixed blocks, in one order: the packet, the known
@@ -166,6 +171,9 @@ All notable changes to this project are listed here. The format follows
   the cap stays for the final full-scope round; the route's reviewer count is for full-scope
   rounds. The residue block makes a reviewer report a protected defect, but in a full-scope round
   the label block alone decides the origin. `--residue` refuses a file with a NUL byte.
+- The README quick-start opens the run note first, records every reviewer row right after triage
+  and before the next review, passes `--held` on every approve row, and keeps the last round under
+  the cap for the final full-scope round, as `references/pipeline.md` does.
 - `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
   Every listed reviewer still runs.
 - `fo.py ask` and `fo.py review` print one `warning:` line on stderr for a `--model` that the

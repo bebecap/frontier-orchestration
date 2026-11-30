@@ -97,24 +97,40 @@ that reviewer's row in that round, and the other cells stay. A second row for th
 reviewer without `--replace` is refused, so a retry cannot count twice.
 
 The round cap counts fix rounds: the earlier rounds of the run note with a request_changes row
-or a held finding (a Held value above 0). An approve round with nothing held, such as one check
-per round, never counts. A hand row counts by its verdict cell (`Request changes` counts too)
-and its Held cell; a row that a later recorded row replaces does not count. In a table from before the
-`Verdict` column, the third cell holds the verdict: when `run-round` adds the `Verdict` column at
-the end, an empty `Verdict` cell still reads the third cell, so a new row never lowers the count.
-The Rounds section is trusted only when each line is understood: a line with a `|` outside the
-table (after a blank line, indented, quoted, or in a second table) is a malformed row, because it
-can hide a round. Text with no `|` (prose, a list, a sub-heading) is allowed. A
-round with as many fix rounds before it as the round cap (`fo.py policy`; default 6, from
-`FO_PROFILE` or the `policy` section of the config) is above the cap. It is refused with a
-`STOP:` message, then one sentence with the count, and the round is not recorded. Every row is
-checked against the cap, so `run-round` refuses a run note that cannot be read, that has broken
-frontmatter, or that has a malformed round row: run `fo.py lessons lint` and fix the note by
-hand. Such a refusal sends no telemetry event. `run-round` counts before the ledger lock and
-again under it, and the count under the lock decides. It checks the ledger folder and the log
-only after that decision, so a cap refusal never sends an event; a round that passes the cap
-and then finds a ledger that cannot be written is `ok=false`, as before.
-`fo.py review --run RUN --round N` reads the same count, but only as a snapshot: record every
+or a held finding (a Held value above 0). An approve round with Held 0, such as one check per
+round, never counts. The cap uses this count only when the run note proves it; else it counts
+the round number. The run note proves the count for round N only when all of these are true:
+
+- The note has exactly one `## Rounds` heading.
+- The first line of the section that is not blank is the header that `run-round` writes, with all
+  its columns, in its order. The next line is its separator.
+- Each other line of the section, up to the last line that is not blank, is a full row of that
+  table: it starts with `|` and has the same cell count. Round is a whole number of 1 or more,
+  Verdict is `approve`, `request_changes` or `no_verdict`, and Held is empty or a whole number.
+- Each round 1 to N-1 has a row with the verdict `approve` or `request_changes`.
+- Each `approve` row of those rounds has a Held number. An empty Held means "count not given",
+  not 0. So pass `--held` on every approve row: the triaged `fix now` count, `--held 0` for a
+  clean round.
+
+When the note proves the count, the cap checks K, the fix-round count plus 1; else it checks
+K = N. K is never above N, so the cap is never stricter than the round number alone. A missing
+row of a second reviewer cannot be seen: this is a known limit. A note that does not prove the
+count is not refused for that reason: the command prints one line on stderr that says why in a
+few generic words, and the cap counts the round number. `lint`, `rounds` and `run-close` read old
+and hand-made notes as before: a hand row with a verdict such as `Request changes` still counts
+there, but it does not prove a count for the cap.
+
+Round N is above the cap (`fo.py policy`; default 6, from `FO_PROFILE` or the `policy` section of
+the config) when K is above the cap: with a proven count, when the fix rounds before it are at
+the cap or more. It is refused with a `STOP:` message, then one sentence that names K, and the
+round is not recorded. Such a refusal sends no telemetry event. `run-round` decides before the
+ledger lock and again under it, and the decision under the lock wins. It checks the ledger
+folder and the log only after that decision, so a cap refusal never sends an event; a round that
+passes the cap and then finds a ledger that cannot be written is `ok=false`, as before. A run
+note that does not exist is refused. A run note that cannot be read is not refused on the cap
+path: the cap counts the round number, and `run-round` then stops with the note error that it
+gave before the round cap counted fix rounds.
+`fo.py review --run RUN --round N` uses the same K, but only as a snapshot: record every
 reviewer row of a round with `run-round` before you start the next review. To record a round above the cap,
 pass `--over-cap "REASON"`: the Note cell then starts with the marker `[fo:over-cap] REASON`. A
 `--replace` of such a row does not need the reason again. The reason stays in the Note on every
@@ -123,16 +139,26 @@ later `--replace`, also when the cap is raised later; new `--note` text goes aft
 with `[fo:over-cap]`. Other text, such as a note `over cap: ...` written before the round cap
 existed, is no reason: a `--replace` of that row above the cap needs `--over-cap`. A row with
 the marker that is now under the cap (it was recorded when the cap counted every round) keeps
-its marker, and a `--replace` of it needs no reason. A refused
+its marker, and a `--replace` of it needs no reason. `--over-cap` is refused when no check
+needs it.
+
+A `--replace` that changes a fix round into a round that is not one (for example
+`request_changes` to `approve` with `--held 0`), while the note has a later round, lowers the
+count of every later round. It needs a fresh `--over-cap "REASON"`: a marker that the row has
+already does not authorize it. For this check, a row that is not surely a check round row (an
+approve row with an empty Held, or a cell that cannot be read) counts as a fix row, before and
+after the change. A `--replace` of the highest round is a correction: it gets only the ordinary
+cap check. The check runs under the ledger lock, on the whole round before and after the write,
+and its refusal sends no event. A refused
 round records nothing. A refused replacement records nothing; its check before the ledger lock
 may read the existing run note. A refusal under the ledger lock (also a `--replace` with no row
 to replace, or a second row) says "The round was not recorded.": the lock file or the activity
 log can exist by then. `lint`
 does not read the cap: an old note with rounds above the cap lints as before. `rounds` prints one
 more line, `over the round cap 6 (profile frontier): 1 run, 2 rounds`, and its JSON has
-`max_rounds`, `profile`, `runs_over_cap` and `rounds_over_cap`. It counts the fix rounds before
-each round on the whole run note, also the rows before `--since`, and then keeps only the
-rounds of the window.
+`max_rounds`, `profile`, `runs_over_cap` and `rounds_over_cap`. It finds K of each round on the
+whole run note, also the rows before `--since`, and then keeps only the rounds of the window. It
+prints no line for a note that does not prove the count.
 
 The cause is what the round found:
 

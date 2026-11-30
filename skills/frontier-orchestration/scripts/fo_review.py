@@ -16,9 +16,10 @@ The review policy (fo_policy) sets the default timeout and effort, checks --roun
 round cap before any child starts, and adds its fixed blocks to the prompt, in one order: the
 known residue (--residue FILE), the fix-round scope (--scope fix), then the severity scale and the
 finding label block (--labels, the default). The driver picks the blocks with flags; nothing reads
-the answer differently. Without --run, --round N is the driver's own count. With --run RUN, the cap counts the
-fix rounds of that run note before round N (fo_lessons.fix_rounds_of, read only, no lock): a
-snapshot, so record every row of the earlier rounds first; run-round checks again under the lock.
+the answer differently. Without --run, --round N is the driver's own count. With --run RUN, the cap
+checks K (fo_lessons.cap_round, read only, no lock): the fix rounds of that run note before round N
+plus 1 when the note proves them, else N. A snapshot, so record every row of the earlier rounds
+first; run-round checks again under the lock.
 It never drops a reviewer that the caller listed: it only advises a count on stderr. A reviewer
 model that the shipped roster does not list (the tier rule that fo.py passes in) gets one warning
 line, after the last refusal and before the first child starts; it changes nothing else.
@@ -176,9 +177,9 @@ def policy_checks(opts: dict, plan: dict, cfg: dict) -> dict:
     plan["notices"] = []
     if n is not None:
         cap, where, count = pol["max_rounds"], fo_policy.round_check(n, pol), ""
-        if run is not None:  # the cap counts the fix rounds of the run note: K = fixes + 1
-            fixes = ledger_fix_rounds(run, n, cfg)
-            where, count = fo_policy.round_check(fixes + 1, pol), fo_policy.fix_count_text(n, run, fixes, cap)
+        if run is not None:  # the cap checks K: fix rounds + 1 when the note proves them, else N
+            k, why = ledger_cap_round(run, n, cfg)
+            where, count = fo_policy.round_check(k, pol), fo_policy.count_text(n, run, k, why, cap)
             plan["notices"].append(count)
         if where == "over" and reason is None:
             raise Stop(fo_policy.stop_text(n, pol) + (" " + count if count else ""))
@@ -192,13 +193,14 @@ def policy_checks(opts: dict, plan: dict, cfg: dict) -> dict:
     return pol
 
 
-def ledger_fix_rounds(run: str, n: int, cfg: dict) -> int:
-    """The fix rounds before round n in run note RUN of the ledger of this cfg (no second config
-    read). Read only: no lock, no write. A note that cannot be counted is a refusal, never 0."""
+def ledger_cap_round(run: str, n: int, cfg: dict) -> tuple:
+    """(K, why) of round n in run note RUN of the ledger of this cfg (fo_lessons.cap_round; no
+    second config read). Read only: no lock, no write. A bad run id or a note that does not exist
+    is a refusal; a note that proves nothing gives K = n."""
     root, log = fo_config.ledger_paths(cfg)  # a ConfigError goes to fo.py: config error
     fo_lessons.configure(root, log)
     try:
-        return fo_lessons.fix_rounds_of(run, n)
+        return fo_lessons.cap_round_of(run, n)
     except fo_lessons.InputRefused as e:  # a SystemExit: give it the review refusal form
         raise Refused(str(e)) from None
 

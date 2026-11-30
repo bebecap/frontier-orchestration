@@ -404,8 +404,9 @@ class Ledger(LedgerBase):
     CHEAP = {"FO_PROFILE": "cheap"}  # cap 3
 
     def rr(self, home, n, verdict, cause, ok=True):
+        held = ("--held", "0") if verdict == "approve" else ()  # the recipe: --held on every approve row
         p = self.fo(home, "run-round", RUN, "--round", str(n), "--reviewer", "codex", "--verdict", verdict,
-                    "--cause", cause, env=self.CHEAP)
+                    "--cause", cause, *held, env=self.CHEAP)
         self.assertEqual(p.returncode == 0, ok, p.stderr)
         return p
 
@@ -549,9 +550,9 @@ class RoundOneRulings(unittest.TestCase):
         cap the round is the final full-scope round. round_check agrees: K = cap is "last"."""
         self.assertEqual(fo_policy.round_check(3, pol("cheap")), "last")
         self.assertEqual(fo_policy.round_check(2, pol("cheap")), "under")
-        rule = ("start a --scope fix round only while K (the fix-round count plus 1, the number that review prints) "
-                "is below the cap. When K equals the cap (review prints the last-round line), that round is the final "
-                "full-scope round")
+        rule = ("start a --scope fix round only while K is below the cap. When K equals the cap, that round is the "
+                "final full-scope round, with the reviewer count of the route (K: the number that review prints; at K "
+                "equal to the cap it prints the last-round line)")
         for where in (SKILL_LOOP, PIPE_LOOP):
             with self.subTest(path=where[0]):
                 self.assertIn(rule, section(*where))
