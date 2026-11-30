@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
 done
 cat > "$MARKS/$m.stdin"
 for f in "$TMPDIR"/fo-review-*; do
-  [ -e "$f" ] && { stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f"; }
+  [ -e "$f" ] && { stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f"; }
 done > "$MARKS/$m.mode"
 case "$m" in
   fail*) echo "fake failure" >&2; exit 1;;
