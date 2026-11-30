@@ -11,7 +11,9 @@ The `policy` section of the config is never sent to the decision engine and neve
 telemetry. It is a different thing from the free-text `policy` line of a task file, which the
 engine reads.
 
-This module imports no fo_* module, reads no file, starts no process and uses no network.
+This module imports no fo_* module, reads no file, starts no process and uses no network. Its
+one output is notice(): a best-effort advisory line on stderr (for the off-roster warning, from a
+daemon thread).
 """
 
 from __future__ import annotations
