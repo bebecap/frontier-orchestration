@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
 ### Added
 
 - Claude Code plugin options: the review profile, the round cap and the fix floor in `/plugin`,
@@ -500,6 +502,7 @@ First public release.
 - The OpenJev launcher caps MLX's buffer pool at 1 GB for the pinned builds (peak memory 19 GB
   instead of 22, same eval results).
 
-[Unreleased]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/bebecap/frontier-orchestration/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/bebecap/frontier-orchestration/releases/tag/v0.1.0

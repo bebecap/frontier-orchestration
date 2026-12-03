@@ -250,7 +250,7 @@ test("v5: a key outside event_props is dropped", () => {
 
 test("v5: fo_version outside versions.json is stored as other", () => {
   const fv = (v) => clean(v5event("doctor", { fo_version: v }), KEY).props.fo_version;
-  assert.deepEqual(VERSIONS, ["0.1.0", "0.1.1"]);
+  assert.deepEqual(VERSIONS, ["0.1.0", "0.1.1", "0.2.0"]);
   assert.equal(fv("0.1.0"), "0.1.0");
   assert.equal(fv("0.1.1"), "0.1.1");
   for (const v of ["7.3.2", "acme", "0.1.1+acme", "", "other", "x".repeat(500)]) assert.equal(fv(v), "other", v);

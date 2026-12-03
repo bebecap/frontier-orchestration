@@ -126,7 +126,7 @@ test("GET /api/e banner lists both digests, the v4 last day and the version list
     `4 (sha256:${PINS[4].slice(0, 16)}), 5 (sha256:${PINS[5].slice(0, 16)}). Schema 4 until 2027-05-31. ` +
     `fo_version list: ${versionsFile.versions.join(", ")}. See PRIVACY.md.\n`);
   // The text of the design, word for word, for the version list that merge A ships.
-  if (versionsFile.versions.join() === "0.1.0,0.1.1") {
-    assert.equal(text, "frontier-orchestration telemetry collector. POST only. Accepts schema 4 (sha256:d87f730eaeb6d488), 5 (sha256:bf74b4fd1032bead). Schema 4 until 2027-05-31. fo_version list: 0.1.0, 0.1.1. See PRIVACY.md.\n");
+  if (versionsFile.versions.join() === "0.1.0,0.1.1,0.2.0") {
+    assert.equal(text, "frontier-orchestration telemetry collector. POST only. Accepts schema 4 (sha256:d87f730eaeb6d488), 5 (sha256:bf74b4fd1032bead). Schema 4 until 2027-05-31. fo_version list: 0.1.0, 0.1.1, 0.2.0. See PRIVACY.md.\n");
   }
 });

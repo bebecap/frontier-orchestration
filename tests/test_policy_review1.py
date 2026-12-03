@@ -23,9 +23,11 @@ import fo_policy
 import fo_review
 import fo_route
 
-# The collector tree at the base commit of this change (5eb77c4): sha256 over the sorted relative
-# paths and the sha256 of each file. node_modules, .vercel and .env* (collector/.gitignore) are left out.
-COLLECTOR_TREE_SHA256 = "d73d26f53401d79214a415afe8c21059c0ecba31f67e7bfec444eb3d0f0c454b"
+# The collector tree at release 0.2.0: the tree of the base commit of this change (5eb77c4) plus
+# 0.2.0 in versions.json, the banner text in README.md and the version pins in test/e.test.js and
+# test/routes.test.js. sha256 over the sorted relative paths and the sha256 of each file.
+# node_modules, .vercel and .env* (collector/.gitignore) are left out.
+COLLECTOR_TREE_SHA256 = "d30f1e27d11a5ce38fe21570f6bfd3eb8286051c75c368c44d8cb110a9c4df1a"
 
 
 def tree_digest(root: str) -> str:

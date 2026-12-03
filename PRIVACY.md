@@ -97,7 +97,7 @@ value outside its list, is dropped before sending. A test fails if this changes.
 
 | Field | Values |
 |---|---|
-| `fo_version` | the skill version, only when it is a release that this build lists (`0.1.0`, `0.1.1`); any other version (a fork or a later build) is sent as `other` |
+| `fo_version` | the skill version, only when it is a release that this build lists (`0.1.0`, `0.1.1`, `0.2.0`); any other version (a fork or a later build) is sent as `other` |
 | `host` | the agent host that runs the command: `claude-code`, `codex`, `agy`, `unknown`, `other` |
 | `ok` | true or false |
 | `distinct_id` | a new random UUID for every event, never reused (the PostHog format needs the field). It is sent with the event and kept in your local audit log; this project's collector ignores it and stores nothing derived from it |

@@ -33,7 +33,10 @@ RUN = "2026-11-20-demo-cache"
 CONFIG = os.path.join(".config", "frontier-orchestration", "config.json")
 DEBUG = "telemetry debug (not sent): "
 
-# sha256 of the telemetry files at the base commit of this change (5eb77c4). They must not change.
+# sha256 of the telemetry files at the base commit of this change (5eb77c4). They must not change,
+# except that a release adds its version to RELEASES in fo_telemetry.py: the test reads that file
+# with its RELEASES line put back to the base line (RELEASE_LINES), so no other change can pass.
+RELEASE_LINES = ('RELEASES = ("0.1.0", "0.1.1")', 'RELEASES = ("0.1.0", "0.1.1", "0.2.0")')
 BASE_SHA256 = {
     os.path.join("skills", "frontier-orchestration", "scripts", "fo_telemetry.py"):
         "2c14afb4d951a01c8d70d4abd439b6e1b1bd92ecb1838072a9c72f06d5aca9bc",
@@ -1260,7 +1263,12 @@ class NoNewTelemetry(unittest.TestCase):
         for rel, digest in BASE_SHA256.items():
             with self.subTest(path=rel):
                 with open(os.path.join(ROOT, rel), "rb") as f:
-                    self.assertEqual(hashlib.sha256(f.read()).hexdigest(), digest)
+                    data = f.read()
+                if rel.endswith("fo_telemetry.py"):
+                    base, now = (line.encode() for line in RELEASE_LINES)
+                    self.assertEqual(data.count(now), 1)
+                    data = data.replace(now, base)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
         for name in ("fo_policy.py", "fo_review.py", "fo_route.py", "fo_lessons.py", "fo_config.py"):
             self.assertNotIn("import fo_telemetry", read_text(os.path.join(SKILL, "scripts", name)), name)
 
