@@ -338,6 +338,31 @@ def setup_policy_flags(opts: dict) -> dict:
     return out
 
 
+def print_setup_policy(cfg, opts: dict) -> None:
+    """The policy lines of the setup summary, after the config is written. With no FO_PLUGIN_*
+    variable in the environment: the one line as before the plugin options (the --profile flag
+    counts). Else the values that later commands use (no flag), and one note line that names each
+    value just saved that a higher layer (FO_PROFILE or a plugin option) wins over. Never an error."""
+    if not any(name in os.environ for name in fo_policy.PLUGIN_ENV.values()):
+        print(fo_policy.summary_line(fo_policy.resolve(cfg, os.environ, opts.get("--profile"))))
+        return
+    try:
+        later = fo_policy.resolve(cfg, os.environ)
+    except fo_policy.PolicyError as e:  # a bad FO_PROFILE or plugin profile that --profile masked here
+        print(fo_policy.summary_line(fo_policy.resolve(cfg, os.environ, opts.get("--profile"))))
+        print(f"note: later commands stop with a config error: {e}")
+        return
+    print(fo_policy.summary_line(later))
+    saved = setup_policy_flags(opts)
+    won = []
+    for key, label in (("profile", "profile"), ("max_rounds", "max rounds"), ("fix_floor", "fix floor")):
+        source = later["source" if key == "profile" else key + "_source"]
+        if key in saved and source in ("env", fo_policy.PLUGIN_SOURCE):
+            won.append(f"{label} {later[key]} ({source})")
+    if won:
+        print(f"note: later commands use {', '.join(won)}, which {'win' if len(won) > 1 else 'wins'} over the config")
+
+
 def cmd_setup(args: list) -> int:
     try:
         opts, _ = fo_args.parse(args, SETUP_VALUE_FLAGS, ("--non-interactive",), command="setup", unknown="ignore")
@@ -437,16 +462,7 @@ def cmd_setup(args: list) -> int:
     print(fo_providers.render(resolved, host))
     on, why = fo_telemetry.status(cfg)
     print(f"telemetry: {why}")
-    print(fo_policy.summary_line(fo_policy.resolve(cfg, os.environ, opts.get("--profile"))))
-    if opts.get("--profile") is not None:  # --profile wrote the config: say when FO_PROFILE or a plugin option wins
-        try:  # never an error after the config is written
-            later = fo_policy.resolve(cfg, os.environ)
-        except fo_policy.PolicyError as e:
-            print(f"note: later commands stop with a config error: {e}")
-        else:
-            if later["profile"] != opts.get("--profile"):
-                print(f"note: later commands use profile {later['profile']} (from {later['source']}), "
-                      "which wins over the config")
+    print_setup_policy(cfg, opts)
     print(f"next: {fo_config.cli()} doctor --live")
     fo_telemetry.record_setup(fo_telemetry.setup_props(cfg, resolved), cfg)  # only when the values changed
     return 0

@@ -35,13 +35,17 @@ claude plugin validate --strict .       # if you have Claude Code
 1. First, in a collector-only merge, add the new version to `collector/versions.json` (it holds
    at most 3 versions: drop the oldest when it is full). Deploy the collector, and check that
    `curl -s https://fo-telemetry.vercel.app/api/e` lists the new version. A test fails when the
-   release version is not in that file.
+   release version is not in that file. When one release commit holds both the collector change
+   and the version bump, deploy the collector from the release branch before the merge, and check
+   the banner with the `curl` above before the merge.
 2. Bump `version` in `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`,
    `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `npm/package.json` and
    `VERSION` in `skills/frontier-orchestration/scripts/fo_config.py` (a test checks they agree).
    Add the version to `RELEASES` in `skills/frontier-orchestration/scripts/fo_telemetry.py`.
 3. Add a `CHANGELOG.md` entry with a `## [x.y.z]` heading.
-4. `claude plugin tag . --push` creates and pushes `frontier-orchestration--v<version>`.
+4. `claude plugin tag . --push` creates and pushes `frontier-orchestration--v<version>`. The
+   release also gets the tag `v<version>` (the compare links of `CHANGELOG.md` use it):
+   `git tag v<version>`, then `git push origin v<version>`.
 
 ### Telemetry schema change
 

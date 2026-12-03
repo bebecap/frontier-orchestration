@@ -23,7 +23,9 @@ The spec's text goes to the engine. The config section is never sent to the engi
 ## Policy profiles
 
 A profile caps what a route and a review may spend. For a review loop, set it once, before the
-route: `fo.py config set policy.profile P`, or `export FO_PROFILE=P` for the session. Then `route`,
+route: `fo.py config set policy.profile P`, or `export FO_PROFILE=P` for the session. In a Claude
+Code session, a profile set in the /plugin menu wins over the config (not over `FO_PROFILE`);
+`fo.py policy` shows the profile in effect and its source. Then `route`,
 `review`, `triage` and `lessons run-round` all use the same profile. To change the profile, route
 again. The `--profile P` flag of `route`,
 `review` and `triage` is for a one-off call; do not pass it to a single command inside a loop.

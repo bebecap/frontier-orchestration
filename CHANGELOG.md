@@ -12,16 +12,20 @@ All notable changes to this project are listed here. The format follows
 
 - Claude Code plugin options: the review profile, the round cap and the fix floor in `/plugin`,
   then **Installed**, then frontier-orchestration, then **Configure options** (`userConfig` in
-  `.claude-plugin/plugin.json`; the pickers need Claude Code 2.1.271 or later, and
-  `claude plugin configure` needs 2.1.285 or later). A `SessionStart` hook
-  (`hooks/hooks.json`, `hooks/session_env.py`) copies them into the environment of that one
-  session as `FO_PLUGIN_PROFILE`, `FO_PLUGIN_MAX_ROUNDS` and `FO_PLUGIN_FIX_FLOOR`. A value
-  applies from the next session. No file is written, and nothing is sent. `fo_policy.resolve`
-  reads them with the validators of the config keys. Order: `--profile`, `FO_PROFILE`, the plugin
-  option, the config, the default for the profile; the plugin option, the config, the profile
-  value for the round cap and the fix floor. A value that is not valid stops the command with a
-  config error, as a bad `FO_PROFILE` does. `fo.py policy`, `doctor`, `route`, `triage` and the
-  setup summary name the source `plugin option`. Other hosts and a plain terminal do not change.
+  `.claude-plugin/plugin.json`; the plugin now needs Claude Code 2.1.271 or later, because the
+  manifest has pickers, and `claude plugin configure` needs 2.1.285 or later). A `SessionStart`
+  hook (`hooks/hooks.json`, `hooks/session_env.py`) copies them into the environment of that one
+  session as `FO_PLUGIN_PROFILE`, `FO_PLUGIN_MAX_ROUNDS` and `FO_PLUGIN_FIX_FLOOR`. The hook
+  command first sets the three to empty with the shell alone, so a start without `python3` leaves
+  them unset, never at an older value. A value with other characters is written as `invalid`. A
+  value applies from the next session. No file is written, and nothing is sent.
+  `fo_policy.resolve` reads them with the validators of the config keys, with no trimming. Order:
+  `--profile`, `FO_PROFILE`, the plugin option, the config, the default for the profile; the
+  plugin option, the config, the profile value for the round cap and the fix floor. A value that
+  is not valid stops the command with a config error, as a bad `FO_PROFILE` does. `fo.py policy`,
+  `doctor`, `route`, `triage` and the setup summary name the source `plugin option`. With a plugin
+  variable set, the setup summary shows the values that later commands use. Other hosts and a
+  plain terminal do not change.
 - Review profiles: `cheap`, `fast` and `frontier` (the default). One fixed table of knobs in
   `scripts/fo_policy.py`: the highest model tier below and above 0.50 stakes, the reviewer count
   for a `two` decision, the effort cap, the review timeout, the round cap (`max_rounds`) and the

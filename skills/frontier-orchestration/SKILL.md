@@ -192,7 +192,9 @@ confidence x stakes is stable. If you must act on a bare confidence, sample it m
 
 **A profile caps the cost, never the rules.** Set the profile once, before the route step of a
 loop: `fo.py config set policy.profile cheap|fast|frontier`, or `export FO_PROFILE=P` for the
-session. Then `route`, `review`, `triage` and `lessons run-round` use the same profile. Do not
+session. In a Claude Code session, a profile set in the /plugin menu wins over the config (not
+over `FO_PROFILE`); `fo.py policy` shows the profile in effect and its source. Then `route`,
+`review`, `triage` and `lessons run-round` use the same profile. Do not
 change it between them, and do not pass `--profile` to a single command inside a loop: the flag
 is for a one-off call. To change the profile, route again. The profile caps the model
 tier after the independence filter, and caps the effort. It never relaxes the independence rule, REJECT or ESCALATE. A cap that
@@ -258,8 +260,9 @@ refuter + confirmer, then a decider sizes only the work the code shows is missin
 
 ```
 RECALL -> set the profile once, before the route (fo.py config set policy.profile P, or
-          export FO_PROFILE=P); no --profile on a command inside the loop; to change the
-          profile, route again
+          export FO_PROFILE=P); in Claude Code a /plugin profile wins over the config (not
+          over FO_PROFILE): fo.py policy shows the profile in effect and its source; no
+          --profile on a command inside the loop; to change the profile, route again
   -> fo.py route: the `reviewers` field of each decision is the reviewer count
   -> fo.py policy, once: the round cap is the hard limit (profile, max rounds, fix floor); the
      loop budget is in Agile rounds below

@@ -196,13 +196,13 @@ _PLUGIN_HINT = "a Claude Code plugin option: change it in /plugin, it applies fr
 
 def plugin_value(env, key: str):
     """The value of one plugin option in `env`, or None when it sets nothing: absent, empty, only
-    white space, or the first picker value. Else it must pass the validator of the matching config
-    key (PolicyError, as for a bad FO_PROFILE). max_rounds: ASCII digits (one or two) with an
+    ASCII spaces and tabs, or exactly the first picker value. Else the value as it is (no trimming,
+    no change of case) must pass the validator of the matching config key (PolicyError, as for a
+    bad FO_PROFILE): " 50 " and " low " are invalid. max_rounds: ASCII digits (one or two) with an
     optional "." and one to six zeros, then 1 to 50, returned as an int."""
     name = PLUGIN_ENV[key]
-    raw = str((env or {}).get(name, "") or "")
-    value = raw.strip()
-    if not value or value == PLUGIN_UNSET.get(key):
+    value = str((env or {}).get(name, "") or "")
+    if not value.strip(" \t") or value == PLUGIN_UNSET.get(key):
         return None
     if key == "max_rounds":
         m = _PLUGIN_NUMBER.fullmatch(value)

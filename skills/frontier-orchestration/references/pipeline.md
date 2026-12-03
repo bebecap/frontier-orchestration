@@ -32,7 +32,9 @@
 
 ```
 RECALL -> set the profile once, before the route: fo.py config set policy.profile P, or
-          export FO_PROFILE=P for the session; pass no --profile to a command inside the loop;
+          export FO_PROFILE=P for the session (in Claude Code a /plugin profile wins over the
+          config, not over FO_PROFILE: fo.py policy shows the profile in effect and its
+          source); pass no --profile to a command inside the loop;
           keep the profile for route, review, triage and run-round; to change it, route again
   -> fo.py route: the `reviewers` field of each decision is the reviewer count
   -> fo.py policy, once: the round cap is the hard limit (default 6; a large change sets
@@ -237,7 +239,9 @@ over the config. The values are design defaults, not measured results.
   profile's value. `fo.py lessons run-round` uses `FO_PROFILE`, a Claude Code plugin option or
   the config (it has no `--profile` flag). So a loop sets the profile once, before the route, with
   `fo.py config set policy.profile P` or `export FO_PROFILE=P` for the session, and passes no
-  `--profile` to `route`, `review` or `triage`. The flag is for a one-off call. To change the
+  `--profile` to `route`, `review` or `triage`. In a Claude Code session, a profile set in the
+  /plugin menu wins over the config (not over `FO_PROFILE`); `fo.py policy` shows the profile in
+  effect and its source. The flag is for a one-off call. To change the
   profile, route again. Without `export`, the value does not reach the commands that the shell
   starts.
 - `fo.py config get` and `fo.py config show` do not show `FO_PROFILE`. `FO_PROFILE` applies on

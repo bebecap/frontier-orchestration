@@ -120,6 +120,8 @@ review only the fix diff and the closure list. `--residue FILE` adds the file (U
 `fo.py ask` adds no label block, so a review loop runs every review with `fo.py review`, also with
 one reviewer. A loop sets the profile once, before the route (`fo.py config set policy.profile P`
 or `export FO_PROFILE=P`); `--profile` is for a one-off call. To change the profile, route again.
+In a Claude Code session, a profile set in the /plugin menu wins over the config (not over
+`FO_PROFILE`); `fo.py policy` shows the profile in effect and its source.
 It prints one line per reviewer
 with its status, then the wall-clock seconds and the sum of the reviewer times. It exits 0 only
 when every reviewer has status `ok`. Any other status is no verdict: run it again, and never

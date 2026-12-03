@@ -51,6 +51,9 @@ How the options reach the skill:
   three options into the environment of the shell commands of that session, as
   `FO_PLUGIN_PROFILE`, `FO_PLUGIN_MAX_ROUNDS` and `FO_PLUGIN_FIX_FLOOR`. It writes no other file
   and sends nothing. It prints nothing and never stops a session.
+- Before `python3` runs, the hook command sets the three variables to empty with the shell
+  alone. So when `python3` is missing, fails or times out, the options of that start are not set,
+  and an older value of an earlier start does not stay in effect.
 - A changed option applies from the next session. The session that is open keeps the values that
   it started with. The hook runs again on each `SessionStart` (startup, resume, `/clear`,
   compaction, fork).
@@ -59,11 +62,16 @@ How the options reach the skill:
 - Order, highest first. Profile: `--profile`, `FO_PROFILE`, the plugin option, the config, then
   `frontier`. Round cap and fix floor: the plugin option, the config, then the value of the
   profile in effect. `fo.py setup --profile`, `--max-rounds` and `--fix-floor` still write the
-  config. The setup summary shows the value in effect and its source, so you see when a plugin
-  option wins.
-- A plugin value that is not valid stops every command that reads the policy with a config error,
-  the same as a bad `FO_PROFILE`. A bad value never falls back to a different cap.
-- Version floors: the pickers need Claude Code 2.1.271 or later. `claude plugin configure` needs
+  config. When the session has the plugin variables, the setup summary shows the values that
+  later commands use and their sources, and one note line that names each saved value that
+  `FO_PROFILE` or a plugin option wins over.
+- An empty value, or a value of only spaces and tabs, is not set. Any other value must be exactly
+  a value of the picker or a whole number from 1 to 50 (`6` or `6.0`, no spaces around it). The
+  hook writes a value with other characters (for example a tab or a non-ASCII character) as the
+  word `invalid`. A value that is not valid stops every command that reads the policy with a
+  config error, the same as a bad `FO_PROFILE`. A bad value never falls back to a different cap.
+- Version floors: the plugin needs Claude Code 2.1.271 or later, because its manifest has
+  pickers (an older Claude Code does not load the plugin). `claude plugin configure` needs
   2.1.285 or later. The hook needs `python3` on `PATH`; without it, the options do not apply.
 
 ### OpenAI Codex

@@ -40,8 +40,9 @@ the same arguments. Then run `/frontier-orchestration:setup` in a session.
 
 Plugin options: in Claude Code, open `/plugin`, then **Installed**, then frontier-orchestration,
 then **Configure options**. You can set the review profile, the round cap and the fix floor. A
-value applies from the next session and wins over the config. The pickers need Claude Code
-2.1.271 or later, and `claude plugin configure` needs 2.1.285 or later. The options work only in
+value applies from the next session and wins over the config. The plugin needs Claude Code
+2.1.271 or later (its manifest has pickers; an older Claude Code does not load the plugin), and
+`claude plugin configure` needs 2.1.285 or later. The options work only in
 Claude Code sessions with the plugin enabled. A plain terminal and other hosts use
 `fo.py config` and `FO_PROFILE`. See [docs/install.md](docs/install.md#plugin-options-claude-code).
 
@@ -184,7 +185,9 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
 3. For several tasks with `depends_on` and `writes`: `FO plan tasks.json`. Run one wave at a
    time, one worktree per writer task.
 4. Set the profile once, before the route: `FO config set policy.profile P`, or
-   `export FO_PROFILE=P` for the session. Keep that one profile for route, review, triage and
+   `export FO_PROFILE=P` for the session. In a Claude Code session, a profile set in the /plugin
+   menu wins over the config (not over `FO_PROFILE`); `FO policy` shows the profile in effect and
+   its source. Keep that one profile for route, review, triage and
    run-round, and do not pass `--profile` to a command inside the loop. To change the profile,
    route again. Then `FO route --check tasks.json`, then `FO route tasks.json --json`. Act,
    escalate or stop. Follow the `review` and `effort` fields of each decision.

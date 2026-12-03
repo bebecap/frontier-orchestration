@@ -63,7 +63,9 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   as the independent review.
 - `--profile cheap|fast|frontier` (default: `FO_PROFILE`, then the Claude Code plugin option,
   then `policy.profile` in the config, then `frontier`) is for a one-off call; a review loop sets the profile once, before the route,
-  in the config or with `export FO_PROFILE=P`. To change the profile, route again. It sets the
+  in the config or with `export FO_PROFILE=P` (in Claude Code, a /plugin profile wins over the
+  config, not over `FO_PROFILE`; `fo.py policy` shows the profile in effect and its source). To
+  change the profile, route again. It sets the
   default `--timeout` (1800, 900 or 1800 s) and the default `--effort`
   (`medium`, `low` or none). An explicit `--timeout` or `--effort` wins. Only Codex and Gemini
   through `agy` take an effort. The Claude CLI and the `gemini` CLI have no effort flag, so they
