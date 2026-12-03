@@ -17,8 +17,10 @@ All notable changes to this project are listed here. The format follows
   hook (`hooks/hooks.json`, `hooks/session_env.py`) copies them into the environment of that one
   session as `FO_PLUGIN_PROFILE`, `FO_PLUGIN_MAX_ROUNDS` and `FO_PLUGIN_FIX_FLOOR`. The hook
   command first sets the three to empty with the shell alone, so a start without `python3` leaves
-  them unset, never at an older value. A value with other characters is written as `invalid`. A
-  value applies from the next session. No file is written, and nothing is sent.
+  them unset in the environment file of that start. A value with other characters is written as `invalid`. A
+  value applies from the next new session. A resumed session can keep the earlier value (measured
+  with Claude Code 2.1.333: after a change, a resumed session still had the old round cap); `fo.py
+  policy` shows the value in effect. No file is written, and nothing is sent.
   `fo_policy.resolve` reads them with the validators of the config keys, with no trimming. Order:
   `--profile`, `FO_PROFILE`, the plugin option, the config, the default for the profile; the
   plugin option, the config, the profile value for the round cap and the fix floor. A value that
