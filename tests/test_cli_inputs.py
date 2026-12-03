@@ -78,7 +78,7 @@ class PathWhitespace(unittest.TestCase):
             os.makedirs(os.path.join(iso.home, "bin"))
             signed_in_clis(os.path.join(iso.home, "bin"))
             env = clean_env(iso.home, PATH=os.path.join(iso.home, "bin") + ":/usr/bin:/bin", FO_TUI="plain")
-            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n2\n2\n  ~/notes  \n",
+            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n2\n2\n\n  ~/notes  \n",
                                capture_output=True, text=True, env=env, timeout=60, cwd=iso.home)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(read_json(config_file(iso.home))["ledger"]["path"], os.path.join(iso.home, "notes"))
@@ -246,7 +246,7 @@ class FullCommandHints(unittest.TestCase):
             os.makedirs(os.path.join(iso.home, "bin"))
             signed_in_clis(os.path.join(iso.home, "bin"))
             env = clean_env(iso.home, PATH=os.path.join(iso.home, "bin") + ":/usr/bin:/bin", FO_TUI="plain")
-            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n2\n2\n\n", capture_output=True,
+            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n2\n2\n\n\n", capture_output=True,
                                text=True, env=env, timeout=60, cwd=iso.home)
             self.assertIn(f"Next: {CLI} doctor --live", p.stdout)
 

@@ -33,6 +33,49 @@ claude plugin install frontier-orchestration@frontier-orchestration
 Then run `/frontier-orchestration:setup` in a session. This command asks the setup questions for
 you (see [commands/setup.md](../commands/setup.md)).
 
+#### Plugin options (Claude Code)
+
+Open `/plugin`, then **Installed**, then frontier-orchestration, then **Configure options**. From
+a terminal, `claude plugin configure frontier-orchestration@frontier-orchestration` shows the
+options. There are three options:
+
+| Option | Values | The first value means |
+|---|---|---|
+| Review profile | `from config`, `cheap`, `fast`, `frontier` | the profile comes from `FO_PROFILE`, then the config, then `frontier` |
+| Round cap | a whole number from 1 to 50, or empty | empty: the cap comes from the config, then the profile |
+| Fix floor | `from profile`, `blocker`, `high`, `medium`, `low` | the floor comes from the config, then the profile |
+
+How the options reach the skill:
+
+- When a session starts, the plugin's `SessionStart` hook (`hooks/session_env.py`) copies the
+  three options into the environment of the shell commands of that session, as
+  `FO_PLUGIN_PROFILE`, `FO_PLUGIN_MAX_ROUNDS` and `FO_PLUGIN_FIX_FLOOR`. It writes no other file
+  and sends nothing. It prints nothing and never stops a session.
+- Before `python3` runs, the hook command sets the three variables to empty with the shell
+  alone. So when `python3` is missing, fails or times out, the options of that start are not set,
+  and an older value of an earlier start does not stay in effect.
+- A changed option applies from the next session. The session that is open keeps the values that
+  it started with. The hook runs again on each `SessionStart` (startup, resume, `/clear`,
+  compaction, fork). After you change an option, start a new session: a resumed session can
+  keep the earlier value, because the host can keep the environment file of an earlier start.
+  `fo.py policy` shows the value in effect and its source.
+- The options are not stored in `config.json`. They apply only in Claude Code sessions with the
+  plugin enabled. A plain terminal and other hosts use `fo.py config` and `FO_PROFILE`.
+- Order, highest first. Profile: `--profile`, `FO_PROFILE`, the plugin option, the config, then
+  `frontier`. Round cap and fix floor: the plugin option, the config, then the value of the
+  profile in effect. `fo.py setup --profile`, `--max-rounds` and `--fix-floor` still write the
+  config. When the session has the plugin variables, the setup summary shows the values that
+  later commands use and their sources, and one note line that names each saved value that
+  `FO_PROFILE` or a plugin option wins over.
+- An empty value, or a value of only spaces and tabs, is not set. Any other value must be exactly
+  a value of the picker or a whole number from 1 to 50 (`6` or `6.0`, no spaces around it). The
+  hook writes a value with other characters (for example a tab or a non-ASCII character) as the
+  word `invalid`. A value that is not valid stops every command that reads the policy with a
+  config error, the same as a bad `FO_PROFILE`. A bad value never falls back to a different cap.
+- Version floors: the plugin needs Claude Code 2.1.271 or later, because its manifest has
+  pickers (an older Claude Code does not load the plugin). `claude plugin configure` needs
+  2.1.285 or later. The hook needs `python3` on `PATH`; without it, the options do not apply.
+
 ### OpenAI Codex
 
 ```bash
@@ -65,7 +108,7 @@ plugin folder that holds `skills/frontier-orchestration/`.
 python3 -I skills/frontier-orchestration/scripts/fo.py install
 ```
 
-The installer asks four questions. It writes the answers to
+The installer asks five questions. It writes the answers to
 `~/.config/frontier-orchestration/config.json`. It never writes a key to that file.
 
 1. **Decision engine.** TypeSafe Jev, OpenJev on this machine, OpenJev hosted on Codiv, or no
@@ -74,7 +117,9 @@ The installer asks four questions. It writes the answers to
    least one must be installed and signed in. The installer checks this and shows how to sign
    in.
 3. **Telemetry.** Yes or no. See [telemetry.md](telemetry.md).
-4. **Ledger folder.** The folder for lessons and runs. The default is
+4. **Review profile.** `frontier` (the default), `fast` or `cheap`. See
+   [cost.md](cost.md) for the knobs of each profile.
+5. **Ledger folder.** The folder for lessons and runs. The default is
    `~/.local/share/frontier-orchestration/ledger`. Give a full path that starts with `/` or `~`.
    The installer refuses a relative path, because it would depend on the folder you run the
    command from.
@@ -107,7 +152,17 @@ fo.py setup --jev typesafe --providers claude,codex,gemini --telemetry no
 | `--ledger PATH` | the ledger folder: a full path (starts with `/` or `~`) |
 | `--ledger-log PATH` | the ledger log file: a full path (starts with `/` or `~`) |
 | `--upgrade-clis` | `yes` or `no`: lets `fo.py refresh` update the vendor CLIs |
+| `--profile` | `cheap`, `fast` or `frontier` (the review profile; optional, not a question) |
+| `--max-rounds` | the round cap, `1` to `50`, or `default` for the profile's value (optional) |
+| `--fix-floor` | `blocker`, `high`, `medium`, `low`, or `default` for the profile's value (optional) |
 | `--non-interactive` | never prompt, also in a terminal |
+
+The three policy flags are never questions of `setup`: without them, `setup` does not exit 3 for
+them, and setup keeps the profile that is already set (`frontier` on a new install). The
+`/frontier-orchestration:setup` command offers one
+optional question for the profile after the required answers, and passes `--profile` only when
+the user picks one; `--max-rounds` and `--fix-floor` stay flags only. The setup summary prints the profile, the round cap and the fix floor.
+The installer asks one question for the profile.
 
 When an answer is missing, `setup` exits 3 and prints the questions. The agent asks the user each
 question. **The agent never answers for the user, above all the telemetry question.** Flag setup
@@ -255,14 +310,33 @@ fo.py config set ledger.path ~/Vault/learning/frontier-orchestration
 fo.py config set refresh.upgrade_clis true         # let refresh update agy, claude, codex
 fo.py config set providers.codex.enabled false     # turn a vendor off
 fo.py config set ledger.path ~/notes ledger.log null   # several keys in one call, checked together
+fo.py config set policy.profile cheap              # the review profile: cheap, fast or frontier
+fo.py config set policy.max_rounds 10              # the round cap, 1 to 50; null = the profile's value
+fo.py config set policy.fix_floor null             # blocker, high, medium, low; null = the profile's value
+fo.py config set policy.fix_order '["introduced","pre-existing"]'   # the order of the two origins in each triage list
+fo.py policy                                       # the policy in effect, and where it came from
 ```
 
-`config set` checks the whole config after the change. With two broken keys (for example a
+`fo.py config get` and `fo.py config show` print the defaults, the config file and these
+environment variables: `FO_JEV_BACKEND`, `FO_JEV_BASE_URL`, `FO_JEV_MODEL`, `FO_LEDGER`,
+`FO_LEDGER_LOG` and `FO_TELEMETRY` (off only). They do not show `FO_PROFILE` or the plugin
+options: `fo.py policy` shows the profile in effect and its source. To see the telemetry choice in the file, run
+`fo.py config get telemetry.enabled` without `FO_TELEMETRY` set.
+
+`config set` checks the whole config after the change. It refuses `null` for a whole section
+(for example `config set policy null`), because no command could read that file. With two broken keys (for example a
 relative `ledger.path` and a relative `ledger.log`), fix both in one call as above. Spaces around
 a path value are removed before it is checked, saved and used.
 
 Environment overrides: `FO_CONFIG`, `FO_JEV_BACKEND`, `FO_JEV_BASE_URL`, `FO_JEV_MODEL`,
-`FO_LEDGER`, `FO_LEDGER_LOG`, `FO_TELEMETRY`, `TYPESAFE_BASE_URL` (typesafe engine only),
+`FO_LEDGER`, `FO_LEDGER_LOG`, `FO_TELEMETRY`, `FO_PROFILE` (the review profile: `cheap`, `fast`
+or `frontier`; a `--profile` flag wins over it, and it wins over the config; any other value is a
+config error, but only for a command that reads the policy without `--profile`),
+`FO_PLUGIN_PROFILE`, `FO_PLUGIN_MAX_ROUNDS` and `FO_PLUGIN_FIX_FLOOR` (the Claude Code plugin
+options; the plugin's hook sets them for one session, see
+[Plugin options](#plugin-options-claude-code); `FO_PLUGIN_PROFILE` comes after `FO_PROFILE`, and
+the cap and the floor win over the config; a value that is not valid is a config error),
+`TYPESAFE_BASE_URL` (typesafe engine only),
 `DO_NOT_TRACK`, `FO_OPENJEV_URL` (where `fo.py install` looks for OpenJev on this machine, waits
 for it and saves it as `jev.base_url`; `https://`, or `http://` to `127.0.0.1`, `localhost` or
 `[::1]`, with a valid port and no user name; scheme and host may be in any case, but

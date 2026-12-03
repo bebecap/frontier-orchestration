@@ -74,10 +74,10 @@ fo doctor
 fo providers
 
 step "every --help"
-for cmd in install setup doctor providers refresh route jev eval ask lessons config telemetry version; do
+for cmd in install setup doctor providers refresh route plan policy triage jev eval ask review lessons config telemetry version; do
   fo "$cmd" --help > /dev/null
 done
-for sub in init recall add reinforce contradict retire run-new run-close lint; do
+for sub in init recall add reinforce contradict retire run-new run-time run-round run-close rounds lint; do
   fo lessons "$sub" --help > /dev/null
 done
 fo --help > /dev/null
@@ -89,7 +89,7 @@ step "installer under a pseudo-terminal, engine off"
 rm -f "$HOME/.config/frontier-orchestration/config.json"
 DRIVE=("$PY" -I "$ROOT/tests/e2e/drive_installer.py" --fo "$FO" --python "$PY" --timeout 120
        --answer 'Which decision engine=4' --answer 'Which providers=1,2,3' --answer 'Share anonymous=2'
-       --answer 'learning ledger=' --transcript "$WORK/install.log")
+       --answer 'review profile=' --answer 'learning ledger=' --transcript "$WORK/install.log")
 if [ "$(uname)" = Darwin ]; then
   script -q /dev/null "${DRIVE[@]}" < /dev/null | tee "$WORK/drive.txt"
 else

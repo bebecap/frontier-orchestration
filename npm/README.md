@@ -19,8 +19,8 @@ npx frontier-orchestration doctor --live
 Today you can try it from a local tarball. Run these commands in `npm/`:
 
 ```bash
-npm pack                                      # runs scripts/bundle.mjs, writes frontier-orchestration-0.1.0.tgz
-npx --package=./frontier-orchestration-0.1.0.tgz frontier-orchestration install --dry-run
+npm pack                                      # runs scripts/bundle.mjs, writes frontier-orchestration-0.2.0.tgz
+npx --package=./frontier-orchestration-0.2.0.tgz frontier-orchestration install --dry-run
 ```
 
 Or run the bin from a checkout, after you build the bundle:
@@ -332,7 +332,8 @@ It never touches your config (`~/.config/frontier-orchestration/`) or your ledge
 
 `scripts/bundle.mjs` copies the plugin layout from the repository root into `npm/bundle/`:
 `.claude-plugin/`, `.codex-plugin/`, `.agents/`, `.antigravity-plugin/`,
-`skills/frontier-orchestration/`, `commands/`, `assets/`, `LICENSE` and `PRIVACY.md`. It skips
+`skills/frontier-orchestration/`, `commands/`, `hooks/` (the Claude Code `SessionStart` hook of
+the plugin options), `assets/`, `LICENSE` and `PRIVACY.md`. It skips
 `__pycache__`, `*.pyc`, `tests` and `.DS_Store`. `assets/` is in the bundle because
 `.antigravity-plugin/plugin.json` names `assets/logo.svg`.
 

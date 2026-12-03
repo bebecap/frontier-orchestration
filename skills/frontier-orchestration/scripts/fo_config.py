@@ -2,7 +2,8 @@
 
 Resolution order for every value (first wins):
     1. command-line flags (handled by the caller)
-    2. environment variables (FO_*, plus DO_NOT_TRACK and TYPESAFE_BASE_URL)
+    2. environment variables (FO_*, plus DO_NOT_TRACK and TYPESAFE_BASE_URL; FO_PROFILE is read by
+       fo_policy.resolve, so a bad value fails only a command that uses the policy without --profile)
     3. the config file: $FO_CONFIG, else $XDG_CONFIG_HOME/frontier-orchestration/config.json,
        else ~/.config/frontier-orchestration/config.json
     4. the defaults below
@@ -19,8 +20,10 @@ import os
 import shlex
 import tempfile
 
+import fo_policy
+
 APP = "frontier-orchestration"
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 SCHEMA_VERSION = 1
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL_DIR = os.path.dirname(HERE)
@@ -138,6 +141,8 @@ DEFAULTS = {
         "enabled": None,
         "schema": None,
     },
+    # Review policy (fo_policy): a profile and the knobs that may override it. null = the profile's value.
+    "policy": {"profile": fo_policy.DEFAULT_PROFILE, "max_rounds": None, "fix_floor": None, "fix_order": None},
 }
 
 
@@ -261,6 +266,13 @@ ENGINE_SPECIFIC = ("base_url", "model", "api_key_env", "keychain_service", "api_
                    "allow_insecure_http")
 
 
+class Config(dict):
+    """What load() and effective() return: the merged config (a plain dict to every reader), and
+    `file`, the config file as it was read for it. fo_policy.resolve takes the profile's source
+    from `file`, so the profile, its source and the round cap all come from one read."""
+    file: dict = {}
+
+
 def load(path: str | None = None, with_env: bool = True) -> dict:
     return effective(read_file(path), with_env)
 
@@ -281,7 +293,9 @@ def effective(data: dict, with_env: bool = True) -> dict:
             for k in ENGINE_SPECIFIC:
                 cfg["jev"][k] = env_jev.get(k, DEFAULTS["jev"][k])
     validate(cfg)
-    return cfg
+    out = Config(cfg)
+    out.file = migrate(json.loads(json.dumps(data)))
+    return out
 
 
 def clean_path(value):
@@ -333,8 +347,15 @@ def validate_ledger(cfg: dict) -> None:
                 raise ConfigError(problem)
 
 
+def validate_policy(cfg: dict) -> None:
+    problem = fo_policy.section_problem(cfg.get("policy"))
+    if problem:
+        raise ConfigError(problem)
+
+
 def validate(cfg: dict) -> None:
     validate_ledger(cfg)
+    validate_policy(cfg)
     backend = cfg["jev"].get("backend")
     if backend not in JEV_BACKENDS and backend != "custom":
         raise ConfigError(f"jev.backend must be one of {', '.join(list(JEV_BACKENDS) + ['custom'])}, not {backend!r}")
@@ -445,8 +466,18 @@ def set_dotted(data: dict, key: str, value, check: bool = True) -> dict:
         cur = cur.setdefault(part, {})
     cur[parts[-1]] = value
     if check:
-        validate(deep_merge(DEFAULTS, data))
+        check_file(data)
     return data
+
+
+def check_file(data: dict) -> None:
+    """The checks a config file must pass before it is written: the section shapes that
+    read_file() checks (so `config set policy null` cannot write a file that no command can
+    read), then every value."""
+    problem = shape_problem(data)
+    if problem:
+        raise ConfigError(problem)
+    validate(deep_merge(DEFAULTS, data))
 
 
 def set_many(data: dict, pairs: list) -> dict:
@@ -456,7 +487,7 @@ def set_many(data: dict, pairs: list) -> dict:
     broken, a single-key set would fail on the key it did not change."""
     for key, value in pairs:
         set_dotted(data, key, value, check=False)
-    validate(deep_merge(DEFAULTS, data))
+    check_file(data)
     return data
 
 

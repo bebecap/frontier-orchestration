@@ -11,7 +11,7 @@ Both must be full paths (they start with `/` or `~`); a relative path is a confi
     README.md                   hub
     reviewer-priors.md          measured hit rates per model x artefact kind (fill by hand)
     lessons/fo-L###-<slug>.md   one lesson: rule, why, how to apply, evidence, counter-evidence
-    runs/fo-run-<id>.md         one run: routing, rounds table, retro answers, lessons touched
+    runs/fo-run-<id>.md         one run: routing, rounds (with cause) and timing tables, retro answers, lessons touched
     log.md                      newest-first activity log
 ```
 
@@ -27,7 +27,13 @@ fo.py lessons add --slug s --rule "<one imperative sentence>" --why "..." --kind
 fo.py lessons reinforce FO-L007 --run RUN --evidence "what happened" [--source PATH]
 fo.py lessons contradict FO-L007 --run RUN --evidence "what broke it" [--source PATH]
 fo.py lessons retire FO-L007 --reason "..."
+fo.py lessons run-time RUN --stage STAGE --seconds N [--note "..."]
+fo.py lessons run-round RUN --round N --reviewer ID --verdict approve|request_changes|no_verdict \
+                        --cause CAUSE [--findings N] [--held N] [--refuted N] \
+                        [--introduced N --preexisting N] [--fix-design yes|no] [--note "..."] [--replace] \
+                        [--over-cap "REASON"]
 fo.py lessons run-close RUN
+fo.py lessons rounds [--since YYYY-MM-DD] [--json]
 fo.py lessons lint
 ```
 
@@ -37,9 +43,192 @@ harness, release.
 - `recall` without `--tags` prints confirmed lessons, then disputed ones (flagged "re-check");
   `--all` adds candidates. With `--tags` it includes matching candidates.
 - `add` refuses a rule that looks like an existing one: reinforce that one instead.
+- `add` refuses a kind outside the list, also with `--force`: `--force` skips only the look-alike check.
+- Add lessons only with `add`. Do not write a lesson file by hand: a hand-written file skips the
+  checks of `add`, and `lint` reports a bad kind. `reinforce`, `contradict` and `retire` keep the
+  kind that a lesson has.
 - `--source` must be a durable path (the ledger or a repository), never a scratch folder.
 - Free text is folded to one line, so it cannot create a heading or a fake frontmatter key.
 - Every write is atomic under one folder lock.
+
+## Stage timing
+
+Purpose: find the slowest stage before you change the process. Without a number, speed work is a
+guess.
+
+`run-time` adds one row to the Timing table of a run note: the stage, the wall-clock seconds and
+an optional note. Stages: write, check, review, verify, fix, integrate, wait, other. Seconds is a
+number of 0 or more; one decimal is kept. A pipe in the note becomes `/`, so the table stays
+whole. A run note from before this table gets the Timing section when you add its first row.
+A closed run accepts rows too, as the other run writers do.
+
+`run-close` then prints the total, the seconds per stage from high to low, and the slowest stage.
+`lint` reports a timing row with an unknown stage or a seconds value that is not a number.
+
+```
+fo.py lessons run-time 2026-11-20-demo-cache --stage write --seconds 540
+fo.py lessons run-time 2026-11-20-demo-cache --stage review --seconds 1260 --note "2 rounds"
+fo.py lessons run-time 2026-11-20-demo-cache --stage verify --seconds 300
+fo.py lessons run-close 2026-11-20-demo-cache
+```
+
+```
+2026-11-20-demo-cache closed
+timing: 2100 s recorded
+  review     1260 s
+  write      540 s
+  verify     300 s
+slowest stage: review (1260 s, 60% of the recorded time)
+```
+
+## Round causes
+
+Purpose: count which review rounds were avoidable. A cause in free text cannot be counted, so
+each round has one cause from a closed list.
+
+`run-round` adds one row to the Rounds table of a run note: the round number, the reviewer (the
+exact model id), the verdict, the cause, today's date, and optional findings, held, refuted,
+introduced / pre-existing, fix design given and note. Call it once per reviewer, as the round
+ends. Several reviewers in one round are several rows with the same round number.
+
+Record round rows only with `run-round`. Do not add round rows by hand. To fill a cell later, or
+to fix a row, run `run-round` again with `--replace`: the values you give replace the cells of
+that reviewer's row in that round, and the other cells stay. A second row for the same round and
+reviewer without `--replace` is refused, so a retry cannot count twice.
+
+A round above the round cap (`fo.py policy`; default 6, from `FO_PROFILE`, a Claude Code plugin
+option or the `policy` section of the config) is refused with a `STOP:` message, and the round is not recorded. The cap
+counts review rounds, so a verification run (many checks of one run that only approve, with no fix
+between them) passes `--over-cap "verification checks, no fix"` above the cap. To record it,
+pass `--over-cap "REASON"`: the Note cell then starts with the marker `[fo:over-cap] REASON`. A
+`--replace` of such a row does not need the reason again. The reason stays in the Note on every
+later `--replace`, also when the cap is raised later; new `--note` text goes after it. Only
+`--over-cap` writes the marker, and only the marker counts as a reason: a `--note` must not start
+with `[fo:over-cap]`. Other text, such as a note `over cap: ...` written before the round cap
+existed, is no reason: a `--replace` of that row above the cap needs `--over-cap`. A refused
+round records nothing. A refused replacement records nothing; its check before the ledger lock
+may read the existing run note. A refusal under the ledger lock (also a `--replace` with no row
+to replace, or a second row) says "The round was not recorded.": the lock file or the activity
+log can exist by then. `lint`
+does not read the cap: an old note with rounds above the cap lints as before. `rounds` prints one
+more line, `over the round cap 6 (profile frontier): 1 run, 2 rounds`, and its JSON has
+`max_rounds`, `profile`, `runs_over_cap` and `rounds_over_cap`.
+
+The cause is what the round found:
+
+| Cause | When |
+|---|---|
+| `first_review` | round 1 of the run, even when it approves |
+| `fix_regression` | it found a new defect that the last fix made |
+| `incomplete_fix` | it found the same defect at the same place: the last fix was not complete |
+| `same_class` | it found the same defect class as an earlier round, at another place |
+| `original_defect` | it found a real defect in the original work that was missed before |
+| `old_debt` | it found a defect that was there before this change |
+| `refuted_only` | it found nothing real: every finding was refuted (0 held) |
+| `reviewer_disagreement` | an extra round only to settle a disagreement between reviewers |
+| `packet_error` | it found that the coordinator sent a wrong or incomplete packet |
+| `no_verdict` | this reviewer gave no verdict (failed, timeout, empty); verdict `no_verdict` only |
+| `final_approve` | every reviewer approved and no fix followed: the last round |
+| `other` | none of the above |
+
+Rules (`run-round` refuses a row that breaks one; `lint` reports a hand edit that breaks one):
+
+- The cause belongs to the round. Every row of a round has the same cause, also the row of a
+  reviewer that approves in a round that is not the last. `--replace` with a new cause changes
+  every row of the round.
+- When a round found more than one kind of defect, and one kind is not avoidable, use that one.
+- Round 1 is always `first_review`, and `first_review` is only for round 1.
+- A reviewer that gives no verdict gets a row with verdict `no_verdict` and cause `no_verdict`.
+  Run it again on the same commit with the same round number; that row gets the round cause.
+  Every other new review is a new round.
+- `final_approve`: every row of the round approves and no round follows it. When an approve
+  round finds defects that you then fix, use the cause of those defects.
+- `refuted_only`: no row of the round has a held finding.
+
+`--held` on a row is the number of that reviewer's findings that held (0 for a reviewer that
+found nothing), never the round total. Pass it on every approve row. The count stays per
+reviewer, whatever the verdict: triage can give a `fix now` item under `approve`, and the Held
+cell of that reviewer's row then shows the defects that it found. A clean fix round
+(`fo.py review --scope fix`), in which every reviewer approves and triage gives no `fix now`
+item, while a final full-scope round still follows, gets verdict `approve` and cause `other`,
+with each reviewer's own `--held`. `final_approve` is only for the round that closes the gate:
+`run-round` refuses every round after a `final_approve` round.
+
+Avoidable causes: `fix_regression`, `incomplete_fix`, `same_class`, `packet_error`, `no_verdict`.
+A round is avoidable when its cause is one of them. A round with only `no_verdict` rows has cause
+`no_verdict`.
+
+A bad verdict, cause, round or count stops the command before it writes anything. A run note
+from before these columns keeps its hand rows as they are: `run-round` adds the missing columns
+(`Cause`, `Date`, `Note`) at the end of the table header and never changes, drops or moves a
+hand row, except the one row that `--replace` names. A hand row with no cause counts as
+`unrecorded`. A hand row next to a `run-round` row of the same round and reviewer is not counted.
+
+`run-close` prints the rounds per cause and the avoidable shares. A share counts recorded rounds
+and rows only: a round with no cause could be avoidable or not, so it is in neither side, and
+the output says how many were left out. `lint` reports a row with an unknown cause, verdict or
+round, a bad date, a broken rule, two rows of one reviewer in one round, a round with two
+causes, and a round after a `final_approve` round. A run with round rows and no cause gets a
+hint, not an error: old notes stay valid.
+
+```
+fo.py lessons run-round 2026-11-20-demo-cache --round 1 --reviewer codex:gpt-6.1-sol \
+    --verdict request_changes --cause first_review --findings 3 --held 2 --refuted 1 \
+    --introduced 2 --preexisting 0 --fix-design yes
+fo.py lessons run-round 2026-11-20-demo-cache --round 2 --reviewer codex:gpt-6.1-sol \
+    --verdict request_changes --cause fix_regression --findings 1 --held 1 \
+    --introduced 1 --preexisting 0 --fix-design yes
+fo.py lessons run-round 2026-11-20-demo-cache --round 3 --reviewer codex:gpt-6.1-sol \
+    --verdict approve --cause final_approve --findings 0 --held 0
+fo.py lessons run-close 2026-11-20-demo-cache
+```
+
+```
+2026-11-20-demo-cache closed
+rounds: 3 (3 rows)
+  first_review           1
+  fix_regression         1
+  final_approve          1
+avoidable rounds: 1 of 3 recorded (33%)
+avoidable rows: 1 of 3 recorded (33%)
+rule: a round is avoidable when its cause is fix_regression, incomplete_fix, same_class, packet_error or no_verdict
+```
+
+For the week review, `rounds` reads every run note (no lock, no write). With `--since`, a round
+counts when the newest `Date` of its rows is that day or later. A round with no date (hand rows)
+counts by the date in its run id. So a run that started before the window still counts for the
+rounds it had in the window. `--json` prints the same counts as JSON, with
+`avoidable_round_share` and `avoidable_row_share` over the recorded rounds and rows.
+
+```
+fo.py lessons rounds --since 2026-11-13
+```
+
+```
+rounds since 2026-11-13: 3 run notes, 8 rounds, 12 rows
+rounds per cause:
+  first_review           2
+  fix_regression         1
+  same_class             1
+  final_approve          2
+  unrecorded             2
+avoidable rounds: 2 of 6 recorded (33%); 2 rounds with no cause not counted
+avoidable rows: 4 of 10 recorded (40%); 2 rows with no cause not counted
+rule: a round is avoidable when its cause is fix_regression, incomplete_fix, same_class, packet_error or no_verdict
+verdicts (recorded rows): approve 5, request_changes 4, no_verdict 1
+per reviewer (recorded rows):
+  codex:gpt-6.1-sol: 6 rows (2 avoidable); findings 7, held 6, refuted 1 (14%); approve 2, request_changes 4, no_verdict 0
+  gemini-3-pro: 4 rows (2 avoidable); findings 1, held 0, refuted 1 (100%); approve 3, request_changes 0, no_verdict 1
+runs with the most rounds:
+  3  2026-11-18-demo-new (1 avoidable)
+  3  2026-11-20-demo-cache (1 avoidable)
+  2  2026-11-19-demo-old (0 avoidable)
+```
+
+The refuted share is refuted / (held + refuted). Rows with no count add 0.
+
+Telemetry: schema 5 has no field for a round or a cause, and its `subcommand` list does not have
+`run-round` or `rounds`. Their `fo_lessons` event has no `subcommand`. Nothing about a round is sent.
 
 ## Status (computed; never hand-edit it)
 

@@ -27,6 +27,7 @@ import urllib.request
 import fo_config
 import fo_jev
 import fo_lessons
+import fo_policy
 import fo_providers
 import fo_telemetry
 import fo_tui as ui
@@ -646,6 +647,14 @@ def _ledger_problem(path: str):
 
 # ---------- flow ----------
 
+# The review profile select: the default first, then the cheaper ones. One line per profile.
+PROFILE_CHOICES = ("frontier", "fast", "cheap")
+PROFILE_HINTS = {
+    "frontier": "any model tier, 2 reviewers, up to 6 rounds (default)",
+    "fast": "low effort, shorter reviewer timeout, up to 3 rounds",
+    "cheap": "mid tier for low stakes, 1 reviewer below 0.80 stakes, up to 3 rounds",
+}
+
 def run_installer() -> int:
     answers: dict = {}
     data = fo_config.read_file()
@@ -658,6 +667,11 @@ def run_installer() -> int:
             ui.warn(f"{openjev_url_problem(raw)}. It is ignored: the installer looks for OpenJev at {OPENJEV_URL}.")
         if os.environ.get("FO_LEDGER") or os.environ.get("FO_LEDGER_LOG"):
             ui.warn("FO_LEDGER / FO_LEDGER_LOG are set in this shell and override the ledger folder you choose here.")
+        if os.environ.get("FO_PROFILE", "").strip():
+            ui.warn("FO_PROFILE is set in this shell and overrides the profile you choose here.")
+        elif fo_policy.plugin_value(os.environ, "profile") is not None:  # only the layer that wins: FO_PROFILE masks it
+            ui.warn("A Claude Code plugin option (FO_PLUGIN_PROFILE) is set in this session and overrides "
+                    "the profile you choose here.")
         while True:
             try:
                 jev = choose_engine(answers)
@@ -666,11 +680,16 @@ def run_installer() -> int:
                 continue
         providers = choose_providers(answers)
         ui.note("Anonymous usage counts", [
-            "Sends: command name, skill version, OS, outcome, counts.",
-            "Never: prompts, code, file paths, model output, keys, any persistent id.",
+            *fo_telemetry.CONSENT_LINES,
             f"Details: references/privacy.md. Turn off any time: {fo_config.cli()} telemetry off"])
         telemetry = ui.confirm("Share anonymous usage counts?", default=False)
-        default_ledger = fo_config.ledger_paths(fo_config.load())[0]
+        stored = ((data.get("policy") or {}).get("profile")) or fo_policy.DEFAULT_PROFILE
+        options = [(p, p, PROFILE_HINTS[p]) for p in PROFILE_CHOICES]
+        profile = ui.select("Which review profile should this skill use?", options,
+                            initial=PROFILE_CHOICES.index(stored) if stored in PROFILE_CHOICES else 0)
+        # From the config that already holds the selected profile: it replaces a bad stored one.
+        selected = {**data, "policy": {**(data.get("policy") or {}), "profile": profile}}
+        default_ledger = fo_config.ledger_paths(fo_config.effective(selected))[0]
         # One normal form (no surrounding spaces) for the check, the saved value and the folder.
         ledger = os.path.expanduser(fo_config.clean_path(ui.text("Where should the learning ledger live?",
                                                                  default=ui.short_path(default_ledger),
@@ -690,6 +709,7 @@ def run_installer() -> int:
     data["telemetry"] = {"enabled": telemetry, "schema": fo_telemetry.SCHEMA_VERSION}
     if ledger and ledger != default_ledger:
         data.setdefault("ledger", {})["path"] = ledger
+    data["policy"] = {**(data.get("policy") or {}), "profile": profile}
     fo_config.validate(fo_config.deep_merge(fo_config.DEFAULTS, data))  # the file itself must be valid
     # The config as it will load (file plus FO_* environment), so the ledger set up here is the
     # same one every later command uses. Set it up BEFORE the config is replaced: a failure here
@@ -710,11 +730,9 @@ def run_installer() -> int:
                       f"Decision engine: {js['label']}",
                       f"Providers: {', '.join(fo_providers.LABELS[v] for v in answers['providers'])}",
                       f"Telemetry: {'on' if telemetry else 'off'}",
+                      f"Profile: {profile}",
                       f"Ledger: {ui.short_path(root)}"])
     resolved = fo_providers.resolve(cfg)
-    fo_telemetry.record("setup", {"ok": True, "mode": "interactive", "jev_backend": js["backend"],
-                                  "host": fo_providers.detect_host(),
-                                  **{f"via_{v}": (r["via"] or "none") if r["enabled"] else "none"
-                                     for v, r in resolved.items()}}, cfg)
+    fo_telemetry.record_setup(fo_telemetry.setup_props(cfg, resolved), cfg)  # only when the values changed
     ui.outro("Done. Next: " + ui.cyan(f"{fo_config.cli()} doctor --live"))
     return 0

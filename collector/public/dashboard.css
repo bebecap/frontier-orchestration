@@ -122,9 +122,18 @@ tr.saturated td { color: var(--critical); font-weight: 600; }
 .flag { display: inline-block; font-size: 0.75rem; font-weight: 600; color: var(--critical);
   border: 1px solid var(--critical); border-radius: 4px; padding: 0 4px; }
 
+/* By command: share tiles (as many columns as fit) and one card per event. */
+.tiles.shares { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin-top: 8px; }
+.tiles.shares .hero { font-size: 1.3rem; }
+.tiles.shares .small { min-height: 1.2em; overflow-wrap: anywhere; }
+#by-event .card h3 { font-size: 0.95rem; margin: 0 0 8px; overflow-wrap: anywhere; }
+#by-event .card table + table, #by-event .card div + div { margin-top: 10px; }
+
 @media (max-width: 480px) {
   .tiles { grid-template-columns: 1fr 1fr; }
   .tiles .tile:first-child { grid-column: 1 / -1; }
+  .tiles.shares { grid-template-columns: 1fr 1fr; }
+  .tiles.shares .tile:first-child { grid-column: auto; }
   .hero { font-size: 1.35rem; }
   .fields { grid-template-columns: 1fr; }
   .row.between { gap: 12px; }

@@ -3,6 +3,10 @@
 // like to the same function, and a Firewall rule that matches the exact path does not cover them.
 import { test, mock, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import schemaV4 from "../schema.json" with { type: "json" };
+import schemaV5 from "../schema-v5.json" with { type: "json" };
+import versionsFile from "../versions.json" with { type: "json" };
 
 assert.equal(typeof mock.module, "function",
   "run with: node --test --experimental-test-module-mocks (node >= 22.3)");
@@ -98,4 +102,31 @@ test("the exact paths still work, with or without a query string", async () => {
   assert.equal((await get(stats, "/api/stats")).status, 401);
   assert.equal((await get(prune, "/api/prune", CRON)).status, 200);
   assert.equal((await get(prune, "/api/prune")).status, 401);
+});
+
+// The same full pins as tests/test_collector_schema.py. A schema file is immutable: a changed
+// allowlist is a new schema-v<N>.json with a new pin, never an edit of a pinned file.
+const PINS = {
+  4: "d87f730eaeb6d488f07a26c0ac379c2a8acc29abf2444e35ac9a6b3ccce0726d",
+  5: "bf74b4fd1032bead013dd612be42f42c1566b105d985c6608ed9e62ce1f1d396",
+};
+
+test("GET /api/e banner lists both digests, the v4 last day and the version list", async () => {
+  const sha = (o) => createHash("sha256").update(JSON.stringify(o), "utf8").digest("hex");
+  assert.equal(sha(schemaV4), PINS[4], "collector/schema.json changed");
+  assert.equal(sha(schemaV5), PINS[5], "collector/schema-v5.json changed");
+  const { digest } = await import("../api/_schema.js");
+  assert.equal(digest(4), PINS[4].slice(0, 16));
+  assert.equal(digest(5), PINS[5].slice(0, 16));
+  const res = await get(e, "/api/e");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/plain");
+  const text = await res.text();
+  assert.equal(text, "frontier-orchestration telemetry collector. POST only. Accepts schema " +
+    `4 (sha256:${PINS[4].slice(0, 16)}), 5 (sha256:${PINS[5].slice(0, 16)}). Schema 4 until 2027-05-31. ` +
+    `fo_version list: ${versionsFile.versions.join(", ")}. See PRIVACY.md.\n`);
+  // The text of the design, word for word, for the version list that merge A ships.
+  if (versionsFile.versions.join() === "0.1.0,0.1.1,0.2.0") {
+    assert.equal(text, "frontier-orchestration telemetry collector. POST only. Accepts schema 4 (sha256:d87f730eaeb6d488), 5 (sha256:bf74b4fd1032bead). Schema 4 until 2027-05-31. fo_version list: 0.1.0, 0.1.1, 0.2.0. See PRIVACY.md.\n");
+  }
 });

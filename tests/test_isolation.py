@@ -55,7 +55,7 @@ class OpenJevAddress(unittest.TestCase):
                 os.makedirs(os.path.join(iso.home, "bin"))
                 signed_in_clis(os.path.join(iso.home, "bin"))
                 # engine 2 = OpenJev: it answers, so no "not running" question; providers 2; telemetry no
-                p = install(iso.home, ["2", "2", "2", ""], FO_OPENJEV_URL=url)
+                p = install(iso.home, ["2", "2", "2", "", ""], FO_OPENJEV_URL=url)
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                 self.assertIn(f"OpenJev answers at {url}", p.stdout)
                 self.assertEqual(read_json(config_file(iso.home))["jev"], {"backend": "openjev", "base_url": url})
@@ -72,7 +72,7 @@ class OpenJevAddress(unittest.TestCase):
                               PATH=os.path.join(iso.home, "bin") + ":/usr/bin:/bin")
             out = io.StringIO()
             with mock.patch.object(fo_install, "openjev_models", lambda url=None: []), \
-                    mock.patch("sys.stdin", io.StringIO("4\n2\n2\n\n")), mock.patch("sys.stdout", out):
+                    mock.patch("sys.stdin", io.StringIO("4\n2\n2\n\n\n")), mock.patch("sys.stdout", out):
                 code = fo_install.run_installer()
             self.assertEqual(code, 0, out.getvalue())
             self.assertIn("FO_OPENJEV_URL must be https://, or http:// to 127.0.0.1, localhost or [::1]", out.getvalue())
@@ -85,8 +85,8 @@ class LedgerPathMustBeFull(unittest.TestCase):
             os.makedirs(os.path.join(iso.home, "bin"))
             signed_in_clis(os.path.join(iso.home, "bin"))
             before = sorted(os.listdir(iso.home))
-            # engine none; Codex; telemetry no; ledger "2" (refused), then a full path
-            p = install(iso.home, ["4", "2", "2", "2", "~/led"])
+            # engine none; Codex; telemetry no; profile default; ledger "2" (refused), then a full path
+            p = install(iso.home, ["4", "2", "2", "", "2", "~/led"])
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertIn("The ledger folder must be a full path that starts with / or ~, not '2'", p.stdout)
             self.assertFalse(os.path.exists(os.path.join(iso.home, "2")), "a relative answer made a folder")

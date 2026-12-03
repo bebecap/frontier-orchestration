@@ -38,6 +38,14 @@ library.
 From a terminal, use `claude plugin marketplace add ...` and `claude plugin install ...` with
 the same arguments. Then run `/frontier-orchestration:setup` in a session.
 
+Plugin options: in Claude Code, open `/plugin`, then **Installed**, then frontier-orchestration,
+then **Configure options**. You can set the review profile, the round cap and the fix floor. A
+value applies from the next session and wins over the config. The plugin needs Claude Code
+2.1.271 or later (its manifest has pickers; an older Claude Code does not load the plugin), and
+`claude plugin configure` needs 2.1.285 or later. The options work only in
+Claude Code sessions with the plugin enabled. A plain terminal and other hosts use
+`fo.py config` and `FO_PROFILE`. See [docs/install.md](docs/install.md#plugin-options-claude-code).
+
 **Any agent that reads `SKILL.md`** ([skills.sh](https://skills.sh)):
 
 ```bash
@@ -110,10 +118,13 @@ which model should review it." The agent runs `fo.py route` and returns one deci
 | Part | What it does | When to use it |
 |---|---|---|
 | [`SKILL.md`](skills/frontier-orchestration/SKILL.md) | the rules an agent follows: discovery, routing, the gate, review, the learning loop | loaded by the host when a task is high-stakes or spans many files |
-| `fo.py route` | picks a model for each task and gates the pick | before you give tasks in a pipeline to models |
+| `fo.py route` | picks a model for each task and gates the pick; gives each decision a review tier and an effort level | before you give tasks in a pipeline to models |
+| `fo.py plan` | checks a task graph with no network and prints the waves of tasks that can run at the same time | before you run several writer tasks in parallel |
 | `fo.py ask` | one read-only ask through another vendor's own CLI ([providers](docs/providers.md)) | a second opinion or an adversarial review |
+| `fo.py review` | 1 to 4 blind read-only reviewers on the same prompt, all at the same time | a ship gate that needs two or more reviewers |
+| `fo.py policy`, `triage` | print the review profile, the round cap and the fix floor; sort labelled reviewer findings into `fix now`, `owner decision` and `deferred` | once before a review loop; after each review round |
 | `fo.py eval` | measures a decision engine on fixed datasets | before you trust a new engine, model id or OpenJev build |
-| `fo.py lessons` | a learning ledger of lessons and runs | recall before a run; record after it |
+| `fo.py lessons` | a learning ledger of lessons, runs and the time per stage | recall before a run; record after it |
 | `fo.py doctor`, `refresh` | checks config, keys and sign-in; lists the models each CLI offers today | first use, and after a CLI update |
 | `/frontier-orchestration:setup` | asks the setup questions in Claude Code | first use in Claude Code |
 
@@ -171,11 +182,49 @@ Method, metrics and datasets: [docs/eval.md](docs/eval.md). Cost evidence:
 1. `FO doctor`. If there is no config: `FO setup --non-interactive`. Exit 3 prints questions.
    Ask the user each one. Never answer for the user, above all the telemetry question.
 2. `FO doctor --live`, then `FO refresh`, then `FO lessons recall --tags <kind>,<project>`.
-3. `FO route --check tasks.json`, then `FO route tasks.json --json`. Act, escalate or stop.
-4. `FO ask codex --prompt-file packet.md --cwd <repo>`. Only status `ok` is a verdict.
-5. Record the run: `FO lessons run-new ...`, then `run-close` and `lint`.
+3. For several tasks with `depends_on` and `writes`: `FO plan tasks.json`. Run one wave at a
+   time, one worktree per writer task.
+4. Set the profile once, before the route: `FO config set policy.profile P`, or
+   `export FO_PROFILE=P` for the session. In a Claude Code session, a profile set in the /plugin
+   menu wins over the config (not over `FO_PROFILE`); `FO policy` shows the profile in effect and
+   its source. Keep that one profile for route, review, triage and
+   run-round, and do not pass `--profile` to a command inside the loop. To change the profile,
+   route again. Then `FO route --check tasks.json`, then `FO route tasks.json --json`. Act,
+   escalate or stop. Follow the `review` and `effort` fields of each decision.
+5. Open the run note first: `FO lessons run-new --id RUN --project <slug> --artefact code --title <title>`.
+   Run every review of the loop with `FO review`, also with one reviewer, so that each reviewer
+   gets the label block.
+   List as many reviewers as the `reviewers` field of the decision says (or `FO policy`). For two
+   reviewers and a Claude producer, use
+   `FO review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra --prompt-file packet.md --cwd <repo> --round N`;
+   for one, list one reviewer. `FO ask` is for a second opinion outside the loop: `FO triage`
+   needs an answer written under the label block. Only status `ok` is a verdict. Then
+   `FO triage <answer files> --round N`: fix only the `fix now` list, give the `owner decision`
+   list to the owner, and write the `deferred` list into the run note. Right after triage, record
+   each reviewer's row with
+   `FO lessons run-round RUN --round N --reviewer <id> --verdict <verdict> --cause <cause> --held <count>`,
+   before the next review. Pass `--held` on every approve row: `--held` on a row is the number
+   of that reviewer's findings that held (0 for a reviewer that found nothing), never the round
+   total. Stop at the round cap (`FO policy`): it counts review rounds. The design pass on the
+   spec is optional, and only for a change that touches a safety rule or a route with reviewers;
+   it does not apply to a route that gives `review=tests`. When you do one, do it before the
+   build and triage it. Round 1 has the full scope. After each fix, at most one round can be a
+   fix round with `--scope fix` and one different-vendor reviewer. The fix-scoped round is
+   optional: skip it and go to the full-scope round when the fix adds a mechanism (a new parse,
+   fallback, lock, cache or flag) or touches a safety rule that the packet names. After the fix
+   round, or instead of it, the next review is a full-scope round. When a full-scope round after
+   a fix still gives `fix now` items: one more fix and one more full-scope round at most, then the
+   STOP choices (the loop budget: SKILL.md section 8). Start a `--scope fix` round only while N is
+   below the cap: round N equal to the cap is a full-scope round, with the reviewer count of the
+   route. Known residue that the owner accepted goes in `--residue FILE`. The gate closes when
+   every reviewer of that round approves the same commit, in a full-scope round. A fix round
+   never closes the gate: before ship, one final full-scope round on the final commit closes it
+   (SKILL.md section 8).
+6. Record the stages: `FO lessons run-time RUN --stage <stage> --seconds N` per stage, then
+   `run-close` and `lint`. Over a week: `FO lessons rounds --since <date>`.
 
-Exit codes: 0 ok; 1 failure; 2 `route` REJECT (or an `eval` error); 3 `setup` needs answers.
+Exit codes: 0 ok; 1 failure (also a `plan` refusal); 2 `route` REJECT (or an `eval` error); 3
+`setup` needs answers (or `ask` cannot use its `--out` path; no CLI starts). `review` exits 0 only when every reviewer has status `ok`.
 Full rules: [SKILL.md](skills/frontier-orchestration/SKILL.md). Repository map: [llms.txt](llms.txt).
 
 ## Update and uninstall
@@ -196,9 +245,11 @@ and fixes: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Privacy and telemetry
 
-Telemetry is off unless you opt in. When on, each command sends one anonymous event, and the
-collector keeps only daily counters. It never sends prompts, paths or output. `DO_NOT_TRACK=1`
-turns it off. See [docs/telemetry.md](docs/telemetry.md) and [PRIVACY.md](PRIVACY.md). Keys are
+Telemetry is off unless you opt in. When on, the commands that do work (install, setup, doctor,
+providers, refresh, route, plan, review, jev ping, lessons, ask) send at most one anonymous event per run, and every
+value in it comes from a closed list. A command that stops on bad input sends nothing. The
+collector keeps only daily and weekly counters. It never sends prompts, paths or output, and it
+sends a count above 2 only as a range. `DO_NOT_TRACK=1` turns it off. See [docs/telemetry.md](docs/telemetry.md) and [PRIVACY.md](PRIVACY.md). Keys are
 never written to the config. Report a security problem privately: [SECURITY.md](SECURITY.md).
 
 ## Contributing

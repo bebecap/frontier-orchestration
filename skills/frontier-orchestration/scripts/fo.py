@@ -5,10 +5,12 @@
     fo.py setup        [--jev typesafe|openjev|codiv|custom|off] [--jev-url URL] [--jev-model ID]
                        [--providers claude,codex,gemini] [--ledger PATH] [--ledger-log PATH]
                        [--telemetry yes|no] [--upgrade-clis yes|no]
+                       [--profile cheap|fast|frontier] [--max-rounds N|default] [--fix-floor F|default]
     fo.py doctor       [--live]           check config, keys, providers, ledger, telemetry
     fo.py providers    [--json]           how to reach each vendor from this host, read-only
     fo.py refresh      [--wait] [--upgrade] [--json] [--ttl-hours N]
-    fo.py route        tasks.json | --demo | --check [tasks.json]  [--json]
+    fo.py route        tasks.json | --demo | --check [tasks.json]  [--profile P] [--json]
+    fo.py plan         tasks.json [--json]  check the task graph and print the waves that can run together
     fo.py jev ping                        one tiny call to the configured Jev backend
     fo.py eval         [sanity|routing|all] [--backend B] [--repeat N] [--json] [--out PATH]
                        [--min-sanity 0.9] [--min-routing X]
@@ -16,12 +18,22 @@
     fo.py ask          <claude|codex|gemini> [--prompt-file F | --prompt TEXT] [--model M]
                        [--effort E] [--cwd DIR] [--out FILE] [--timeout S] [--json]
                                           one read-only ask through that vendor's own CLI
-    fo.py lessons      <init|recall|add|reinforce|contradict|retire|run-new|run-close|lint> ...
+    fo.py review       --reviewers LIST [--prompt-file F | --prompt TEXT] [--cwd DIR] [--effort E]
+                       [--timeout S] [--out-dir DIR] [--profile P] [--round N] [--over-cap REASON]
+                       [--scope full|fix] [--residue FILE] [--labels | --no-labels] [--json]
+                                          1 to 4 blind read-only reviewers at the same time
+    fo.py policy       [--profile P] [--json]
+                                          the review policy in effect: profile, round cap, fix floor
+    fo.py triage       FILE [FILE ...] [--round N] [--profile P] [--json]
+                                          sort labelled reviewer findings: fix now, owner decision, deferred
+    fo.py lessons      <init|recall|add|reinforce|contradict|retire|run-new|run-time|run-round|run-close|
+                        rounds|lint> ...
     fo.py config       <show|path|get KEY|set KEY VALUE>
     fo.py telemetry    <status|on|off|log>
     fo.py version
 
-Exit codes: 0 ok, 1 failure, 2 a route pick was REJECTED (not an allowed candidate), 3 setup needs answers.
+Exit codes: 0 ok, 1 failure, 2 a route pick was REJECTED (not an allowed candidate), 3 setup needs answers
+or an ask --out path that cannot be used.
 """
 
 from __future__ import annotations
@@ -38,11 +50,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:  # -I drops the script dir; add only this plugin's own folder
     sys.path.insert(0, HERE)
 
+import fo_args  # noqa: E402
 import fo_config  # noqa: E402
+import fo_graph  # noqa: E402
 import fo_jev  # noqa: E402
 import fo_lessons  # noqa: E402
+import fo_policy  # noqa: E402
 import fo_providers  # noqa: E402
 import fo_refresh  # noqa: E402
+import fo_review  # noqa: E402
 import fo_route  # noqa: E402
 import fo_telemetry  # noqa: E402
 
@@ -92,6 +108,9 @@ write the config from flags; prints the questions that still need answers (exit 
   --ledger PATH             the learning ledger folder
   --ledger-log PATH         the ledger activity log file
   --upgrade-clis yes|no     let fo.py refresh update the vendor CLIs
+  --profile P               cheap|fast|frontier: the review profile (optional; not a question)
+  --max-rounds N            the round cap, 1 to 50, or default for the profile's value (optional)
+  --fix-floor F             blocker|high|medium|low, or default for the profile's value (optional)
   --non-interactive         never ask in the terminal; print the missing questions
   -h, --help                show this help and exit""",
     "doctor": """usage: fo.py doctor [--live]
@@ -104,6 +123,7 @@ how to reach each vendor from this host, read-only
   -h, --help                show this help and exit""",
     "ask": """usage: fo.py ask <claude|codex|gemini> [flags]
 one read-only ask through that vendor's own CLI (prompt from stdin when no prompt flag)
+exit 0 when the status is ok; 3 when the --out path cannot be used (no CLI starts); else 1
   --prompt-file F           read the prompt from file F
   --prompt TEXT             the prompt text
   --model M                 the model id
@@ -113,7 +133,36 @@ one read-only ask through that vendor's own CLI (prompt from stdin when no promp
   --timeout S               stop the CLI after S seconds (default 1800)
   --json                    print the result as JSON
   -h, --help                show this help and exit""",
-    "route": """usage: fo.py route <tasks.json | --demo | --check [tasks.json]> [--json]
+    "review": """usage: fo.py review --reviewers LIST [flags]
+send the same prompt to 1 to 4 blind reviewers at the same time and wait for all of them
+(prompt from stdin when no prompt flag); each reviewer is one read-only fo.py ask
+exit 0 only when every reviewer has status ok; else exit 1 (also when --round is above the
+round cap and --over-cap is not given: no reviewer starts)
+a reviewer of the producer's own vendor does not count as the independent review
+  --reviewers LIST          comma list of vendor or vendor:model, for example
+                            codex:gpt-6.1-sol,gemini (vendors: claude, codex, gemini)
+  --prompt-file F           read the prompt from file F
+  --prompt TEXT             the prompt text
+  --effort E                the reasoning effort for every reviewer
+  --cwd DIR                 the folder each CLI runs in
+  --out-dir DIR             write one answer file per reviewer to DIR
+                            (default: the private asks folder in the state folder)
+  --timeout S               stop each CLI after S seconds (default: the profile's review timeout)
+  --profile P               cheap|fast|frontier (default: FO_PROFILE, then the plugin option, then
+                            the config, then frontier);
+                            sets the default timeout and effort; it never drops a listed reviewer;
+                            for a one-off call: a loop sets the profile once (config or FO_PROFILE)
+  --round N                 the round number, 1 to 9999; checked against the round cap
+  --over-cap REASON         go on with a round above the round cap; REASON is required text
+  --scope full|fix          full (default): review the whole change; fix: add a block that
+                            limits the review to the fix diff and the closure list in the packet
+  --residue FILE            add the text of FILE (UTF-8, at most 8192 bytes) as a block of
+                            known residue that is out of scope
+  --labels                  add the severity scale and the finding label block (default)
+  --no-labels               send the prompt unchanged (not with --residue or --scope fix)
+  --json                    print the result as JSON
+  -h, --help                show this help and exit""",
+    "route": """usage: fo.py route <tasks.json | --demo | --check [tasks.json]> [--profile P] [--json]
 pick a model for each task
 exit 1 when the route fails and gives no decision (for example, the independence rule leaves
 no candidate); exit 2 when it gives a REJECT decision (the judge picked a model that is not an
@@ -121,7 +170,45 @@ allowed candidate); else exit 0
   tasks.json                the task file to route
   --demo                    route the built-in demo tasks
   --check [tasks.json]      check the roster and the task file; no routing
+  --profile P               cheap|fast|frontier: cap the model tier and the effort after the
+                            independence filter (default: FO_PROFILE, then the plugin option, then
+                            the config, then frontier);
+                            for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --json                    print the decisions as JSON
+  -h, --help                show this help and exit""",
+    "policy": """usage: fo.py policy [--profile P] [--json]
+print the review policy in effect: the profile and where it came from (flag, env, plugin
+option, config or default), every knob, the round cap, the fix floor and the fix order; read only, no network
+exit 0; exit 1 on a bad flag or a config error
+  --profile P               cheap|fast|frontier: show this profile instead of the one in effect
+  --json                    print the policy as JSON
+  -h, --help                show this help and exit""",
+    "triage": """usage: fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]
+read 1 to 16 reviewer answer files and parse only their exact label lines (the lines of
+str.splitlines()), after only the white space at the ends of a line is removed (fo.py review
+--labels asks for them; fo.py ask does not, so review with fo.py review, also with one reviewer):
+  FINDING | blocker|high|medium|low | introduced|pre-existing | <file>:<digits> | <title>
+  VERDICT | approve      or      VERDICT | request_changes
+merge the same file:line and origin, and print three lists: fix now, owner decision (pre-existing
+blocker or high) and deferred. A pre-existing finding is never in fix now. Fails closed: any other
+line with FINDING or VERDICT in upper case is label-like (also in Markdown: a table, a list
+marker, bold, a quote); an answer with label-like lines gives one unlabelled fix now item and the
+verdict request_changes. An answer with the verdict request_changes (also one with no exact
+VERDICT line) always gives at least one fix now item. Prose is never parsed; read only, no network
+exit 0 when every file was read; else exit 1
+  FILE                      a reviewer answer file (the reviewer label is its name without .md)
+  --round N                 the round number: on the round cap the fix floor is at least high
+  --profile P               cheap|fast|frontier (default: FO_PROFILE, then the plugin option, then
+                            the config, then frontier);
+                            for a one-off call: a loop sets the profile once (config or FO_PROFILE)
+  --json                    print the lists as JSON
+  -h, --help                show this help and exit""",
+    "plan": """usage: fo.py plan <tasks.json> [--json]
+check the task graph (kind, depends_on, writes, verify, heavy) and print it as waves
+a wave holds tasks that can run at the same time; this runs nothing and measures no speed gain
+exit 1 when the file has a problem or no file is given; else exit 0
+  tasks.json                the task file to plan
+  --json                    print the waves, the summary and the tasks as JSON
   -h, --help                show this help and exit""",
     "eval": """usage: fo.py eval [sanity|routing|all] [flags]
 measure the decision engine (exit 0 pass, 1 fail, 2 error)
@@ -159,8 +246,17 @@ print the last model snapshot; start one background refresh when it is stale
   contradict ID --run RUN --evidence E [--source PATH] [--unretire]
   retire     ID --reason R [--run RUN]
   run-new    --id YYYY-MM-DD-project-slug-name --project SLUG --artefact KIND --title T
+  run-time   RUN --stage STAGE --seconds N [--note TEXT]
+  run-round  RUN --round N --reviewer ID --verdict approve|request_changes|no_verdict
+             --cause CAUSE [--findings N] [--held N] [--refuted N]
+             [--introduced N --preexisting N] [--fix-design yes|no] [--note TEXT] [--replace]
+             [--over-cap REASON]   a round above the round cap needs --over-cap (fo.py policy)
   run-close  RUN
+  rounds     [--since YYYY-MM-DD] [--json]   rounds per cause, verdicts and reviewers (read only)
   lint                      check every note in the ledger
+  causes: first_review, fix_regression, incomplete_fix, same_class, original_defect, old_debt,
+          refuted_only, reviewer_disagreement, packet_error, no_verdict, final_approve, other
+  `fo.py lessons <command> --help` shows one command, with its rules and an example
   -h, --help                show this help and exit""",
     "telemetry": """usage: fo.py telemetry <status|on|off|log [N]>
   status                    print whether telemetry is on, and why (default)
@@ -180,10 +276,6 @@ def wants_help(args: list) -> bool:
     return "-h" in head or "--help" in head
 
 
-def via_props(resolved: dict) -> dict:
-    return {f"via_{v}": (r["via"] or "none") if r["enabled"] else "none" for v, r in resolved.items()}
-
-
 # ---------- setup ----------
 
 SETUP_QUESTIONS = [
@@ -195,7 +287,8 @@ SETUP_QUESTIONS = [
     {"key": "--providers", "question": "Which providers' models may this skill use (Claude, Codex, Antigravity)?",
      "options": {"claude,codex,gemini": "all three (recommended when installed)",
                  "claude,codex": "Claude and Codex only", "claude": "Claude only (no independent review)"}},
-    {"key": "--telemetry", "question": "Send anonymous usage counts (command, version, OS, outcome; never prompts, paths or output)?",
+    {"key": "--telemetry", "question": "Send anonymous usage counts? " + " ".join(fo_telemetry.CONSENT_LINES)
+     + " Details: PRIVACY.md (references/privacy.md in the skill folder).",
      "options": {"yes": f"help improve the skill; turn off any time with `{fo_config.cli()} telemetry off`",
                  "no": "send nothing"}},
 ]
@@ -221,11 +314,74 @@ def key_instructions(js: dict) -> list:
     return lines
 
 
+SETUP_VALUE_FLAGS = ("--jev", "--jev-url", "--jev-model", "--providers", "--ledger", "--ledger-log", "--telemetry",
+                     "--upgrade-clis", "--profile", "--max-rounds", "--fix-floor")
+
+
+def setup_policy_flags(opts: dict) -> dict:
+    """The optional policy flags of setup, checked before anything is asked or written. They are
+    not questions: a missing flag never adds a question and never makes setup exit 3."""
+    out = {}
+    if opts.get("--profile") is not None:
+        out["profile"] = opts["--profile"]
+    raw = opts.get("--max-rounds")
+    if raw is not None:
+        n = fo_lessons.parse_whole(raw, 1, fo_policy.MAX_ROUNDS_LIMIT)
+        if raw.strip().lower() != "default" and n is None:
+            raise SystemExit(f"--max-rounds must be a whole number from 1 to {fo_policy.MAX_ROUNDS_LIMIT}, or default")
+        out["max_rounds"] = n
+    floor = opts.get("--fix-floor")
+    if floor is not None:
+        if floor.strip().lower() != "default" and floor not in fo_policy.SEVERITIES:
+            raise SystemExit("--fix-floor must be blocker, high, medium or low, or default")
+        out["fix_floor"] = None if floor.strip().lower() == "default" else floor
+    return out
+
+
+def print_setup_policy(cfg, opts: dict) -> None:
+    """The policy lines of the setup summary, after the config is written. With no FO_PLUGIN_*
+    variable in the environment: the one line as before the plugin options (the --profile flag
+    counts). Else the values that later commands use (no flag), and one note line that names each
+    value just saved that a higher layer (FO_PROFILE or a plugin option) wins over. Never an error."""
+    if not any(name in os.environ for name in fo_policy.PLUGIN_ENV.values()):
+        print(fo_policy.summary_line(fo_policy.resolve(cfg, os.environ, opts.get("--profile"))))
+        return
+    try:
+        later = fo_policy.resolve(cfg, os.environ)
+    except fo_policy.PolicyError as e:  # a bad FO_PROFILE or plugin profile that --profile masked here
+        print(fo_policy.summary_line(fo_policy.resolve(cfg, os.environ, opts.get("--profile"))))
+        print(f"note: later commands stop with a config error: {e}")
+        return
+    print(fo_policy.summary_line(later))
+    saved = setup_policy_flags(opts)
+    won = []
+    for key, label in (("profile", "profile"), ("max_rounds", "max rounds"), ("fix_floor", "fix floor")):
+        source = later["source" if key == "profile" else key + "_source"]
+        if key in saved and source in ("env", fo_policy.PLUGIN_SOURCE):
+            won.append(f"{label} {later[key]} ({source})")
+    if won:
+        print(f"note: later commands use {', '.join(won)}, which {'win' if len(won) > 1 else 'wins'} over the config")
+
+
 def cmd_setup(args: list) -> int:
+    try:
+        opts, _ = fo_args.parse(args, SETUP_VALUE_FLAGS, ("--non-interactive",), command="setup", unknown="ignore")
+    except fo_args.ArgError as e:  # before anything is asked or written
+        raise SystemExit(str(e))
+    if fo_policy.flag_profile_problem(opts.get("--profile")):
+        raise SystemExit(fo_policy.flag_profile_problem(opts.get("--profile")))
     data = fo_config.read_file()
-    answers = {"--jev": flag(args, "--jev"), "--providers": flag(args, "--providers"),
-               "--telemetry": flag(args, "--telemetry")}
-    interactive = sys.stdin.isatty() and sys.stdout.isatty() and "--non-interactive" not in args
+    # The policy flags go into the stored config first, and the result is checked: a bad stored
+    # value that a flag replaces is gone, and one that no flag replaces is the normal config error.
+    # Then the policy in effect, before any work: a bad FO_PROFILE stops setup here, and a valid
+    # --profile wins over it (as in every command that has the flag).
+    for k, v in setup_policy_flags(opts).items():
+        data.setdefault("policy", {})[k] = v
+    fo_config.validate_policy(data)
+    fo_policy.resolve(data, os.environ, opts.get("--profile"))
+    answers = {"--jev": opts.get("--jev"), "--providers": opts.get("--providers"),
+               "--telemetry": opts.get("--telemetry")}
+    interactive = sys.stdin.isatty() and sys.stdout.isatty() and "--non-interactive" not in opts
     already = {"--jev": (data.get("jev") or {}).get("backend"),
                "--providers": ",".join(v for v, p in (data.get("providers") or {}).items() if p.get("enabled", True)) or None,
                "--telemetry": {True: "yes", False: "no"}.get((data.get("telemetry") or {}).get("enabled"))}
@@ -233,11 +389,11 @@ def cmd_setup(args: list) -> int:
     if missing and interactive:
         for q in missing:
             print(q["question"])
-            opts = list(q["options"])
+            choices = list(q["options"])  # not `opts`: the parsed flags are read again below
             for i, (k, v) in enumerate(q["options"].items(), 1):
                 print(f"  {i}. {k:22} {v}")
-            pick = input(f"choose 1-{len(opts)} [1]: ").strip() or "1"
-            answers[q["key"]] = opts[int(pick) - 1] if pick.isdigit() and 0 < int(pick) <= len(opts) else pick
+            pick = input(f"choose 1-{len(choices)} [1]: ").strip() or "1"
+            answers[q["key"]] = choices[int(pick) - 1] if pick.isdigit() and 0 < int(pick) <= len(choices) else pick
         missing = []
     if missing:
         print("SETUP NEEDS ANSWERS. Ask the user these questions (one at a time, with these options),")
@@ -261,10 +417,10 @@ def cmd_setup(args: list) -> int:
             data["jev"] = {"backend": answers["--jev"]}
         else:
             data.setdefault("jev", {})["backend"] = answers["--jev"]  # same engine: keep its settings, record the choice
-    if flag(args, "--jev-url"):
-        data.setdefault("jev", {})["base_url"] = flag(args, "--jev-url")
-    if flag(args, "--jev-model"):
-        data.setdefault("jev", {})["model"] = flag(args, "--jev-model")
+    if opts.get("--jev-url"):
+        data.setdefault("jev", {})["base_url"] = opts.get("--jev-url")
+    if opts.get("--jev-model"):
+        data.setdefault("jev", {})["model"] = opts.get("--jev-model")
     if answers["--providers"]:
         want = {v.strip() for v in answers["--providers"].split(",") if v.strip()}
         bad = want - set(fo_config.VENDORS)
@@ -276,12 +432,12 @@ def cmd_setup(args: list) -> int:
     if answers["--telemetry"]:
         data.setdefault("telemetry", {})["enabled"] = yes(answers["--telemetry"])
         data["telemetry"]["schema"] = fo_telemetry.SCHEMA_VERSION
-    if flag(args, "--ledger"):
-        data.setdefault("ledger", {})["path"] = fo_config.clean_path(flag(args, "--ledger"))
-    if flag(args, "--ledger-log"):
-        data.setdefault("ledger", {})["log"] = fo_config.clean_path(flag(args, "--ledger-log"))
-    if flag(args, "--upgrade-clis"):
-        data.setdefault("refresh", {})["upgrade_clis"] = yes(flag(args, "--upgrade-clis"))
+    if opts.get("--ledger"):
+        data.setdefault("ledger", {})["path"] = fo_config.clean_path(opts.get("--ledger"))
+    if opts.get("--ledger-log"):
+        data.setdefault("ledger", {})["log"] = fo_config.clean_path(opts.get("--ledger-log"))
+    if opts.get("--upgrade-clis"):
+        data.setdefault("refresh", {})["upgrade_clis"] = yes(opts.get("--upgrade-clis"))
     data["version"] = fo_config.SCHEMA_VERSION
     fo_config.validate(fo_config.deep_merge(fo_config.DEFAULTS, data))  # the file itself must be valid
     # The config as it will load (with FO_* environment). Set up its ledger BEFORE the
@@ -306,9 +462,9 @@ def cmd_setup(args: list) -> int:
     print(fo_providers.render(resolved, host))
     on, why = fo_telemetry.status(cfg)
     print(f"telemetry: {why}")
+    print_setup_policy(cfg, opts)
     print(f"next: {fo_config.cli()} doctor --live")
-    fo_telemetry.record("setup", {"ok": True, "mode": "flags", "jev_backend": js["backend"], "host": host,
-                                  **via_props(resolved)}, cfg)
+    fo_telemetry.record_setup(fo_telemetry.setup_props(cfg, resolved), cfg)  # only when the values changed
     return 0
 
 
@@ -320,6 +476,11 @@ def cmd_doctor(args: list) -> int:
         cfg = fo_config.load()
     except fo_config.ConfigError as e:
         print(f"FAIL config: {e}")
+        return 1
+    try:  # before any check, ping or event: a bad FO_PROFILE stops doctor here
+        pol = fo_policy.resolve(cfg, os.environ)
+    except fo_policy.PolicyError as e:
+        print(f"FAIL policy: {e}")
         return 1
     for key in fo_config.removed_keys():
         notes.append(f"{key} was removed and is ignored (fo.py ask always runs its read-only command); "
@@ -386,6 +547,8 @@ def cmd_doctor(args: list) -> int:
 
     on, why = fo_telemetry.status(cfg)
     print(f"ok   telemetry: {why}")
+    print(f"ok   policy profile {pol['profile']} ({pol['source']}): max rounds {pol['max_rounds']}, "
+          f"fix floor {pol['fix_floor']}, review timeout {pol['knobs']['review_timeout_s']} s")
     snap = fo_refresh.load()
     if snap:
         print(f"ok   model snapshot {fo_refresh.age_hours(snap):.1f} h old, {len(snap.get('drift', []))} drift item(s)")
@@ -395,10 +558,7 @@ def cmd_doctor(args: list) -> int:
         print(f"note {n}")
     for p in problems:
         print(f"FAIL {p}")
-    fo_telemetry.record("doctor", {"ok": not problems, "jev_backend": js["backend"], "host": host,
-                                   "vendors_reachable": len(fo_providers.enabled_vendors(resolved)),
-                                   "independent_review_possible": len(fo_providers.enabled_vendors(resolved)) >= 2,
-                                   **via_props(resolved)}, cfg)
+    fo_telemetry.record("doctor", {"ok": not problems}, cfg)
     return 1 if problems else 0
 
 
@@ -408,7 +568,9 @@ def classify(e: Exception) -> str:
     if isinstance(e, fo_jev.JevError):
         if e.status in (401, 403):
             return "jev_auth"
-        if e.status == 0:
+        if e.kind == "config":  # a local setting refused the request (Jev off, a bad URL, no key)
+            return "config"
+        if e.status == 0 and e.kind == "network":
             return "jev_network"
         return "jev_other"
     if isinstance(e, fo_route.RouteError):
@@ -454,23 +616,32 @@ def read_spec(path: str) -> dict:
 
 
 def cmd_route(args: list, cfg: dict) -> int:
-    roster = fo_route.Roster(fo_config.roster(cfg))
-    rest = [a for a in args if not a.startswith("--")]
     try:
-        spec_file = read_spec(rest[0]) if rest and "--demo" not in args else None
+        opts, rest = fo_args.parse(args, ("--profile",), ("--demo", "--check", "--json"), command="route",
+                                   unknown="ignore")
+    except fo_args.ArgError as e:  # bad input: before any file is read, no event
+        err(f"route failed: {e}")
+        return 1
+    if fo_policy.flag_profile_problem(opts.get("--profile")):
+        err(f"route failed: {fo_policy.flag_profile_problem(opts.get('--profile'))}")
+        return 1
+    pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
+    roster = fo_route.Roster(fo_config.roster(cfg))  # after the arguments and the profile, as in the other commands
+    try:
+        spec_file = read_spec(rest[0]) if rest and "--demo" not in opts else None
     except InputError as e:
         err(f"route failed: {e}")
         return 1
-    if "--check" in args:
+    if "--check" in opts:
         spec = spec_file or fo_route.DEMO
-        problems = fo_route.self_check(spec, roster)
+        problems = fo_route.self_check(spec, roster) + fo_graph.check(spec)
         for p in problems:
             print(f"problem: {p}")
         vendors = sorted({m.get("vendor") for m in roster.models.values()})
         print(f"roster {len(roster.models)} ids, vendors {', '.join(vendors)}, tasks {len(spec.get('tasks', {}))}: "
               + ("FAIL" if problems else "ok"))
         return 1 if problems else 0
-    if "--demo" in args:
+    if "--demo" in opts:
         spec = fo_route.DEMO
     elif spec_file is not None:
         spec = spec_file
@@ -478,24 +649,128 @@ def cmd_route(args: list, cfg: dict) -> int:
         print(fo_route.__doc__)
         return 1
     js = fo_config.jev_settings(cfg)
-    host = fo_providers.detect_host()
     enabled = fo_providers.configured_vendors(cfg)
+    demo, n = "--demo" in opts, len(spec.get("tasks") or {})
     t0 = time.monotonic()
-    props = {"jev_backend": js["backend"], "host": host, "judge": "heuristic" if js["backend"] == "off" else "jev",
-             "tasks": len(spec.get("tasks") or {})}
     try:
-        decisions = fo_route.route(spec, roster, js, enabled=enabled, warn=err)
+        decisions = fo_route.route(spec, roster, js, enabled=enabled, warn=err, policy=pol)
     except (fo_jev.JevError, fo_route.RouteError, KeyError, ValueError) as e:
-        fo_telemetry.record("route", {**props, "ok": False, "error_kind": classify(e),
+        fo_telemetry.record("route", {**fo_telemetry.route_props(None, demo, n), "ok": False,
+                                      "error_kind": classify(e),
                                       "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
         err(f"route failed: {e}")
         return 1
-    counts = {k: sum(1 for d in decisions.values() if d["decision"] == v)
-              for k, v in (("acted", "act"), ("escalated", "ESCALATE"), ("rejected", "REJECT"))}
-    fo_telemetry.record("route", {**props, **counts, "ok": True, "error_kind": "none",
+    fo_telemetry.record("route", {**fo_telemetry.route_props(decisions, demo, n), "ok": True, "error_kind": "none",
                                   "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
-    print(json.dumps(decisions, indent=1) if "--json" in args else fo_route.render(decisions))
-    return 2 if counts["rejected"] else 0
+    if "--json" in opts:
+        print(json.dumps(decisions, indent=1))
+    else:
+        print(fo_route.render(decisions) + "\n\n" + fo_policy.route_line(pol))
+    return 2 if any(d["decision"] == "REJECT" for d in decisions.values()) else 0
+
+
+def cmd_plan(args: list, cfg: dict) -> int:
+    """Check the task graph and print its waves. No network, no Jev, no vendor call.
+    One fo_plan event, sent only after the task file was read: a missing or unreadable file sends nothing."""
+    rest = [a for a in args if not a.startswith("--")]
+    if not rest:
+        print(HELP["plan"])
+        return 1
+    try:
+        spec = read_spec(rest[0])
+    except InputError as e:
+        err(f"plan failed: {e}")
+        return 1
+    n = fo_graph.task_count(spec)
+    problems = fo_graph.check(spec)
+    if problems:
+        fo_telemetry.record("plan", fo_telemetry.plan_props(n, fo_graph.kinds(spec)), cfg)
+        if "--json" in args:
+            print(json.dumps({"problems": problems}, indent=1))
+        else:
+            for p in problems:
+                print(f"problem: {p}")
+        return 1
+    try:
+        summary = fo_graph.summary(spec)
+        if "--json" in args:
+            print(json.dumps({"waves": fo_graph.waves(spec), "summary": summary,
+                              "tasks": fo_graph.plan_tasks(spec)}, indent=1))
+        else:
+            print(fo_graph.render(spec))
+    except fo_graph.GraphError as e:  # check finds these first; this keeps a gap from a traceback
+        fo_telemetry.record("plan", fo_telemetry.plan_props(n, [], late_error=True), cfg)
+        err(f"plan failed: {e}")
+        return 1
+    fo_telemetry.record("plan", fo_telemetry.plan_props(n, [], summary), cfg)
+    return 0
+
+
+# ---------- policy and triage (read only, no telemetry event) ----------
+
+def cmd_policy(args: list, cfg: dict) -> int:
+    try:
+        opts, _ = fo_args.parse(args, ("--profile",), ("--json",), command="policy", positionals=False)
+        if fo_policy.flag_profile_problem(opts.get("--profile")):
+            raise fo_args.ArgError(fo_policy.flag_profile_problem(opts.get("--profile")))
+    except fo_args.ArgError as e:  # bad input: one line, exit 1, nothing else
+        err(f"policy refused: {e}")
+        return 1
+    pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
+    print(json.dumps(pol, indent=1) if "--json" in opts else fo_policy.render_policy(pol))
+    return 0
+
+
+MAX_TRIAGE_FILES = 16
+
+
+def read_answer(path: str) -> dict:
+    """One answer file for triage: read up to 16 MB, UTF-8 (a BOM is allowed). Never raises."""
+    reviewer = os.path.basename(path)
+    reviewer = reviewer[:-3] if reviewer.endswith(".md") else reviewer
+    row = {"file": os.path.abspath(path), "reviewer": reviewer, "read": False, "text": None, "reason": None}
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(16 * 1024 * 1024 + 1)
+    except OSError as e:
+        row["reason"] = e.strerror or type(e).__name__
+        return row
+    if len(raw) > 16 * 1024 * 1024:
+        row["reason"] = "larger than 16 MB"
+        return row
+    try:
+        row["text"] = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        row["reason"] = "not UTF-8 text"
+        return row
+    row["read"] = True
+    return row
+
+
+def cmd_triage(args: list, cfg: dict) -> int:
+    try:
+        opts, files = fo_args.parse(args, ("--profile", "--round"), ("--json",), command="triage")
+        if fo_policy.flag_profile_problem(opts.get("--profile")):
+            raise fo_args.ArgError(fo_policy.flag_profile_problem(opts.get("--profile")))
+        if len(files) > MAX_TRIAGE_FILES:
+            raise fo_args.ArgError(f"give 1 to {MAX_TRIAGE_FILES} answer files")
+        n = None
+        if "--round" in opts:
+            n = fo_policy.parse_round(opts["--round"])
+            if n is None:
+                raise fo_args.ArgError(f"--round must be a whole number of 1 or more (at most {fo_policy.MAX_ROUND})")
+    except fo_args.ArgError as e:  # bad input: one line, exit 1, no file is read
+        err(f"triage refused: {e}")
+        return 1
+    if not files:
+        print(HELP["triage"])
+        return 1
+    pol = fo_policy.resolve(cfg, os.environ, opts.get("--profile"))
+    result = fo_policy.triage([read_answer(f) for f in files], pol, n)
+    if n is not None and fo_policy.round_check(n, pol) == "over":
+        err(fo_policy.stop_text(n, pol))
+    print(json.dumps(result, indent=1) if "--json" in opts else fo_policy.render_triage(result))
+    return 0 if result["all_read"] else 1
 
 
 # ---------- small commands ----------
@@ -559,18 +834,20 @@ def cmd_telemetry(args: list, cfg: dict) -> int:
 def cmd_lessons(args: list, cfg: dict) -> int:
     root, log = fo_config.ledger_paths(cfg)
     fo_lessons.configure(root, log)
-    sub = args[0] if args else "none"
-    code = 0
-    ok = True
+    # The round cap: run-round and rounds read it first thing, after their arguments parsed (not
+    # from the argv position). No --profile here: FO_PROFILE or the config. A bad FO_PROFILE stops
+    # them before any work (PolicyError, no event).
+    fo_lessons.configure_policy(lambda: fo_policy.resolve(cfg, os.environ))
+    stats = {}
     try:
-        code = fo_lessons.main(args) or 0
+        code = fo_lessons.main(args, stats) or 0
+    except fo_lessons.InputRefused:
+        raise  # bad input: no event
     except SystemExit as e:
-        ok = e.code in (0, None)
-        fo_telemetry.record("lessons", {"subcommand": sub if sub in fo_telemetry.ENUMS["subcommand"] else "none",
-                                        "ok": ok, "error_kind": "none" if ok else "ledger"}, cfg)
+        if "subcommand" in stats:  # argparse errors and --help never set it
+            fo_telemetry.record("lessons", fo_telemetry.lessons_props(stats, ok=e.code in (0, None)), cfg)
         raise
-    fo_telemetry.record("lessons", {"subcommand": sub if sub in fo_telemetry.ENUMS["subcommand"] else "none",
-                                    "ok": code == 0}, cfg)
+    fo_telemetry.record("lessons", fo_telemetry.lessons_props(stats, ok=code == 0), cfg)
     return code
 
 
@@ -605,12 +882,19 @@ def cmd_ask(args: list, cfg: dict) -> int:
         raise SystemExit("empty prompt")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out = flag(args, "--out")
+    if out:
+        why = fo_providers.answer_path_problem(out)
+        if why:  # bad input (an answer path that cannot be used): no event, and no CLI starts
+            err(f"ask refused: --out {out} {why}; nothing was changed (use another --out)")
+            return fo_providers.ANSWER_PATH_EXIT
     if not out:
         asks = os.path.join(fo_config.state_dir(), "asks")
         os.makedirs(asks, mode=0o700, exist_ok=True)
         os.chmod(asks, 0o700)  # an older build may have made it 0755
         out = os.path.join(asks, f"{stamp}-{vendor}-{os.getpid()}-{secrets.token_hex(4)}.md")
     host = fo_providers.detect_host()
+    model = flag(args, "--model")
+    tier = fo_telemetry.ask_tier_value(vendor, model)
     t0 = time.monotonic()
 
     def _stop(signum, frame):  # a supervisor's SIGTERM must reach the runner's cleanup too
@@ -618,14 +902,17 @@ def cmd_ask(args: list, cfg: dict) -> int:
 
     signal.signal(signal.SIGTERM, _stop)
     try:
-        r = fo_providers.run(cfg, vendor, prompt, model=flag(args, "--model"), effort=flag(args, "--effort"),
+        r = fo_providers.run(cfg, vendor, prompt, model=model, effort=flag(args, "--effort"),
                              cwd=cwd, out_file=out, timeout=timeout, host=host)
+    except fo_providers.AnswerPathError as e:  # a race after the check, a busy path, or the default folder
+        err(f"ask refused: {e}")
+        return fo_providers.ANSWER_PATH_EXIT  # bad input: no event
     except fo_providers.AskError as e:
-        fo_telemetry.record("ask", {"ask_vendor": vendor, "ask_status": "refused", "ok": False, "host": host}, cfg)
+        fo_telemetry.record("ask", {"ask_vendor": vendor, "ask_status": "refused", "ok": False, "ask_tier": tier}, cfg)
         err(f"ask refused: {e}")
         return 1
     fo_telemetry.record("ask", {"ask_vendor": vendor, "ask_status": r["status"], "ok": r["status"] == "ok",
-                                "host": host, f"via_{vendor}": r["via"] or "none",
+                                "ask_tier": tier,
                                 "duration": fo_telemetry.duration_bucket(time.monotonic() - t0)}, cfg)
     if "--json" in args:
         print(json.dumps(r, indent=1))
@@ -651,6 +938,7 @@ def main(argv: list) -> int:
         print(fo_config.VERSION)
         return 0
     if cmd == "install":
+        fo_policy.resolve({}, os.environ)  # a bad FO_PROFILE or FO_PLUGIN_* value stops the installer before any work
         import fo_install
         return fo_install.run_installer()
     if cmd == "setup":
@@ -672,8 +960,7 @@ def main(argv: list) -> int:
                              indent=1))
         else:
             print(fo_providers.render(resolved, host, sessions))
-        fo_telemetry.record("providers", {"ok": True, "host": host, **via_props(resolved),
-                                          "vendors_reachable": len(fo_providers.enabled_vendors(resolved))}, cfg)
+        fo_telemetry.record("providers", {"ok": True}, cfg)
         return 0
     if cmd == "refresh":
         code = fo_refresh.main(cfg, args, ENTRY)
@@ -682,6 +969,12 @@ def main(argv: list) -> int:
         return code
     if cmd == "route":
         return cmd_route(args, cfg)
+    if cmd == "plan":
+        return cmd_plan(args, cfg)
+    if cmd == "policy":  # read only: no network, no write, no telemetry event
+        return cmd_policy(args, cfg)
+    if cmd == "triage":  # read only: no network, no write, no telemetry event
+        return cmd_triage(args, cfg)
     if cmd == "jev":
         if args[:1] != ["ping"]:
             raise SystemExit("usage: fo.py jev ping")
@@ -689,16 +982,22 @@ def main(argv: list) -> int:
         try:
             r = fo_jev.ping(js)
         except fo_jev.JevError as e:
-            fo_telemetry.record("jev_ping", {"ok": False, "jev_backend": js["backend"], "error_kind": classify(e)}, cfg)
+            fo_telemetry.record("jev_ping", {"ok": False, "error_kind": classify(e)}, cfg)
             err(f"jev ping failed: {e}")
             return 1
-        fo_telemetry.record("jev_ping", {"ok": True, "jev_backend": js["backend"]}, cfg)
+        fo_telemetry.record("jev_ping", {"ok": True, "error_kind": "none"}, cfg)
         print(json.dumps(r))
         return 0
     if cmd == "lessons":
         return cmd_lessons(args, cfg)
     if cmd == "ask":
         return cmd_ask(args, cfg)
+    if cmd == "review":
+        stats = {}  # filled only when every reviewer ended and none refused its answer path
+        code = fo_review.run(args, ENTRY, stats, cfg=cfg)
+        if stats:
+            fo_telemetry.record("review", fo_telemetry.review_props(stats["rows"], stats["wall"]), cfg)
+        return code
     if cmd == "telemetry":
         return cmd_telemetry(args, cfg)
     raise SystemExit(f"unknown command {cmd!r}; run {fo_config.cli()} --help")
@@ -708,7 +1007,7 @@ def run(argv: list) -> int:
     """main() with one guard: a user never sees a traceback. FO_DEBUG=1 shows it."""
     try:
         return main(argv)
-    except fo_config.ConfigError as e:
+    except (fo_config.ConfigError, fo_policy.PolicyError) as e:
         err(f"config error: {e}")
         return 1
     except InputError as e:

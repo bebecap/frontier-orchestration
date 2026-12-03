@@ -15,7 +15,9 @@ Thanks for helping. Keep changes small and evidence-backed.
   model is for. A measured claim in a description needs the run behind it in the PR text.
 - A new rule in `references/rules.md` needs two or more distinct runs that confirm it.
 - Never add a telemetry field without updating `PRIVACY.md`, the allowlist test, the schema
-  version and `CHANGELOG.md`.
+  version and `CHANGELOG.md`, and a new `collector/schema-v<N>.json`, merged and deployed first.
+  Every sent value must come from a closed list (a fixed name, a range or true or false): no free
+  text, no path, no count above 2 except as a range and no value that stays with one install.
 
 ## Check before a PR
 
@@ -30,11 +32,50 @@ claude plugin validate --strict .       # if you have Claude Code
 
 ## Release
 
-1. Bump `version` in `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`,
+1. First, in a collector-only merge, add the new version to `collector/versions.json` (it holds
+   at most 3 versions: drop the oldest when it is full). Deploy the collector, and check that
+   `curl -s https://fo-telemetry.vercel.app/api/e` lists the new version. A test fails when the
+   release version is not in that file. When one release commit holds both the collector change
+   and the version bump, deploy the collector from the release branch before the merge, and check
+   the banner with the `curl` above before the merge.
+2. Bump `version` in `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`,
    `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `npm/package.json` and
    `VERSION` in `skills/frontier-orchestration/scripts/fo_config.py` (a test checks they agree).
-2. Add a `CHANGELOG.md` entry.
-3. `claude plugin tag . --push` creates and pushes `frontier-orchestration--v<version>`.
+   Add the version to `RELEASES` in `skills/frontier-orchestration/scripts/fo_telemetry.py`.
+3. Add a `CHANGELOG.md` entry with a `## [x.y.z]` heading.
+4. `claude plugin tag . --push` creates and pushes `frontier-orchestration--v<version>`. The
+   release also gets the tag `v<version>` (the compare links of `CHANGELOG.md` use it):
+   `git tag v<version>`, then `git push origin v<version>`.
+
+### Telemetry schema change
+
+A schema file under `collector/` never changes after it is merged. `collector/schema.json` is the
+frozen schema 4 list; schema N lives in `collector/schema-v<N>.json`. Each file has a pinned
+digest in `tests/test_collector_schema.py` and `collector/test/routes.test.js`. A changed
+allowlist is a new schema number, and the client asks for consent again.
+
+Do the steps in this order:
+
+1. Collector-only merge: the new `collector/schema-v<N>.json`, its pin in both tests, and the
+   collector code that accepts it. No client or docs file changes in this merge.
+2. Deploy the collector.
+3. Compare the digest that `curl -s https://fo-telemetry.vercel.app/api/e` prints for schema N
+   with the digest of the local file:
+
+   ```bash
+   python3 -I -c 'import hashlib,json,sys;print(hashlib.sha256(json.dumps(json.load(open(sys.argv[1])),separators=(",",":"),ensure_ascii=False).encode()).hexdigest()[:16])' collector/schema-v5.json
+   ```
+
+4. Only then merge the client part. It touches no file under `collector/`. The client lane
+   (`skills/frontier-orchestration/scripts/`, `tests/`) and the docs lane (`PRIVACY.md`,
+   `docs/`, `references/`, `CHANGELOG.md`, `README.md`, `CONTRIBUTING.md`, `llms.txt` and
+   `tests/test_privacy_doc.py`) start from the collector merge, share no file, and each passes
+   `python3 -I -m unittest discover -s tests` on its own tree. Then run the full Python suite and
+   the collector tests once more on the joined tree before the merge lands.
+
+If the client ships before the collector accepts its schema, the collector answers 400 to every
+event. A setup is sent again by the next `setup` after the deploy; every other event of that time
+is lost.
 
 ### Before publishing
 

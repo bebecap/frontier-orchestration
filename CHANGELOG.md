@@ -6,6 +6,228 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+### Added
+
+- Claude Code plugin options: the review profile, the round cap and the fix floor in `/plugin`,
+  then **Installed**, then frontier-orchestration, then **Configure options** (`userConfig` in
+  `.claude-plugin/plugin.json`; the plugin now needs Claude Code 2.1.271 or later, because the
+  manifest has pickers, and `claude plugin configure` needs 2.1.285 or later). A `SessionStart`
+  hook (`hooks/hooks.json`, `hooks/session_env.py`) copies them into the environment of that one
+  session as `FO_PLUGIN_PROFILE`, `FO_PLUGIN_MAX_ROUNDS` and `FO_PLUGIN_FIX_FLOOR`. The hook
+  command first sets the three to empty with the shell alone, so a start without `python3` leaves
+  them unset in the environment file of that start. A value with other characters is written as `invalid`. A
+  value applies from the next new session. A resumed session can keep the earlier value (measured
+  with Claude Code 2.1.333: after a change, a resumed session still had the old round cap); `fo.py
+  policy` shows the value in effect. No file is written, and nothing is sent.
+  `fo_policy.resolve` reads them with the validators of the config keys, with no trimming. Order:
+  `--profile`, `FO_PROFILE`, the plugin option, the config, the default for the profile; the
+  plugin option, the config, the profile value for the round cap and the fix floor. A value that
+  is not valid stops the command with a config error, as a bad `FO_PROFILE` does. `fo.py policy`,
+  `doctor`, `route`, `triage` and the setup summary name the source `plugin option`. With a plugin
+  variable set, the setup summary shows the values that later commands use. Other hosts and a
+  plain terminal do not change.
+- Review profiles: `cheap`, `fast` and `frontier` (the default). One fixed table of knobs in
+  `scripts/fo_policy.py`: the highest model tier below and above 0.50 stakes, the reviewer count
+  for a `two` decision, the effort cap, the review timeout, the round cap (`max_rounds`) and the
+  fix floor. Set a profile with `--profile`, `FO_PROFILE` or the new `policy` section of the
+  config (`policy.profile`, `policy.max_rounds` 1 to 50, `policy.fix_floor`, `policy.fix_order`).
+  The values are design defaults, not measured results.
+- `fo.py policy [--profile P] [--json]`: read only. Prints the policy in effect, where the
+  profile came from (flag, env, config or default), every knob, the round cap and the fix rule.
+- `fo.py route --profile P`: caps the model tier after the independence filter and caps the
+  effort. A cap never leaves a task with no candidate, and it never relaxes the independence
+  rule, REJECT or ESCALATE: the decision without the cap is the floor. The tier cap reads a
+  model name with the same rule as the rest of the route (the roster id or an alias). Any other
+  name, also an exact id such as `claude-opus-5-5`, has unknown tier and counts as above the cap.
+  One request: with `cheap` or `fast` it also asks, per task, the choice over each capped set of
+  candidates (up to two more questions per task), and the stakes answer selects the choice answer
+  that counts. No second request and no added round trip. With `frontier` the request is the
+  request of today. A pick outside the candidates is a REJECT as today; for any other task every
+  capped answer that the request asked must be in the reply, or the route fails (exit 1). The
+  JSON of each decision gains `profile`, `tier_cap`, `reviewers`, `max_rounds` and `fix_floor`;
+  the text output ends with one `policy:` line.
+- `fo.py review --profile P --round N --over-cap REASON --labels|--no-labels`: the profile sets the
+  default timeout and effort; a round above the cap stops before any reviewer starts; at the cap
+  one line says that it is the last round and names the severities that reopen the gate.
+- `fo.py triage FILE [FILE ...] [--round N] [--profile P] [--json]`: read only, no network. Parses
+  only exact label lines of reviewer answers (`FINDING | ...` with five parts and
+  `VERDICT | approve` or `VERDICT | request_changes`, plain, after only the white space at the
+  ends is removed; the lines are those of `str.splitlines()`; the location is exact text with one
+  or more digits after the colon), merges the same `file:line` and origin, and prints `fix now`, `owner
+  decision` (pre-existing blocker or high) and `deferred`. A pre-existing finding is never in
+  `fix now`. Any other line with FINDING or VERDICT in upper case is label-like: it gives one
+  unlabelled `fix now` item per answer and the verdict `request_changes`. Prose is never parsed.
+  An answer with the verdict `request_changes` (also one with no VERDICT line) always gives at
+  least one `fix now` item.
+- `fo.py lessons run-round --over-cap REASON` (the Note starts with the marker `[fo:over-cap]`;
+  only that marker counts as a reason, and it stays on every later `--replace`), and one
+  `over the round cap` line in
+  `fo.py lessons rounds` (JSON: `max_rounds`, `profile`, `runs_over_cap`, `rounds_over_cap`).
+- `fo.py setup --profile P --max-rounds N --fix-floor F` (optional, never a question), one profile
+  select in `fo.py install`, and one policy line in `fo.py doctor`.
+- `fo.py config set SECTION null` is refused: it wrote a file that no command could read.
+- One rule for a flag value in `route`, `review`, `policy`, `triage`, `setup` and
+  `lessons run-round`: `--flag=value` is read as `--flag value`; a flag given twice, a blank value,
+  a value that starts with `--`, and a bare `--` are refused. So `lessons run-round --note " "` is
+  refused now (it cleared the Note before).
+- No telemetry change: `policy` and `triage` send nothing, and no event gains a field. The
+  profile, the round number, the cap and the triage counts are candidates for schema 6 only.
+- `fo.py lessons run-round RUN --round N --reviewer ID --verdict <approve|request_changes|no_verdict>
+  --cause CAUSE [--findings N] [--held N] [--refuted N] [--introduced N --preexisting N]
+  [--fix-design yes|no] [--note TEXT] [--replace]`: adds one row per reviewer per round, with
+  today's date, to the Rounds table of a run note. The cause is what the round found, from a
+  closed list: `first_review`, `fix_regression`, `incomplete_fix`, `same_class`,
+  `original_defect`, `old_debt`, `refuted_only`, `reviewer_disagreement`, `packet_error`,
+  `no_verdict`, `final_approve`, `other`. Every row of a round has the same cause. Round 1 is
+  always `first_review`. `no_verdict` goes only on a row with verdict `no_verdict`, and the rerun
+  keeps the round number. `final_approve` needs every row of the round to approve and no later
+  round. `refuted_only` needs 0 held. A second row for the same round and reviewer is refused;
+  `--replace` changes that row (and, with a new cause, every row of the round). A bad value
+  stops the command before it writes. New run notes have `Cause`, `Date` and `Note` columns. In
+  an older note, `run-round` adds the missing columns at the end of the header and keeps every
+  hand row as it is.
+- `fo.py lessons run-close` prints the rounds per cause, "avoidable rounds: N of M recorded" and
+  "avoidable rows: N of M recorded". A round is avoidable when its cause is `fix_regression`,
+  `incomplete_fix`, `same_class`, `packet_error` or `no_verdict`. Rounds and rows with no cause
+  are left out of both sides of a share, and the output says how many.
+- `fo.py lessons rounds [--since YYYY-MM-DD] [--json]`: read only. The week review: rounds per
+  cause, the avoidable shares over recorded rounds, the verdicts, the rows, avoidable rows,
+  findings, held, refuted and refuted share per reviewer, and the runs with the most rounds.
+  With `--since`, a round counts by the newest `Date` of its rows, else by the date in its run id.
+  A hand row next to a `run-round` row of the same round and reviewer is not counted.
+- `fo.py lessons lint` reports a round row with an unknown cause, verdict or round, a bad date,
+  a broken cause rule, two rows of one reviewer in one round, a round with two causes, and a
+  round after a `final_approve` round. A run with round rows and no cause gets a hint, not an
+  error.
+- Docs: `SKILL.md` (ship-gate loop and learning loop: record every round with `run-round`; sweep
+  for the same defect class before a new round), `references/ledger.md` and
+  `references/pipeline.md`.
+- Telemetry: no new field. Schema 5 does not list `run-round` or `rounds`, so their `fo_lessons`
+  event has no `subcommand`. To count them, a later schema must add both to the `subcommand`
+  list.
+
+- `fo.py plan <tasks.json> [--json]`: checks a task graph with no network and prints waves. The
+  tasks in one wave can run at the same time, and a wave has at most one `heavy` task. New
+  optional task fields: `kind` (`produce`, `validate`, `review`, `integrate`), `depends_on`,
+  `writes` (repo-relative path globs), `verify` (the command that proves the task is done) and
+  `heavy` (a simulator or cold-build lane). `plan` refuses, with `problem:` lines and exit 1, a
+  cycle, an unknown dependency, two tasks whose `writes` overlap with no dependency between
+  them, a `produce` task with `writes` and no `verify`, a `review` task with no `depends_on`, and
+  two or more writer tasks with no `integrate` task that depends on all of them.
+  `fo.py route --check tasks.json` runs the same graph checks. A task file with none of the new
+  fields works as before.
+- `fo.py route`: every decision has two more fields. `review` is `tests` (stakes below 0.50 and
+  `verifiable_by_code` is FULLY: a code check, no model review), `one` (stakes below 0.50
+  otherwise: one different-vendor reviewer) or `two` (stakes 0.50 or above: the ship gate with
+  two blind different-vendor reviewers). `effort` is `low` when stakes are below 0.50, else
+  `high`. Both are null on a REJECT. The thresholds reuse the gate's stakes floor and are not
+  measured.
+- `fo.py review --reviewers ... --prompt-file F --cwd DIR`: runs 1 to 4 blind read-only reviewers
+  at the same time on the same prompt. It prints one line per reviewer with its status, then the
+  wall-clock seconds and the sum. It exits 0 only when every reviewer has status `ok`; any other
+  status is no verdict.
+- `fo.py lessons run-time RUN --stage <write|check|review|verify|fix|integrate|wait|other>
+  --seconds N [--note TEXT]`: adds one row to the `## Timing` table of a run note.
+  `fo.py lessons run-close` then prints the time per stage and the slowest stage.
+- Docs: a new `SKILL.md` section, "Throughput: more tasks in less time" (§9; the learning loop is
+  now §10). A third pipeline in `references/pipeline.md`, the parallel feature graph, with its
+  rules. The new commands in `README.md`, `llms.txt` and `docs/`. No speed gain is measured yet.
+- Telemetry: two new events, `fo_plan` (`plan_refusal`, `n_tasks`, `n_waves`, `n_widest`) and
+  `fo_review` (`duration`, `n_reviewers`, `n_no_verdict`, `review_claude`, `review_codex`,
+  `review_gemini`). New closed fields on `fo_route` (`n_tasks`, `n_escalate`, `n_reject`,
+  `n_review_tests`, `n_review_one`, `n_review_two`), `fo_lessons` (`stage`, `slowest_stage`,
+  `recorded_time`, `n_recalled`) and `fo_ask` (`ask_tier`). PRIVACY.md lists every field and value.
+
+### Changed
+
+- `fo.py lessons run-round` refuses a round above the round cap (default 6, profile `frontier`)
+  unless `--over-cap "REASON"` is given. Notes that already have such rounds still read and lint
+  as before.
+- `fo.py review` adds the finding label block to every reviewer prompt by default. `--no-labels`
+  sends the prompt unchanged.
+- The loop protocol. `fo.py review` adds only fixed blocks, in one order: the packet, the known
+  residue, the fix scope, a severity scale and the label block. `--labels` (the default) now also
+  adds the severity scale before the label block. `--scope full|fix` (default `full`, which adds
+  nothing): `fix` adds a block that limits the review to the fix diff and the closure list. In
+  that block the closure rule comes first: an open closure item comes back as introduced, with
+  the severity written in its entry, also when the residue names it. A defect that relaxes a
+  safety rule of the packet is introduced at any place. `--residue FILE` adds the file (UTF-8, at
+  most 8192 bytes, no NUL byte, no line with FINDING or VERDICT in upper case) as known residue
+  that is out of scope; the safety rules still come first, but in a full-scope round the label
+  block alone decides the origin. `--no-labels` with `--residue` or `--scope fix` is refused. No
+  new command, config key or telemetry field.
+- The recipe in SKILL.md section 8, `references/pipeline.md` and the README quick-start: an
+  optional design pass on the spec before the build (only for a change that touches a safety rule
+  or a route with reviewers, never for a route that gives `review=tests`), one feature per gate,
+  round 1 at full scope, at most one `--scope fix` round with one reviewer after each fix, and a
+  final full-scope round on the final commit, which is the only round that closes the gate. Each
+  closure entry starts with its earlier severity, and the closure and backlog lists never hold
+  FINDING or VERDICT in upper case. The run note is opened before the first review, every reviewer
+  row is recorded right after triage, `--held` on a row is the number of that reviewer's findings
+  that held (0 for a reviewer that found nothing), never the round total, and every example that
+  records an approve row passes `--held`. Findings outside the fix that triage gives as `deferred`
+  or `owner decision` go to the backlog; in a `--scope fix` round, an open closure item and a
+  protected defect come back as introduced (`fix now` at or above the fix floor). A `--scope fix` round starts only
+  while the round number is below the cap, so the round at the cap is a full-scope round. The
+  round cap counts review rounds, as before: a verification run of many approve-only checks passes
+  `--over-cap "verification checks, no fix"` above the cap.
+- "Agile rounds" in SKILL.md section 8 and `references/pipeline.md` (docs only, design defaults
+  from one run): route the fix check on the real fix diff; skip the optional fix-scoped round when
+  the fix adds a mechanism or touches a safety rule; a fix-scoped approve is a closure check, never
+  a gate; after two rounds with the same defect class in one mechanism, no patch round: replace or
+  remove the mechanism. One loop budget: after each fix at most one `--scope fix` round, then a
+  full-scope round; when a full-scope round after a fix still gives `fix now` items, one more fix
+  and one more full-scope round at most, then the STOP choices. The round cap still wins.
+- `/frontier-orchestration:setup` offers one optional question after the required answers: the
+  review profile (`cheap`, `fast` or `frontier`, the default on a new install). Each option line
+  states the profile row, also the reviewer count and the effort at stakes 0.80 and above. A
+  skipped question keeps the profile that is already set.
+- `fo.py review` with more reviewers than the profile asks for prints one advice line on stderr.
+  Every listed reviewer still runs.
+- A clarification in `references/ledger.md`: add lessons only with `lessons add`, which refuses a
+  kind outside the list, also with `--force`. `lint` reports a bad kind in a hand-written file.
+  `lessons add --help` lists the kinds. No code check changed.
+- Telemetry schema 5 (was 4). Every sent property is now a closed list: a name from a fixed list, a
+  range or true or false. A count of 0, 1 or 2 may be sent as it is; a larger count only as a range.
+  - Removed: `os`, `arch`, `mode`, `judge`, `via_claude`, `via_codex`, `via_gemini`, `tasks`,
+    `acted`, `escalated`, `rejected`, `vendors_reachable`, `independent_review_possible` and
+    `lessons_shown`. The events `fo_config` and `fo_telemetry` are no longer on the allowlist.
+  - `fo_setup` alone has `platform` (operating system and processor in one value), `python` (three
+    ranges) and `jev_backend`, and a new `vendors` field. `fo_doctor`, `fo_providers` and
+    `fo_refresh` send only `fo_version`, `host` and `ok`.
+  - `fo_version` is a release that the build lists, or `other`. `host` is on every event. The
+    `timestamp` is cut to the start of the UTC day. `duration` has `1to5m`, `5to15m` and `gt15m`
+    in place of `gt60s`. The lessons `subcommand` has `run-time` and no longer has `none`.
+  - The collector keeps schema 5 field values per UTC ISO week (the event count stays per day). It
+    accepts schema 4 until 2027-05-31.
+  - The new schema turns telemetry off for everyone who opted in. Run `fo.py telemetry on` to opt
+    in again.
+- Telemetry: `fo_setup` is sent only when its values other than `host` and `fo_version` differ from
+  the last setup that the collector accepted. A new version or a new agent host alone sends no
+  `fo_setup`. The sender writes `telemetry-setup.json` in the state folder only after the collector
+  answers with success, so a failed send is sent again by the next `setup` or `install`.
+- Telemetry: a command that stops on bad input sends nothing, for every command. `fo.py lessons`
+  no longer sends an `ok=false` event when it refuses its input. `fo.py review` runs its reviewers
+  with telemetry off, so one review is one `fo_review` event and no `fo_ask` events.
+- `fo.py ask` refuses an `--out` path that cannot be used before the CLI starts, and exits 3 (was
+  status `failed`, exit 1). `fo.py review` refuses an `--out-dir` that you cannot write or that
+  cannot be made (was a crash or a `failed` reviewer). Neither sends a telemetry event.
+
+### Fixed
+
+- Telemetry: `ask_tier` also matches the full model id of a roster entry (`exact`, for example
+  `claude-opus-5-5`), for that vendor only. Before, such a model was sent as `other`.
+- Telemetry: `error_kind` is `config` when a local setting stops a Jev request before it is sent
+  (Jev is off, a URL that is refused, no key, a key file that cannot be used, a bad timeout). Before,
+  it was `jev_network`. A reply that is not a Jev reply is `jev_other`.
+- Collector: a week counter is deleted only when the last day of its week is 365 days old, so it
+  is kept up to 371 days and no event in it is deleted before it is 365 days old. `/api/stats`
+  with `days=365` never covers a deleted week.
+- Dashboard: the weekly "By command" section shows when the day window has no event but the
+  weekly counters have rows. The "Fields" heading is hidden when it has no field to show.
+
 ## [0.1.1] - 2026-11-17
 
 ### Added
@@ -286,6 +508,7 @@ First public release.
 - The OpenJev launcher caps MLX's buffer pool at 1 GB for the pinned builds (peak memory 19 GB
   instead of 22, same eval results).
 
-[Unreleased]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/bebecap/frontier-orchestration/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/bebecap/frontier-orchestration/releases/tag/v0.1.0

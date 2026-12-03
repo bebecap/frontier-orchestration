@@ -15,7 +15,8 @@ const NPM_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const REPO_ROOT = path.resolve(NPM_DIR, '..');
 export const DEFAULT_OUT = path.join(NPM_DIR, 'bundle');
 
-// What the hosts need: the manifests, the skill, the setup command, the logo, and the legal files.
+// What the hosts need: the manifests, the skill, the setup command, the Claude Code hook, the logo,
+// and the legal files.
 export const ITEMS = [
   '.claude-plugin',
   '.codex-plugin',
@@ -23,6 +24,7 @@ export const ITEMS = [
   '.antigravity-plugin',
   'skills/frontier-orchestration',
   'commands',
+  'hooks',
   'assets',
   'LICENSE',
   'PRIVACY.md',

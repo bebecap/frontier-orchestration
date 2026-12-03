@@ -15,6 +15,7 @@ from helpers import FO, Isolated, Server, clean_env, jev_reply, read_json, read_
 
 import fo_config
 import fo_providers
+import fo_telemetry
 import fo_tui
 
 
@@ -184,8 +185,8 @@ class InstallerFlow(unittest.TestCase):
         with Isolated() as iso:
             os.makedirs(os.path.join(iso.home, "bin"))
             signed_in_clis(os.path.join(iso.home, "bin"))
-            # engine 4 = none; providers 1,2 = Claude, Codex; telemetry 2 = No; ledger default
-            p = self.install(iso.home, ["4", "1,2", "2", ""])
+            # engine 4 = none; providers 1,2 = Claude, Codex; telemetry 2 = No; profile default; ledger default
+            p = self.install(iso.home, ["4", "1,2", "2", "", ""])
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             cfg = read_json(os.path.join(iso.home, ".config", "frontier-orchestration", "config.json"))
             self.assertEqual(cfg["jev"]["backend"], "off")
@@ -198,21 +199,21 @@ class InstallerFlow(unittest.TestCase):
             os.makedirs(os.path.join(iso.home, "bin"))
             signed_in_clis(os.path.join(iso.home, "bin"))
             # engine 1 = TypeSafe; key option 1 = $TYPESAFE_API_KEY; providers 3 = Antigravity; telemetry yes
-            p = self.install(iso.home, ["1", "1", "3", "1", ""],
+            p = self.install(iso.home, ["1", "1", "3", "1", "", ""],
                              {"TYPESAFE_API_KEY": "fake-key-123456", "TYPESAFE_BASE_URL": srv.url})
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(srv.requests[0]["headers"]["authorization"], "Bearer fake-key-123456")
             cfg = read_json(os.path.join(iso.home, ".config", "frontier-orchestration", "config.json"))
             self.assertEqual(cfg["jev"]["backend"], "typesafe")
             self.assertNotIn("fake-key-123456", json.dumps(cfg), "a key must never reach the config")
-            self.assertEqual(cfg["telemetry"], {"enabled": True, "schema": 4})
+            self.assertEqual(cfg["telemetry"], {"enabled": True, "schema": fo_telemetry.SCHEMA_VERSION})
 
     def test_openjev_at_an_address(self):
         with Isolated() as iso:
             os.makedirs(os.path.join(iso.home, "bin"))
             signed_in_clis(os.path.join(iso.home, "bin"))
             # engine 2 = OpenJev; not running -> option 2 = another address; type it; providers 2
-            p = self.install(iso.home, ["2", "2", "http://localhost:9099", "2", "2", ""],
+            p = self.install(iso.home, ["2", "2", "http://localhost:9099", "2", "2", "", ""],
                              {"FO_OPENJEV_WAIT_S": "0"})
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             cfg = read_json(os.path.join(iso.home, ".config", "frontier-orchestration", "config.json"))

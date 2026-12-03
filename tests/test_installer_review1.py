@@ -50,7 +50,7 @@ class EngineSwitchDoesNotLeakTheKey(unittest.TestCase):
             fo_config.write_file({"jev": {"backend": "openjev", "base_url": old.url, "allow_insecure_http": True}})
             env = clean_env(iso.home, PATH=os.path.join(iso.home, "bin") + ":/usr/bin:/bin", FO_TUI="plain",
                             TYPESAFE_API_KEY="fake-key-0123456789", TYPESAFE_BASE_URL=new.url)
-            p = subprocess.run([sys.executable, "-I", FO, "install"], input="1\n1\n1\n2\n\n",
+            p = subprocess.run([sys.executable, "-I", FO, "install"], input="1\n1\n1\n2\n\n\n",
                                capture_output=True, text=True, env=env, timeout=60)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(old.requests, [], "the TypeSafe key went to the previous engine's server")
@@ -295,7 +295,7 @@ class Round3(unittest.TestCase):
             signed_in_clis(b)
             fo_config.write_file({"providers": {"gemini": {"via": "gemini-cli", "model": "gemini-4-argon"}}})
             env = clean_env(iso.home, PATH=b + ":/usr/bin:/bin", FO_TUI="plain")
-            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n3\n2\n\n",
+            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n3\n2\n\n\n",
                                capture_output=True, text=True, env=env, timeout=60)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             g = read_json(os.path.join(iso.home, ".config", "frontier-orchestration", "config.json"))["providers"]["gemini"]
@@ -318,8 +318,10 @@ class Round3(unittest.TestCase):
             self.assertEqual(read_text(path).strip(), "new-key-123456")
 
     def test_consent_text_says_persistent(self):
+        # The installer shows the shared consent lines from fo_telemetry.
         src = read_text(fo_install.__file__)
-        self.assertIn("any persistent id", src)
+        self.assertIn("*fo_telemetry.CONSENT_LINES,", src)
+        self.assertIn("any persistent id", " ".join(fo_install.fo_telemetry.CONSENT_LINES))
 
 
 class Round4(unittest.TestCase):
@@ -476,11 +478,11 @@ class Round6(unittest.TestCase):
             holder = os.open(out, os.O_RDWR)  # the other run, still working: it holds the path
             fcntl.flock(holder, fcntl.LOCK_EX)
             try:
-                r = fo_providers.run(fo_config.load(), "codex", "x", out_file=out, cwd=iso.home, host="unknown")
+                with self.assertRaises(fo_providers.AnswerPathError) as cm:
+                    fo_providers.run(fo_config.load(), "codex", "x", out_file=out, cwd=iso.home, host="unknown")
             finally:
                 os.close(holder)
-            self.assertEqual(r["status"], "failed")
-            self.assertIn("another run", r["stderr_tail"])
+            self.assertIn("another run", str(cm.exception))
             self.assertEqual(read_text(out), "THE OTHER RUN'S ANSWER")
             self.assertEqual(signal.pthread_sigmask(signal.SIG_BLOCK, set()), set())
             # once the other run ends, a new run replaces the stale answer with its own
@@ -504,7 +506,7 @@ class Round6(unittest.TestCase):
                     "def boom(): raise OSError(28, 'No space left on device')\n"
                     "fo_lessons.require_vault = boom\n"
                     "sys.exit(fo_install.run_installer())") % os.path.dirname(fo_install.__file__)
-            p = subprocess.run([sys.executable, "-c", code], input="4\n1\n2\n\n", capture_output=True, text=True,
+            p = subprocess.run([sys.executable, "-c", code], input="4\n1\n2\n\n\n", capture_output=True, text=True,
                                env=env, timeout=60)
             self.assertNotEqual(p.returncode, 0)
             cfg = read_json(os.path.join(iso.home, ".config", "frontier-orchestration", "config.json"))
@@ -598,7 +600,7 @@ class Round7(unittest.TestCase):
             chosen = os.path.join(iso.home, "env-ledger")
             env = clean_env(iso.home, PATH=os.path.join(iso.home, "bin") + ":/usr/bin:/bin", FO_TUI="plain",
                             FO_LEDGER=chosen)
-            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n1\n2\n\n", capture_output=True,
+            p = subprocess.run([sys.executable, "-I", FO, "install"], input="4\n1\n2\n\n\n", capture_output=True,
                                text=True, env=env, timeout=60)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertTrue(os.path.isdir(os.path.join(chosen, "lessons")), "the ledger in effect was not set up")
@@ -659,9 +661,9 @@ class Round8(unittest.TestCase):
             with open(out, "w") as f:
                 f.write("ARCHIVED VERDICT")
             os.link(out, archive)
-            r = fo_providers.run(fo_config.load(), "codex", "x", out_file=out, cwd=iso.home, host="unknown")
-            self.assertEqual(r["status"], "failed")
-            self.assertIn("hard links", r["stderr_tail"])
+            with self.assertRaises(fo_providers.AnswerPathError) as cm:
+                fo_providers.run(fo_config.load(), "codex", "x", out_file=out, cwd=iso.home, host="unknown")
+            self.assertIn("hard links", str(cm.exception))
             self.assertEqual(read_text(archive), "ARCHIVED VERDICT")
 
     def test_env_engine_cannot_hide_a_bad_stored_engine(self):

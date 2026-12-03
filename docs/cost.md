@@ -17,6 +17,48 @@ Every route sends a policy to the engine. The measured dataset uses this one:
 If your spec has no `policy`, the router sends "Prefer the cheapest model that does the job
 reliably."
 
+The spec's `policy` text is a different thing from the `policy` section of the config (below).
+The spec's text goes to the engine. The config section is never sent to the engine.
+
+## Policy profiles
+
+A profile caps what a route and a review may spend. For a review loop, set it once, before the
+route: `fo.py config set policy.profile P`, or `export FO_PROFILE=P` for the session. In a Claude
+Code session, a profile set in the /plugin menu wins over the config (not over `FO_PROFILE`);
+`fo.py policy` shows the profile in effect and its source. Then `route`,
+`review`, `triage` and `lessons run-round` all use the same profile. To change the profile, route
+again. The `--profile P` flag of `route`,
+`review` and `triage` is for a one-off call; do not pass it to a single command inside a loop.
+`fo.py policy` prints the profile in effect and every knob. These values are design defaults, not measured
+results.
+
+| knob | cheap | fast | frontier |
+|---|---|---|---|
+| highest tier when stakes < 0.50 | mid | mid | any |
+| highest tier when stakes >= 0.50 | frontier | frontier | any |
+| reviewers when the route says `two` | 1 (2 when stakes >= 0.80) | 2 | 2 |
+| effort cap | medium (high when stakes >= 0.80) | low (medium when stakes >= 0.80) | none |
+| review timeout default (seconds) | 1800 | 900 | 1800 |
+| `max_rounds` default | 3 | 3 | 6 |
+| `fix_floor` default | high | high | medium |
+| `fix_order` default | introduced, pre-existing | introduced, pre-existing | introduced, pre-existing |
+
+- The tier cap applies after the independence filter. It never relaxes the independence rule,
+  REJECT or ESCALATE. A cap that would leave a task with no candidate keeps the lowest-tier
+  candidates, and `why` says so. The cap reads a model name with the same rule as the rest of
+  the route: the roster id or an alias. Any other name, also an exact id (`claude-fable-5-2`),
+  has unknown tier and counts as above the cap.
+- The decision without the cap is the floor: when it is ESCALATE (a high-stakes near-tie), the
+  capped decision is ESCALATE too, and `why` says so. A pick outside the candidates is REJECT, as
+  without a profile.
+- The cost: a route makes one engine request in every profile. With `cheap` or `fast` the request
+  asks up to two more questions per task: the choice over the candidates that the cap keeps below
+  0.50 stakes, and the choice over those it keeps at or above 0.50. A capped set that is the same
+  as a set already asked is not asked again. There is no second request and no added round trip.
+  The stakes answer selects the choice answer that counts; the model, the confidence and `why`
+  come from that one answer. With `frontier` the request is the same as without a profile.
+- `fo.py eval` measures the route without a profile.
+
 ## The evidence
 
 Measured on 2026-11-16 with `fo.py eval`, engine TypeSafe Jev, on the 20 labeled tasks in
@@ -85,7 +127,8 @@ With engine `off`, routing makes no network call.
 6. **Check, then measure.**
 
    ```bash
-   fo.py route --check tasks.json      # no network: roster ids and the independence rule
+   fo.py route --check tasks.json      # no network: roster ids, the independence rule, the task graph
+   fo.py plan tasks.json               # no network: waves of tasks that can run in parallel
    fo.py route tasks.json              # the decisions
    fo.py eval routing                  # the engine on the labeled dataset
    ```
