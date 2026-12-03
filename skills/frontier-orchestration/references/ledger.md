@@ -96,8 +96,8 @@ to fix a row, run `run-round` again with `--replace`: the values you give replac
 that reviewer's row in that round, and the other cells stay. A second row for the same round and
 reviewer without `--replace` is refused, so a retry cannot count twice.
 
-A round above the round cap (`fo.py policy`; default 6, from `FO_PROFILE` or the `policy`
-section of the config) is refused with a `STOP:` message, and the round is not recorded. The cap
+A round above the round cap (`fo.py policy`; default 6, from `FO_PROFILE`, a Claude Code plugin
+option or the `policy` section of the config) is refused with a `STOP:` message, and the round is not recorded. The cap
 counts review rounds, so a verification run (many checks of one run that only approve, with no fix
 between them) passes `--over-cap "verification checks, no fix"` above the cap. To record it,
 pass `--over-cap "REASON"`: the Note cell then starts with the marker `[fo:over-cap] REASON`. A

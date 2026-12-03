@@ -38,7 +38,8 @@ the server at `FO_OPENJEV_URL` echoes a one-time token that the supervisor gave 
 - `skills/frontier-orchestration/`: the skill. `SKILL.md`, `scripts/fo*.py`, `data/`, `evals/`,
   `references/`. skills.sh copies only this folder, so it must not reference files outside it.
 - `.claude-plugin/`, `.codex-plugin/`, `.agents/plugins/`, `.antigravity-plugin/`: host
-  manifests. `commands/`: the Claude Code `/frontier-orchestration:setup` command.
+  manifests. `commands/`: the Claude Code `/frontier-orchestration:setup` command. `hooks/`: the
+  Claude Code `SessionStart` hook that copies the /plugin options into the session environment.
 - `scripts/prepublish_check.py`: the release gate for a history before it is published.
 - `tests/`: the Python suite. `npm/`: the unpublished installer prototype. `collector/`: the
   telemetry collector. `docs/`: guides. `llms.txt`: the repository map.

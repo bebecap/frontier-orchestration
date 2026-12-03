@@ -151,8 +151,9 @@ them.
 ## Policy profiles
 
 A profile is one row of fixed knobs. `fo.py policy` prints the profile in effect and where it
-came from (the `--profile` flag, `FO_PROFILE`, the `policy` section of the config, or the
-default `frontier`). The values are design defaults, not measured results.
+came from (the `--profile` flag, `FO_PROFILE`, a Claude Code plugin option, the `policy` section
+of the config, or the default `frontier`). A plugin option for the round cap or the fix floor wins
+over the config. The values are design defaults, not measured results.
 
 | knob | cheap | fast | frontier |
 |---|---|---|---|
@@ -233,8 +234,8 @@ default `frontier`). The values are design defaults, not measured results.
   distinct title (`titles` in the JSON, `also:` lines in the text). Titles and locations are
   compared exactly: `./a.py:1` and `a.py:1` are two items.
 - The config keys `policy.max_rounds`, `policy.fix_floor` and `policy.fix_order` override the
-  profile's value. `fo.py lessons run-round` uses `FO_PROFILE` or the config (it has no
-  `--profile` flag). So a loop sets the profile once, before the route, with
+  profile's value. `fo.py lessons run-round` uses `FO_PROFILE`, a Claude Code plugin option or
+  the config (it has no `--profile` flag). So a loop sets the profile once, before the route, with
   `fo.py config set policy.profile P` or `export FO_PROFILE=P` for the session, and passes no
   `--profile` to `route`, `review` or `triage`. The flag is for a one-off call. To change the
   profile, route again. Without `export`, the value does not reach the commands that the shell

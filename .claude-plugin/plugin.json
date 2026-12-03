@@ -20,5 +20,39 @@
     "typesafe",
     "codex",
     "gemini"
-  ]
+  ],
+  "userConfig": {
+    "profile": {
+      "type": "string",
+      "title": "Review profile",
+      "description": "The review profile: cheap, fast or frontier. Applies from the next session. \"from config\": the profile comes from FO_PROFILE or fo.py config.",
+      "options": [
+        "from config",
+        "cheap",
+        "fast",
+        "frontier"
+      ],
+      "default": "from config"
+    },
+    "max_rounds": {
+      "type": "number",
+      "title": "Round cap",
+      "description": "The round cap, a whole number from 1 to 50. Applies from the next session. Empty: the cap comes from the config, then the profile.",
+      "min": 1,
+      "max": 50
+    },
+    "fix_floor": {
+      "type": "string",
+      "title": "Fix floor",
+      "description": "The lowest severity that is fixed in the loop. Applies from the next session. \"from profile\": the floor comes from the config, then the profile.",
+      "options": [
+        "from profile",
+        "blocker",
+        "high",
+        "medium",
+        "low"
+      ],
+      "default": "from profile"
+    }
+  }
 }

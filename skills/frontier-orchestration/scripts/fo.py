@@ -148,7 +148,8 @@ a reviewer of the producer's own vendor does not count as the independent review
   --out-dir DIR             write one answer file per reviewer to DIR
                             (default: the private asks folder in the state folder)
   --timeout S               stop each CLI after S seconds (default: the profile's review timeout)
-  --profile P               cheap|fast|frontier (default: FO_PROFILE, then the config, then frontier);
+  --profile P               cheap|fast|frontier (default: FO_PROFILE, then the plugin option, then
+                            the config, then frontier);
                             sets the default timeout and effort; it never drops a listed reviewer;
                             for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --round N                 the round number, 1 to 9999; checked against the round cap
@@ -170,13 +171,14 @@ allowed candidate); else exit 0
   --demo                    route the built-in demo tasks
   --check [tasks.json]      check the roster and the task file; no routing
   --profile P               cheap|fast|frontier: cap the model tier and the effort after the
-                            independence filter (default: FO_PROFILE, then the config, then frontier);
+                            independence filter (default: FO_PROFILE, then the plugin option, then
+                            the config, then frontier);
                             for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --json                    print the decisions as JSON
   -h, --help                show this help and exit""",
     "policy": """usage: fo.py policy [--profile P] [--json]
-print the review policy in effect: the profile and where it came from (flag, env, config or
-default), every knob, the round cap, the fix floor and the fix order; read only, no network
+print the review policy in effect: the profile and where it came from (flag, env, plugin
+option, config or default), every knob, the round cap, the fix floor and the fix order; read only, no network
 exit 0; exit 1 on a bad flag or a config error
   --profile P               cheap|fast|frontier: show this profile instead of the one in effect
   --json                    print the policy as JSON
@@ -196,7 +198,8 @@ VERDICT line) always gives at least one fix now item. Prose is never parsed; rea
 exit 0 when every file was read; else exit 1
   FILE                      a reviewer answer file (the reviewer label is its name without .md)
   --round N                 the round number: on the round cap the fix floor is at least high
-  --profile P               cheap|fast|frontier (default: FO_PROFILE, then the config, then frontier);
+  --profile P               cheap|fast|frontier (default: FO_PROFILE, then the plugin option, then
+                            the config, then frontier);
                             for a one-off call: a loop sets the profile once (config or FO_PROFILE)
   --json                    print the lists as JSON
   -h, --help                show this help and exit""",
@@ -435,6 +438,15 @@ def cmd_setup(args: list) -> int:
     on, why = fo_telemetry.status(cfg)
     print(f"telemetry: {why}")
     print(fo_policy.summary_line(fo_policy.resolve(cfg, os.environ, opts.get("--profile"))))
+    if opts.get("--profile") is not None:  # --profile wrote the config: say when FO_PROFILE or a plugin option wins
+        try:  # never an error after the config is written
+            later = fo_policy.resolve(cfg, os.environ)
+        except fo_policy.PolicyError as e:
+            print(f"note: later commands stop with a config error: {e}")
+        else:
+            if later["profile"] != opts.get("--profile"):
+                print(f"note: later commands use profile {later['profile']} (from {later['source']}), "
+                      "which wins over the config")
     print(f"next: {fo_config.cli()} doctor --live")
     fo_telemetry.record_setup(fo_telemetry.setup_props(cfg, resolved), cfg)  # only when the values changed
     return 0
@@ -910,7 +922,7 @@ def main(argv: list) -> int:
         print(fo_config.VERSION)
         return 0
     if cmd == "install":
-        fo_policy.env_profile(os.environ)  # a bad FO_PROFILE stops the installer before any work (PolicyError)
+        fo_policy.resolve({}, os.environ)  # a bad FO_PROFILE or FO_PLUGIN_* value stops the installer before any work
         import fo_install
         return fo_install.run_installer()
     if cmd == "setup":

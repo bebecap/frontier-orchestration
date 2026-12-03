@@ -37,6 +37,7 @@ test('bundle holds the plugin layout and nothing else', () => {
   for (const need of [
     '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json',
     '.agents/plugins/marketplace.json', '.antigravity-plugin/plugin.json', 'commands/setup.md',
+    'hooks/hooks.json', 'hooks/session_env.py',
     'skills/frontier-orchestration/SKILL.md', FO_REL, 'skills/frontier-orchestration/scripts/fo_install.py',
     'assets/logo.svg', 'LICENSE', 'PRIVACY.md',
   ]) assert.ok(list.includes(need), `bundle is missing ${need}`);

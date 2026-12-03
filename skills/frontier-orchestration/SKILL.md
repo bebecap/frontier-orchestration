@@ -41,7 +41,7 @@ What setup decides (all stored in `~/.config/frontier-orchestration/config.json`
 | Providers (`--providers`) | any of `claude,codex,gemini`; each reached by the first transport found (§1a) |
 | Telemetry (`--telemetry`) | `yes` or `no`. Opt-in, anonymous counts only (see `references/privacy.md`) |
 | Ledger (`--ledger`) | a folder for lessons and runs; default `~/.local/share/frontier-orchestration/ledger` |
-| Profile (`--profile`, `--max-rounds`, `--fix-floor`) | `cheap`, `fast`, `frontier` (default); see `fo.py policy`. Optional. After the required answers, offer one optional question for the profile (one line per option, default `frontier`); pass `--profile` only when the user picks one. `--max-rounds` and `--fix-floor` stay flags only |
+| Profile (`--profile`, `--max-rounds`, `--fix-floor`) | `cheap`, `fast`, `frontier` (default); see `fo.py policy`. Optional. After the required answers, offer one optional question for the profile (one line per option, default `frontier`); pass `--profile` only when the user picks one. `--max-rounds` and `--fix-floor` stay flags only. In Claude Code, the /plugin options (profile, round cap, fix floor) win over the config from the next session; `fo.py policy` shows the source `plugin option` |
 
 Then `fo.py doctor --live` makes one tiny Jev call and checks every provider transport.
 

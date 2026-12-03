@@ -27,6 +27,8 @@ that holds `skills/frontier-orchestration/`.
      1800-second review timeout; round cap 6.
    The user can skip it: then the profile that is already set stays (`frontier` on a new
    install). `--max-rounds N` and `--fix-floor F` stay flags only: never ask them.
+   An option set in the /plugin menu (Configure options) wins over the config from the next
+   session.
 4. Run `FO setup` again with the answers as flags (`--jev`, `--providers`, `--telemetry`). Add
    `--profile P` only when the user picked a profile; else leave it out. Without `--profile`,
    setup keeps the profile that is already set in the config (`frontier` on a new install; see

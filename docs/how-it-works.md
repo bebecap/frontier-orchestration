@@ -160,7 +160,8 @@ different-vendor reviewer) or `two` (stakes 0.50 or above: the ship gate of blin
 different-vendor reviewers; the `reviewers` field says how many). `effort`: `low` when stakes are below 0.50, else `high`. Both are null on a REJECT.
 The 0.50 threshold reuses the gate's stakes floor and is not measured.
 
-`fo.py route` also applies the review profile (`--profile`, `FO_PROFILE` or `policy.profile`). A
+`fo.py route` also applies the review profile (`--profile`, `FO_PROFILE`, the Claude Code plugin
+option or `policy.profile`). A
 profile can cap the model tier (after the independence filter) and the `effort`, and it sets how
 many reviewers a `two` decision gets. Each decision of `fo.py route` then has the keys `profile`,
 `tier_cap`, `reviewers`, `max_rounds` and `fix_floor`. The default profile, `frontier`, caps

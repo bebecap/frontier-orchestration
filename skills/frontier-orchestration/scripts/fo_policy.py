@@ -9,7 +9,9 @@ them equal.
 
 The `policy` section of the config is never sent to the decision engine and never sent as
 telemetry. It is a different thing from the free-text `policy` line of a task file, which the
-engine reads.
+engine reads. The Claude Code plugin options (the FO_PLUGIN_* variables that the plugin's
+SessionStart hook sets for one session) are read from the environment that the caller passes to
+resolve(); they are never written to a file and never sent as telemetry.
 
 This module imports no fo_* module, reads no file, starts no process and uses no network.
 """
@@ -174,7 +176,46 @@ def flag_profile_problem(v, flag: str = "--profile"):
 
 
 class PolicyError(ValueError):
-    """A bad FO_PROFILE. fo.py prints it as a config error (exit 1) before any work or event."""
+    """A bad FO_PROFILE or FO_PLUGIN_* value. fo.py prints it as a config error (exit 1) before any
+    work or event."""
+
+
+# ---------- the Claude Code plugin options ----------
+
+# The options of the /plugin menu (`userConfig` in .claude-plugin/plugin.json). The plugin's
+# SessionStart hook (hooks/session_env.py) copies each one into the environment of the Bash
+# commands of that one session, under these names. The first picker value of an option means "this
+# option sets nothing" (a test keeps the manifest equal to these lists).
+PLUGIN_ENV = {"profile": "FO_PLUGIN_PROFILE", "max_rounds": "FO_PLUGIN_MAX_ROUNDS",
+              "fix_floor": "FO_PLUGIN_FIX_FLOOR"}
+PLUGIN_UNSET = {"profile": "from config", "fix_floor": "from profile"}
+PLUGIN_SOURCE = "plugin option"
+_PLUGIN_NUMBER = re.compile(r"([0-9]{1,2})(?:\.0{1,6})?", re.ASCII)  # 6, 06, 6.0 to 6.000000
+_PLUGIN_HINT = "a Claude Code plugin option: change it in /plugin, it applies from the next session"
+
+
+def plugin_value(env, key: str):
+    """The value of one plugin option in `env`, or None when it sets nothing: absent, empty, only
+    white space, or the first picker value. Else it must pass the validator of the matching config
+    key (PolicyError, as for a bad FO_PROFILE). max_rounds: ASCII digits (one or two) with an
+    optional "." and one to six zeros, then 1 to 50, returned as an int."""
+    name = PLUGIN_ENV[key]
+    raw = str((env or {}).get(name, "") or "")
+    value = raw.strip()
+    if not value or value == PLUGIN_UNSET.get(key):
+        return None
+    if key == "max_rounds":
+        m = _PLUGIN_NUMBER.fullmatch(value)
+        number = int(m.group(1)) if m else None
+        if number is None or max_rounds_problem(number):
+            raise PolicyError(f"{name} must be a whole number from 1 to {MAX_ROUNDS_LIMIT}, "
+                              f"not {value[:40]!r} ({_PLUGIN_HINT})")
+        return number
+    check, words = ((profile_problem, "cheap, fast or frontier") if key == "profile"
+                    else (fix_floor_problem, "blocker, high, medium or low"))
+    if check(value):
+        raise PolicyError(f"{name} must be {words}, not {value[:40]!r} ({_PLUGIN_HINT})")
+    return value
 
 
 # ---------- the policy in effect ----------
@@ -191,14 +232,17 @@ def env_profile(env):
 
 
 def resolve(cfg: dict, env=None, flag=None) -> dict:
-    """The policy in effect. Order for the profile: the flag, then FO_PROFILE, then the config
-    file, then the default. A knob set in the config (max_rounds, fix_floor, fix_order) wins over
-    the profile's own value.
+    """The policy in effect. Order for the profile: the flag, then FO_PROFILE, then the plugin
+    option (FO_PLUGIN_PROFILE), then the config file, then the default. Order for max_rounds and
+    fix_floor: the plugin option (FO_PLUGIN_MAX_ROUNDS, FO_PLUGIN_FIX_FLOOR), then the config, then
+    the value of the profile in effect. fix_order: the config, then the profile.
 
     `cfg` is what fo_config.load() returned. Everything comes from that one read of the config
     file: the knobs from its `policy` section, and the profile's source from `cfg.file` (the file
     as read for it). A plain dict without `file` counts as the file itself. A bad FO_PROFILE is an
-    error only when no flag is given (PolicyError)."""
+    error only when no flag is given, and a bad FO_PLUGIN_PROFILE only when neither the flag nor
+    FO_PROFILE is given. A bad FO_PLUGIN_MAX_ROUNDS or FO_PLUGIN_FIX_FLOOR is always an error
+    (PolicyError): a bad plugin value never falls back to a different cap or floor."""
     section = (cfg or {}).get("policy")
     section = section if isinstance(section, dict) else {}
     stored = getattr(cfg, "file", cfg) or {}
@@ -207,6 +251,8 @@ def resolve(cfg: dict, env=None, flag=None) -> dict:
         profile, source = flag, "flag"
     elif env_profile(env) is not None:
         profile, source = env_profile(env), "env"
+    elif plugin_value(env, "profile") is not None:
+        profile, source = plugin_value(env, "profile"), PLUGIN_SOURCE
     elif stored.get("profile") is not None:
         profile, source = stored["profile"], "config"
     else:
@@ -216,9 +262,10 @@ def resolve(cfg: dict, env=None, flag=None) -> dict:
     row = PROFILES[profile]
     out = {"profile": profile, "source": source, "knobs": {k: row[k] for k in KNOBS}}
     for key in ("max_rounds", "fix_floor", "fix_order"):
-        value = section.get(key)
+        plugin = plugin_value(env, key) if key in PLUGIN_ENV else None
+        value = section.get(key) if plugin is None else plugin
         out[key] = list(value) if isinstance(value, list) else value
-        out[key + "_source"] = "config"
+        out[key + "_source"] = "config" if plugin is None else PLUGIN_SOURCE
         if value is None:
             out[key] = list(row[key]) if isinstance(row[key], list) else row[key]
             out[key + "_source"] = "profile"
@@ -477,9 +524,13 @@ def reviewers_text(knobs: dict) -> str:
     return _with_high(knobs["reviewers_two"], knobs["reviewers_two_high"])
 
 
+# The words for the source of a knob (max_rounds_source, fix_floor_source) in the text forms.
+KNOB_SOURCE_TEXT = {"profile": "profile default", "config": "config", PLUGIN_SOURCE: PLUGIN_SOURCE}
+
+
 def render_policy(p: dict) -> str:
     k = p["knobs"]
-    src = {"profile": "profile default", "config": "config"}
+    src = KNOB_SOURCE_TEXT
     return "\n".join([
         f"policy: profile {p['profile']} (from {p['source']})",
         f"  highest tier when stakes < {LOW_TIER_LINE:.2f}: {k['tier_cap_low'] or 'any'}",
@@ -506,7 +557,7 @@ def route_line(p: dict) -> str:
 
 
 def summary_line(p: dict) -> str:
-    src = {"profile": "profile default", "config": "config"}
+    src = KNOB_SOURCE_TEXT
     return (f"policy: profile {p['profile']} ({p['source']}), max rounds {p['max_rounds']} "
             f"({src[p['max_rounds_source']]}), fix floor {p['fix_floor']} ({src[p['fix_floor_source']]})")
 

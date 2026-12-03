@@ -61,8 +61,8 @@ fo.py review --reviewers codex:gpt-6.1-sol,codex:gpt-6-astra,gemini --prompt-fil
   (`review refused: ...`). SIGTERM or Ctrl-C stops every reviewer and its CLI.
 - The independence rule stays your duty: a reviewer of the producer's own vendor does not count
   as the independent review.
-- `--profile cheap|fast|frontier` (default: `FO_PROFILE`, then `policy.profile` in the config,
-  then `frontier`) is for a one-off call; a review loop sets the profile once, before the route,
+- `--profile cheap|fast|frontier` (default: `FO_PROFILE`, then the Claude Code plugin option,
+  then `policy.profile` in the config, then `frontier`) is for a one-off call; a review loop sets the profile once, before the route,
   in the config or with `export FO_PROFILE=P`. To change the profile, route again. It sets the
   default `--timeout` (1800, 900 or 1800 s) and the default `--effort`
   (`medium`, `low` or none). An explicit `--timeout` or `--effort` wins. Only Codex and Gemini

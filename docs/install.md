@@ -33,6 +33,39 @@ claude plugin install frontier-orchestration@frontier-orchestration
 Then run `/frontier-orchestration:setup` in a session. This command asks the setup questions for
 you (see [commands/setup.md](../commands/setup.md)).
 
+#### Plugin options (Claude Code)
+
+Open `/plugin`, then **Installed**, then frontier-orchestration, then **Configure options**. From
+a terminal, `claude plugin configure frontier-orchestration@frontier-orchestration` shows the
+options. There are three options:
+
+| Option | Values | The first value means |
+|---|---|---|
+| Review profile | `from config`, `cheap`, `fast`, `frontier` | the profile comes from `FO_PROFILE`, then the config, then `frontier` |
+| Round cap | a whole number from 1 to 50, or empty | empty: the cap comes from the config, then the profile |
+| Fix floor | `from profile`, `blocker`, `high`, `medium`, `low` | the floor comes from the config, then the profile |
+
+How the options reach the skill:
+
+- When a session starts, the plugin's `SessionStart` hook (`hooks/session_env.py`) copies the
+  three options into the environment of the shell commands of that session, as
+  `FO_PLUGIN_PROFILE`, `FO_PLUGIN_MAX_ROUNDS` and `FO_PLUGIN_FIX_FLOOR`. It writes no other file
+  and sends nothing. It prints nothing and never stops a session.
+- A changed option applies from the next session. The session that is open keeps the values that
+  it started with. The hook runs again on each `SessionStart` (startup, resume, `/clear`,
+  compaction, fork).
+- The options are not stored in `config.json`. They apply only in Claude Code sessions with the
+  plugin enabled. A plain terminal and other hosts use `fo.py config` and `FO_PROFILE`.
+- Order, highest first. Profile: `--profile`, `FO_PROFILE`, the plugin option, the config, then
+  `frontier`. Round cap and fix floor: the plugin option, the config, then the value of the
+  profile in effect. `fo.py setup --profile`, `--max-rounds` and `--fix-floor` still write the
+  config. The setup summary shows the value in effect and its source, so you see when a plugin
+  option wins.
+- A plugin value that is not valid stops every command that reads the policy with a config error,
+  the same as a bad `FO_PROFILE`. A bad value never falls back to a different cap.
+- Version floors: the pickers need Claude Code 2.1.271 or later. `claude plugin configure` needs
+  2.1.285 or later. The hook needs `python3` on `PATH`; without it, the options do not apply.
+
 ### OpenAI Codex
 
 ```bash
@@ -276,8 +309,8 @@ fo.py policy                                       # the policy in effect, and w
 
 `fo.py config get` and `fo.py config show` print the defaults, the config file and these
 environment variables: `FO_JEV_BACKEND`, `FO_JEV_BASE_URL`, `FO_JEV_MODEL`, `FO_LEDGER`,
-`FO_LEDGER_LOG` and `FO_TELEMETRY` (off only). They do not show `FO_PROFILE`: `fo.py policy`
-shows the profile in effect and its source. To see the telemetry choice in the file, run
+`FO_LEDGER_LOG` and `FO_TELEMETRY` (off only). They do not show `FO_PROFILE` or the plugin
+options: `fo.py policy` shows the profile in effect and its source. To see the telemetry choice in the file, run
 `fo.py config get telemetry.enabled` without `FO_TELEMETRY` set.
 
 `config set` checks the whole config after the change. It refuses `null` for a whole section
@@ -288,7 +321,12 @@ a path value are removed before it is checked, saved and used.
 Environment overrides: `FO_CONFIG`, `FO_JEV_BACKEND`, `FO_JEV_BASE_URL`, `FO_JEV_MODEL`,
 `FO_LEDGER`, `FO_LEDGER_LOG`, `FO_TELEMETRY`, `FO_PROFILE` (the review profile: `cheap`, `fast`
 or `frontier`; a `--profile` flag wins over it, and it wins over the config; any other value is a
-config error, but only for a command that reads the policy without `--profile`), `TYPESAFE_BASE_URL` (typesafe engine only),
+config error, but only for a command that reads the policy without `--profile`),
+`FO_PLUGIN_PROFILE`, `FO_PLUGIN_MAX_ROUNDS` and `FO_PLUGIN_FIX_FLOOR` (the Claude Code plugin
+options; the plugin's hook sets them for one session, see
+[Plugin options](#plugin-options-claude-code); `FO_PLUGIN_PROFILE` comes after `FO_PROFILE`, and
+the cap and the floor win over the config; a value that is not valid is a config error),
+`TYPESAFE_BASE_URL` (typesafe engine only),
 `DO_NOT_TRACK`, `FO_OPENJEV_URL` (where `fo.py install` looks for OpenJev on this machine, waits
 for it and saves it as `jev.base_url`; `https://`, or `http://` to `127.0.0.1`, `localhost` or
 `[::1]`, with a valid port and no user name; scheme and host may be in any case, but

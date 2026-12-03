@@ -38,6 +38,13 @@ library.
 From a terminal, use `claude plugin marketplace add ...` and `claude plugin install ...` with
 the same arguments. Then run `/frontier-orchestration:setup` in a session.
 
+Plugin options: in Claude Code, open `/plugin`, then **Installed**, then frontier-orchestration,
+then **Configure options**. You can set the review profile, the round cap and the fix floor. A
+value applies from the next session and wins over the config. The pickers need Claude Code
+2.1.271 or later, and `claude plugin configure` needs 2.1.285 or later. The options work only in
+Claude Code sessions with the plugin enabled. A plain terminal and other hosts use
+`fo.py config` and `FO_PROFILE`. See [docs/install.md](docs/install.md#plugin-options-claude-code).
+
 **Any agent that reads `SKILL.md`** ([skills.sh](https://skills.sh)):
 
 ```bash

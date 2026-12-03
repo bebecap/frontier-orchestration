@@ -332,7 +332,8 @@ It never touches your config (`~/.config/frontier-orchestration/`) or your ledge
 
 `scripts/bundle.mjs` copies the plugin layout from the repository root into `npm/bundle/`:
 `.claude-plugin/`, `.codex-plugin/`, `.agents/`, `.antigravity-plugin/`,
-`skills/frontier-orchestration/`, `commands/`, `assets/`, `LICENSE` and `PRIVACY.md`. It skips
+`skills/frontier-orchestration/`, `commands/`, `hooks/` (the Claude Code `SessionStart` hook of
+the plugin options), `assets/`, `LICENSE` and `PRIVACY.md`. It skips
 `__pycache__`, `*.pyc`, `tests` and `.DS_Store`. `assets/` is in the bundle because
 `.antigravity-plugin/plugin.json` names `assets/logo.svg`.
 

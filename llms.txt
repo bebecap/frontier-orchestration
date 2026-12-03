@@ -12,6 +12,7 @@ Start with SKILL.md for the agent rules. Then run `fo.py --help` for the command
 
 - [SKILL.md](skills/frontier-orchestration/SKILL.md): the rules an agent follows: discovery, routing, the gate, the independence rule, pipelines, throughput (more tasks in less time), the learning loop
 - [commands/setup.md](commands/setup.md): the Claude Code `/frontier-orchestration:setup` command
+- [hooks/hooks.json](hooks/hooks.json): the Claude Code `SessionStart` hook; [hooks/session_env.py](hooks/session_env.py) copies the /plugin options (profile, round cap, fix floor) into the session environment as `FO_PLUGIN_*`
 
 ## Code
 

@@ -669,6 +669,9 @@ def run_installer() -> int:
             ui.warn("FO_LEDGER / FO_LEDGER_LOG are set in this shell and override the ledger folder you choose here.")
         if os.environ.get("FO_PROFILE", "").strip():
             ui.warn("FO_PROFILE is set in this shell and overrides the profile you choose here.")
+        if os.environ.get("FO_PLUGIN_PROFILE", "").strip() not in ("", fo_policy.PLUGIN_UNSET["profile"]):
+            ui.warn("A Claude Code plugin option (FO_PLUGIN_PROFILE) is set in this session and overrides "
+                    "the profile you choose here.")
         while True:
             try:
                 jev = choose_engine(answers)
