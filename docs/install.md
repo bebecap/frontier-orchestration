@@ -56,7 +56,9 @@ How the options reach the skill:
   and an older value of an earlier start does not stay in effect.
 - A changed option applies from the next session. The session that is open keeps the values that
   it started with. The hook runs again on each `SessionStart` (startup, resume, `/clear`,
-  compaction, fork).
+  compaction, fork). After you change an option, start a new session: a resumed session can
+  keep the earlier value, because the host can keep the environment file of an earlier start.
+  `fo.py policy` shows the value in effect and its source.
 - The options are not stored in `config.json`. They apply only in Claude Code sessions with the
   plugin enabled. A plain terminal and other hosts use `fo.py config` and `FO_PROFILE`.
 - Order, highest first. Profile: `--profile`, `FO_PROFILE`, the plugin option, the config, then
