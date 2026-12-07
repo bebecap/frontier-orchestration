@@ -1,0 +1,771 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="Frontier Orchestration review loop. Two blind reviewers, gpt-6.1-sol and gpt-6-astra, review one frozen commit. In round 1 of 6 gpt-6.1-sol requests changes and gpt-6-astra approves, fo.py triage sorts the findings into fix now, owner decision and deferred, and only the fix-now finding goes to the fix step and back to the commit. In round 2 every reviewer approves the same commit and the gate closes.">
+  <title>Frontier Orchestration review loop. Two blind reviewers, gpt-6.1-sol and gpt-6-astra, review one frozen commit. In round 1 of 6 gpt-6.1-sol requests changes and gpt-6-astra approves, fo.py triage sorts the findings into fix now, owner decision and deferred, and only the fix-now finding goes to the fix step and back to the commit. In round 2 every reviewer approves the same commit and the gate closes.</title>
+  <!--
+    STORYBOARD (master cycle 20 s, every animation 20s linear infinite)
+    1. 0-28 %   Round 1. Counter "round 1 / 6". Both blind reviewer cards scan the one
+                frozen commit (3-18 %). gpt-6.1-sol returns request_changes, gpt-6-astra
+                returns approve (18-20.5 %). Three
+                FINDING rows drop out under the cards (20-28 %).
+    2. 31-50 %  fo.py triage: the bucket names come in (31.5-34 %), then each row leaves
+                its slot under the cards and slides into its bucket from the bucket's left
+                edge: deferred (gray), owner decision (amber), fix now (teal) (33-39.5 %).
+                "fix" comes in (43 %); only the fix-now row moves down to the fix step
+                (44-47 %); a check draws (48.5-50 %).
+    3. 50-77 %  A teal fix chip travels the return path back to the commit and lights it
+                (50.5-56.5 %); the commit hash changes (57.5-59 %). Counter and command
+                roll to round 2 (58.5-60.5 %). The gate rises under the cards (59.5-61.5 %)
+                and the triage column steps back (61-63 %). Both reviewers scan again
+                (62-75 %) and return approve (74-77 %).
+    4. 78-89 %  Both approval slots fill; the lock snaps shut (78-79.6 %); caption
+                "every reviewer approves the same commit" under it (80.5-82.5 %). Hold.
+    5. 89-97 %  Staggered reset: caption, lock, verdicts, gate, rows, labels, counter,
+                command, hash, column.
+    Poster (static attributes, reduced motion): round 2 / 6, both approve, rows sorted,
+    fix-now row in the fix step, gate closed, caption.
+  -->
+  <defs>
+    <clipPath id="card">
+      <rect x="0" y="0" width="1200" height="420" rx="16"/>
+    </clipPath>
+    <clipPath id="counter">
+      <rect x="980" y="26" width="196" height="30"/>
+    </clipPath>
+    <clipPath id="cmd">
+      <rect x="240" y="62" width="340" height="26"/>
+    </clipPath>
+    <!-- each row is seen only in its drop slot and in its bucket, so it never crosses a label or a card -->
+    <clipPath id="clipD">
+      <rect x="230" y="251" width="440" height="32"/>
+      <rect x="728" y="111" width="444" height="32"/>
+    </clipPath>
+    <clipPath id="clipO">
+      <rect x="230" y="279" width="440" height="32"/>
+      <rect x="728" y="167" width="444" height="32"/>
+    </clipPath>
+    <clipPath id="clipF">
+      <rect x="230" y="223" width="440" height="32"/>
+      <rect x="728" y="222" width="444" height="92"/>
+    </clipPath>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1" fill="#1c2030"/>
+    </pattern>
+    <linearGradient id="scanBand" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6ec88c" stop-opacity="0"/>
+      <stop offset="1" stop-color="#6ec88c" stop-opacity="0.22"/>
+    </linearGradient>
+    <radialGradient id="glowTeal" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="72">
+      <stop offset="0" stop-color="#5eead4" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowChip" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="40">
+      <stop offset="0" stop-color="#5eead4" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <style>
+    .mono{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace}
+    text{font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+    .sans{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif}
+
+    .drift{animation:drift 20s linear infinite}
+    .scan1{animation:scan1 20s linear infinite}
+    .scan2{animation:scan2 20s linear infinite}
+    .work1{animation:work1 20s linear infinite}
+    .work2{animation:work2 20s linear infinite}
+    .rc1{animation:rc1 20s linear infinite}
+    .rc2{animation:rc2 20s linear infinite}
+    .ap1{animation:ap1 20s linear infinite}
+    .ap2{animation:ap2 20s linear infinite}
+    .rD{animation:rD 20s linear infinite}
+    .rO{animation:rO 20s linear infinite}
+    .rF{animation:rF 20s linear infinite}
+    .aD{animation:aD 20s linear infinite}
+    .aO{animation:aO 20s linear infinite}
+    .aF{animation:aF 20s linear infinite}
+    .labD{animation:labD 20s linear infinite}
+    .labO{animation:labO 20s linear infinite}
+    .labF{animation:labF 20s linear infinite}
+    .labX{animation:labX 20s linear infinite}
+    .col{animation:col 20s linear infinite}
+    .tri{animation:tri 20s linear infinite}
+    .chk{animation:chk 20s linear infinite}
+    .chip{animation:chip 20s linear infinite}
+    .trail{animation:trail 20s linear infinite}
+    .hA{animation:hA 20s linear infinite}
+    .hB{animation:hB 20s linear infinite}
+    .flash{animation:flash 20s linear infinite}
+    .cnt1{animation:cnt1 20s linear infinite}
+    .cnt2{animation:cnt2 20s linear infinite}
+    .pip2{animation:pip2 20s linear infinite}
+    .cmd1{animation:cmd1 20s linear infinite}
+    .cmd2{animation:cmd2 20s linear infinite}
+    .gIn{animation:gIn 20s linear infinite}
+    .shk{animation:shk 20s linear infinite}
+    .lockT{animation:lockT 20s linear infinite}
+    .glow{animation:glow 20s linear infinite}
+    .sl1{animation:sl1 20s linear infinite}
+    .sl2{animation:sl2 20s linear infinite}
+    .cap{animation:cap 20s linear infinite}
+    .ghost{animation:ghost 20s linear infinite}
+
+    /* ambient: the dot grid drifts and comes back */
+    @keyframes drift{
+      0%{transform:translate(0px,0px);animation-timing-function:ease-in-out}
+      50%{transform:translate(14px,14px);animation-timing-function:ease-in-out}
+      100%{transform:translate(0px,0px)}
+    }
+
+    /* reviewer scan lines: round 1 and round 2 */
+    @keyframes scan1{
+      0%{opacity:0;transform:translateY(0px)}
+      3%{opacity:0;transform:translateY(0px)}
+      4%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in-out}
+      10%{opacity:1;transform:translateY(38px);animation-timing-function:ease-in-out}
+      16%{opacity:1;transform:translateY(0px)}
+      17%{opacity:0;transform:translateY(0px)}
+      62%{opacity:0;transform:translateY(0px)}
+      63%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in-out}
+      68%{opacity:1;transform:translateY(38px);animation-timing-function:ease-in-out}
+      73%{opacity:1;transform:translateY(0px)}
+      74%{opacity:0;transform:translateY(0px)}
+      100%{opacity:0;transform:translateY(0px)}
+    }
+    @keyframes scan2{
+      0%{opacity:0;transform:translateY(0px)}
+      4%{opacity:0;transform:translateY(0px)}
+      5%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in-out}
+      11%{opacity:1;transform:translateY(38px);animation-timing-function:ease-in-out}
+      17%{opacity:1;transform:translateY(0px)}
+      18%{opacity:0;transform:translateY(0px)}
+      63%{opacity:0;transform:translateY(0px)}
+      64%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in-out}
+      69%{opacity:1;transform:translateY(38px);animation-timing-function:ease-in-out}
+      74%{opacity:1;transform:translateY(0px)}
+      75%{opacity:0;transform:translateY(0px)}
+      100%{opacity:0;transform:translateY(0px)}
+    }
+    @keyframes work1{
+      0%{opacity:0}
+      3%{opacity:0}
+      4%{opacity:0.6}
+      16%{opacity:0.6}
+      17%{opacity:0}
+      62%{opacity:0}
+      63%{opacity:0.6}
+      73%{opacity:0.6}
+      74%{opacity:0}
+      100%{opacity:0}
+    }
+    @keyframes work2{
+      0%{opacity:0}
+      4%{opacity:0}
+      5%{opacity:0.6}
+      17%{opacity:0.6}
+      18%{opacity:0}
+      63%{opacity:0}
+      64%{opacity:0.6}
+      74%{opacity:0.6}
+      75%{opacity:0}
+      100%{opacity:0}
+    }
+
+    /* verdict pills */
+    @keyframes rc1{
+      0%{opacity:0;transform:translateY(6px)}
+      18%{opacity:0;transform:translateY(6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      19.5%{opacity:1;transform:translateY(0px)}
+      55%{opacity:1;transform:translateY(0px)}
+      56.5%{opacity:0;transform:translateY(0px)}
+      56.6%{opacity:0;transform:translateY(6px)}
+      100%{opacity:0;transform:translateY(6px)}
+    }
+    @keyframes rc2{
+      0%{opacity:0;transform:translateY(6px)}
+      19%{opacity:0;transform:translateY(6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      20.5%{opacity:1;transform:translateY(0px)}
+      55.5%{opacity:1;transform:translateY(0px)}
+      57%{opacity:0;transform:translateY(0px)}
+      57.1%{opacity:0;transform:translateY(6px)}
+      100%{opacity:0;transform:translateY(6px)}
+    }
+    @keyframes ap1{
+      0%{opacity:0;transform:translateY(6px)}
+      74%{opacity:0;transform:translateY(6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      75.5%{opacity:1;transform:translateY(0px)}
+      91%{opacity:1;transform:translateY(0px)}
+      92.5%{opacity:0;transform:translateY(0px)}
+      92.6%{opacity:0;transform:translateY(6px)}
+      100%{opacity:0;transform:translateY(6px)}
+    }
+    @keyframes ap2{
+      0%{opacity:0;transform:translateY(6px)}
+      75.5%{opacity:0;transform:translateY(6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      77%{opacity:1;transform:translateY(0px)}
+      91.5%{opacity:1;transform:translateY(0px)}
+      93%{opacity:0;transform:translateY(0px)}
+      93.1%{opacity:0;transform:translateY(6px)}
+      100%{opacity:0;transform:translateY(6px)}
+    }
+
+    /* FINDING rows: drop out under the cards, leave the slot to the right (clipped),
+       slide into the bucket from its left edge (clipped); the fix-now row then moves
+       down to the fix step */
+    @keyframes rF{
+      0%{opacity:0;transform:translate(-496px,-74px)}
+      20%{opacity:0;transform:translate(-496px,-74px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      23%{opacity:1;transform:translate(-496px,-56px)}
+      37%{opacity:1;transform:translate(-496px,-56px);animation-timing-function:cubic-bezier(.45,0,.2,1)}
+      39.5%{opacity:1;transform:translate(0px,-56px)}
+      44%{opacity:1;transform:translate(0px,-56px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      47%{opacity:1;transform:translate(0px,0px)}
+      92.5%{opacity:1;transform:translate(0px,0px)}
+      94.5%{opacity:0;transform:translate(0px,0px)}
+      94.6%{opacity:0;transform:translate(-496px,-74px)}
+      100%{opacity:0;transform:translate(-496px,-74px)}
+    }
+    @keyframes rD{
+      0%{opacity:0;transform:translate(-496px,122px)}
+      22.5%{opacity:0;transform:translate(-496px,122px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      25.5%{opacity:1;transform:translate(-496px,140px)}
+      33%{opacity:1;transform:translate(-496px,140px);animation-timing-function:cubic-bezier(.5,0,.9,.6)}
+      34.5%{opacity:1;transform:translate(-56px,140px);animation-timing-function:steps(1,end)}
+      34.6%{opacity:1;transform:translate(-440px,0px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      36.5%{opacity:1;transform:translate(0px,0px)}
+      91.5%{opacity:1;transform:translate(0px,0px)}
+      93.5%{opacity:0;transform:translate(0px,0px)}
+      93.6%{opacity:0;transform:translate(-496px,122px)}
+      100%{opacity:0;transform:translate(-496px,122px)}
+    }
+    @keyframes rO{
+      0%{opacity:0;transform:translate(-496px,94px)}
+      25%{opacity:0;transform:translate(-496px,94px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      28%{opacity:1;transform:translate(-496px,112px)}
+      35%{opacity:1;transform:translate(-496px,112px);animation-timing-function:cubic-bezier(.5,0,.9,.6)}
+      36.5%{opacity:1;transform:translate(-56px,112px);animation-timing-function:steps(1,end)}
+      36.6%{opacity:1;transform:translate(-440px,0px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      38.5%{opacity:1;transform:translate(0px,0px)}
+      92%{opacity:1;transform:translate(0px,0px)}
+      94%{opacity:0;transform:translate(0px,0px)}
+      94.1%{opacity:0;transform:translate(-496px,94px)}
+      100%{opacity:0;transform:translate(-496px,94px)}
+    }
+    @keyframes aD{
+      0%{fill:#464c60}
+      34.6%{fill:#464c60}
+      36%{fill:#858ba0}
+      93.5%{fill:#858ba0}
+      93.6%{fill:#464c60}
+      100%{fill:#464c60}
+    }
+    @keyframes aO{
+      0%{fill:#464c60}
+      36.6%{fill:#464c60}
+      38%{fill:#f2b84b}
+      94%{fill:#f2b84b}
+      94.1%{fill:#464c60}
+      100%{fill:#464c60}
+    }
+    @keyframes aF{
+      0%{fill:#464c60}
+      38.5%{fill:#464c60}
+      39.5%{fill:#5eead4}
+      94.5%{fill:#5eead4}
+      94.6%{fill:#464c60}
+      100%{fill:#464c60}
+    }
+
+    /* bucket names come in with triage, "fix" with the fix step */
+    @keyframes labD{
+      0%{opacity:0;transform:translateX(-8px)}
+      31.5%{opacity:0;transform:translateX(-8px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      33%{opacity:1;transform:translateX(0px)}
+      93%{opacity:1;transform:translateX(0px)}
+      94.5%{opacity:0;transform:translateX(0px)}
+      94.6%{opacity:0;transform:translateX(-8px)}
+      100%{opacity:0;transform:translateX(-8px)}
+    }
+    @keyframes labO{
+      0%{opacity:0;transform:translateX(-8px)}
+      32%{opacity:0;transform:translateX(-8px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      33.5%{opacity:1;transform:translateX(0px)}
+      93.5%{opacity:1;transform:translateX(0px)}
+      95%{opacity:0;transform:translateX(0px)}
+      95.1%{opacity:0;transform:translateX(-8px)}
+      100%{opacity:0;transform:translateX(-8px)}
+    }
+    @keyframes labF{
+      0%{opacity:0;transform:translateX(-8px)}
+      32.5%{opacity:0;transform:translateX(-8px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      34%{opacity:1;transform:translateX(0px)}
+      94%{opacity:1;transform:translateX(0px)}
+      95.5%{opacity:0;transform:translateX(0px)}
+      95.6%{opacity:0;transform:translateX(-8px)}
+      100%{opacity:0;transform:translateX(-8px)}
+    }
+    @keyframes labX{
+      0%{opacity:0;transform:translateX(8px)}
+      43%{opacity:0;transform:translateX(8px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      44.5%{opacity:1;transform:translateX(0px)}
+      94.5%{opacity:1;transform:translateX(0px)}
+      96%{opacity:0;transform:translateX(0px)}
+      96.1%{opacity:0;transform:translateX(8px)}
+      100%{opacity:0;transform:translateX(8px)}
+    }
+    /* the triage column steps back while round 2 and the gate hold the focus */
+    @keyframes col{
+      0%{opacity:1}
+      61%{opacity:1;animation-timing-function:ease-in-out}
+      63%{opacity:0.45}
+      95%{opacity:0.45;animation-timing-function:ease-in-out}
+      97%{opacity:1}
+      100%{opacity:1}
+    }
+    @keyframes ghost{
+      0%{opacity:0}
+      45%{opacity:0}
+      47%{opacity:0.5}
+      92.5%{opacity:0.5}
+      94.5%{opacity:0}
+      100%{opacity:0}
+    }
+    @keyframes tri{
+      0%{opacity:0.5}
+      31%{opacity:0.5}
+      32%{opacity:1}
+      42%{opacity:1}
+      43.5%{opacity:0.5}
+      100%{opacity:0.5}
+    }
+    @keyframes chk{
+      0%{opacity:0;stroke-dashoffset:24px}
+      48.4%{opacity:0;stroke-dashoffset:24px}
+      48.5%{opacity:1;stroke-dashoffset:24px;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      50%{opacity:1;stroke-dashoffset:0px}
+      94.5%{opacity:1;stroke-dashoffset:0px}
+      96%{opacity:0;stroke-dashoffset:0px}
+      96.1%{opacity:0;stroke-dashoffset:24px}
+      100%{opacity:0;stroke-dashoffset:24px}
+    }
+
+    /* the fix chip travels back to the commit (path length 1088, constant speed),
+       a teal trail draws behind it; the commit lights up and its hash changes */
+    @keyframes chip{
+      0%{opacity:0;transform:translate(0px,0px)}
+      50%{opacity:0;transform:translate(0px,0px)}
+      50.5%{opacity:1;transform:translate(0px,0px);animation-timing-function:linear}
+      51%{opacity:1;transform:translate(0px,90px);animation-timing-function:linear}
+      55.5%{opacity:1;transform:translate(-820px,90px);animation-timing-function:linear}
+      56.5%{opacity:1;transform:translate(-820px,-88px)}
+      57.3%{opacity:0;transform:translate(-820px,-88px)}
+      57.4%{opacity:0;transform:translate(0px,0px)}
+      100%{opacity:0;transform:translate(0px,0px)}
+    }
+    @keyframes trail{
+      0%{opacity:0;stroke-dashoffset:1088px}
+      50%{opacity:0;stroke-dashoffset:1088px}
+      50.5%{opacity:1;stroke-dashoffset:1088px;animation-timing-function:linear}
+      51%{opacity:1;stroke-dashoffset:998px;animation-timing-function:linear}
+      55.5%{opacity:1;stroke-dashoffset:178px;animation-timing-function:linear}
+      56.5%{opacity:1;stroke-dashoffset:0px}
+      57.5%{opacity:1;stroke-dashoffset:0px;animation-timing-function:ease-in}
+      59.5%{opacity:0;stroke-dashoffset:0px}
+      59.6%{opacity:0;stroke-dashoffset:1088px}
+      100%{opacity:0;stroke-dashoffset:1088px}
+    }
+    @keyframes hA{
+      0%{opacity:1;transform:translateY(0px)}
+      57.5%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in}
+      58.3%{opacity:0;transform:translateY(-5px)}
+      58.4%{opacity:0;transform:translateY(5px)}
+      95.5%{opacity:0;transform:translateY(5px);animation-timing-function:ease-out}
+      96.5%{opacity:1;transform:translateY(0px)}
+      100%{opacity:1;transform:translateY(0px)}
+    }
+    @keyframes hB{
+      0%{opacity:0;transform:translateY(5px)}
+      58.3%{opacity:0;transform:translateY(5px);animation-timing-function:ease-out}
+      59.1%{opacity:1;transform:translateY(0px)}
+      95%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in}
+      96%{opacity:0;transform:translateY(-5px)}
+      96.1%{opacity:0;transform:translateY(5px)}
+      100%{opacity:0;transform:translateY(5px)}
+    }
+    @keyframes flash{
+      0%{opacity:0}
+      56.4%{opacity:0}
+      57.2%{opacity:1}
+      60%{opacity:0}
+      100%{opacity:0}
+    }
+
+    /* round counter and command roll together */
+    @keyframes cnt1{
+      0%{opacity:1;transform:translateY(0px)}
+      58.5%{opacity:1;transform:translateY(0px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      60.5%{opacity:0;transform:translateY(-26px)}
+      60.6%{opacity:0;transform:translateY(26px)}
+      94%{opacity:0;transform:translateY(26px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      96%{opacity:1;transform:translateY(0px)}
+      100%{opacity:1;transform:translateY(0px)}
+    }
+    @keyframes cnt2{
+      0%{opacity:0;transform:translateY(26px)}
+      58.5%{opacity:0;transform:translateY(26px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      60.5%{opacity:1;transform:translateY(0px)}
+      94%{opacity:1;transform:translateY(0px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      96%{opacity:0;transform:translateY(-26px)}
+      96.1%{opacity:0;transform:translateY(26px)}
+      100%{opacity:0;transform:translateY(26px)}
+    }
+    @keyframes pip2{
+      0%{opacity:0;transform:scale(0.3)}
+      59.5%{opacity:0;transform:scale(0.3);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      61%{opacity:1;transform:scale(1)}
+      94%{opacity:1;transform:scale(1)}
+      95.5%{opacity:0;transform:scale(1)}
+      95.6%{opacity:0;transform:scale(0.3)}
+      100%{opacity:0;transform:scale(0.3)}
+    }
+    @keyframes cmd1{
+      0%{opacity:1;transform:translateY(0px)}
+      58.5%{opacity:1;transform:translateY(0px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      60.5%{opacity:0;transform:translateY(-22px)}
+      60.6%{opacity:0;transform:translateY(22px)}
+      94%{opacity:0;transform:translateY(22px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      96%{opacity:1;transform:translateY(0px)}
+      100%{opacity:1;transform:translateY(0px)}
+    }
+    @keyframes cmd2{
+      0%{opacity:0;transform:translateY(22px)}
+      58.5%{opacity:0;transform:translateY(22px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      60.5%{opacity:1;transform:translateY(0px)}
+      94%{opacity:1;transform:translateY(0px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      96%{opacity:0;transform:translateY(-22px)}
+      96.1%{opacity:0;transform:translateY(22px)}
+      100%{opacity:0;transform:translateY(22px)}
+    }
+
+    /* the gate rises under the reviewers in round 2, then closes */
+    @keyframes gIn{
+      0%{opacity:0;transform:translateY(10px) scale(0.85)}
+      59.5%{opacity:0;transform:translateY(10px) scale(0.85);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      61.5%{opacity:1;transform:translateY(0px) scale(1)}
+      90%{opacity:1;transform:translateY(0px) scale(1);animation-timing-function:ease-in}
+      94%{opacity:0;transform:translateY(10px) scale(0.85)}
+      100%{opacity:0;transform:translateY(10px) scale(0.85)}
+    }
+    @keyframes shk{
+      0%{transform:translateY(-14px)}
+      78%{transform:translateY(-14px);animation-timing-function:cubic-bezier(.6,0,1,.6)}
+      79%{transform:translateY(2px);animation-timing-function:ease-out}
+      79.6%{transform:translateY(0px)}
+      94%{transform:translateY(0px);animation-timing-function:ease-in-out}
+      95%{transform:translateY(-14px)}
+      100%{transform:translateY(-14px)}
+    }
+    @keyframes lockT{
+      0%{opacity:0}
+      78.9%{opacity:0}
+      79.3%{opacity:1}
+      94%{opacity:1}
+      94.5%{opacity:0}
+      100%{opacity:0}
+    }
+    @keyframes glow{
+      0%{opacity:0;transform:scale(0.6)}
+      79%{opacity:0;transform:scale(0.6);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      80.5%{opacity:1;transform:scale(1.05);animation-timing-function:ease-in-out}
+      84.5%{opacity:0.55;transform:scale(0.95);animation-timing-function:ease-in-out}
+      88.5%{opacity:0.9;transform:scale(1)}
+      90%{opacity:0.9;transform:scale(1)}
+      91.5%{opacity:0;transform:scale(0.6)}
+      100%{opacity:0;transform:scale(0.6)}
+    }
+    @keyframes sl1{
+      0%{opacity:0;transform:scale(0.3)}
+      75.5%{opacity:0;transform:scale(0.3);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      76.5%{opacity:1;transform:scale(1)}
+      91%{opacity:1;transform:scale(1)}
+      92.5%{opacity:0;transform:scale(1)}
+      92.6%{opacity:0;transform:scale(0.3)}
+      100%{opacity:0;transform:scale(0.3)}
+    }
+    @keyframes sl2{
+      0%{opacity:0;transform:scale(0.3)}
+      77%{opacity:0;transform:scale(0.3);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      78%{opacity:1;transform:scale(1)}
+      91.5%{opacity:1;transform:scale(1)}
+      93%{opacity:0;transform:scale(1)}
+      93.1%{opacity:0;transform:scale(0.3)}
+      100%{opacity:0;transform:scale(0.3)}
+    }
+    @keyframes cap{
+      0%{opacity:0;transform:translateY(10px)}
+      80.5%{opacity:0;transform:translateY(10px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      82.5%{opacity:1;transform:translateY(0px)}
+      89%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in}
+      90.5%{opacity:0;transform:translateY(10px)}
+      100%{opacity:0;transform:translateY(10px)}
+    }
+
+    @media (prefers-reduced-motion: reduce){*{animation:none!important}}
+  </style>
+
+  <!-- panel and ambient dot grid -->
+  <rect x="0" y="0" width="1200" height="420" rx="16" fill="#12141c"/>
+  <g clip-path="url(#card)">
+    <g class="drift">
+      <rect x="-28" y="-28" width="1256" height="476" fill="url(#dots)"/>
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="1199" height="419" rx="15.5" fill="none" stroke="#2c303e"/>
+
+  <!-- scene label -->
+  <text class="mono" x="32" y="46" font-size="13" letter-spacing="2" fill="#858ba0">FRONTIER ORCHESTRATION · REVIEW LOOP</text>
+
+  <!-- round counter: cap is 6 (frontier profile max_rounds default) -->
+  <g clip-path="url(#counter)">
+    <g class="cnt1" opacity="0">
+      <text class="mono" x="1168" y="48" font-size="20" text-anchor="end" fill="#a3a8ba">round <tspan fill="#f0f0f5">1 / 6</tspan></text>
+    </g>
+    <g class="cnt2">
+      <text class="mono" x="1168" y="48" font-size="20" text-anchor="end" fill="#a3a8ba">round <tspan fill="#f0f0f5">2 / 6</tspan></text>
+    </g>
+  </g>
+  <g fill="none" stroke="#464c60" stroke-width="1.5">
+    <circle cx="1093" cy="66" r="3.5"/>
+    <circle cx="1108" cy="66" r="3.5"/>
+    <circle cx="1123" cy="66" r="3.5"/>
+    <circle cx="1138" cy="66" r="3.5"/>
+    <circle cx="1153" cy="66" r="3.5"/>
+    <circle cx="1168" cy="66" r="3.5"/>
+  </g>
+  <circle cx="1093" cy="66" r="3.5" fill="#a3a8ba"/>
+  <g transform="translate(1108 66)">
+    <g class="pip2">
+      <circle cx="0" cy="0" r="3.5" fill="#a3a8ba"/>
+    </g>
+  </g>
+
+  <!-- commands: round 1 rolls to round 2 with the counter -->
+  <g clip-path="url(#cmd)">
+    <text class="mono cmd1" x="248" y="80" font-size="16" fill="#a3a8ba" opacity="0">fo.py review … --round 1</text>
+    <text class="mono cmd2" x="248" y="80" font-size="16" fill="#a3a8ba">fo.py review … --round 2</text>
+  </g>
+  <text class="mono tri" x="728" y="80" font-size="16" fill="#a3a8ba">fo.py triage …</text>
+
+  <!-- one frozen commit -->
+  <g transform="translate(128 154)">
+    <rect x="-80" y="-22" width="160" height="44" rx="12" fill="#181b26" stroke="#464c60" stroke-width="1.5"/>
+    <rect class="flash" x="-80" y="-22" width="160" height="44" rx="12" fill="#5eead4" fill-opacity="0.12" stroke="#5eead4" stroke-width="2.5" opacity="0"/>
+    <line x1="-68" y1="0" x2="-38" y2="0" stroke="#6b7186" stroke-width="2"/>
+    <circle cx="-53" cy="0" r="6" fill="#181b26" stroke="#a3a8ba" stroke-width="2"/>
+    <g class="hA" opacity="0" fill="#a3a8ba">
+      <rect x="-26" y="-4" width="18" height="8" rx="3"/>
+      <rect x="-4" y="-4" width="24" height="8" rx="3"/>
+      <rect x="24" y="-4" width="12" height="8" rx="3"/>
+      <rect x="40" y="-4" width="24" height="8" rx="3"/>
+    </g>
+    <g class="hB" fill="#a3a8ba">
+      <rect x="-26" y="-4" width="26" height="8" rx="3"/>
+      <rect x="4" y="-4" width="12" height="8" rx="3"/>
+      <rect x="20" y="-4" width="26" height="8" rx="3"/>
+      <rect x="50" y="-4" width="14" height="8" rx="3"/>
+    </g>
+  </g>
+  <text class="sans" x="128" y="202" font-size="16" text-anchor="middle" fill="#a3a8ba">one frozen commit</text>
+  <line x1="212" y1="154" x2="238" y2="154" stroke="#464c60" stroke-width="2"/>
+  <path d="M238 148 L245 154 L238 160 Z" fill="#464c60"/>
+
+  <!-- return path: fix step back to the commit (length 1088) -->
+  <path d="M948 310 V400 H128 V222" fill="none" stroke="#2c303e" stroke-width="2" stroke-dasharray="4 6"/>
+  <path d="M122 228 L128 219 L134 228 Z" fill="#2c303e"/>
+  <path class="trail" d="M948 310 V400 H128 V222" fill="none" stroke="#5eead4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1088 1088" opacity="0"/>
+  <g transform="translate(948 310)">
+    <g class="chip" opacity="0">
+      <rect x="-40" y="-40" width="80" height="80" fill="url(#glowChip)"/>
+      <rect x="-17" y="-11" width="34" height="22" rx="7" fill="#181b26" stroke="#5eead4" stroke-width="2"/>
+      <path d="M-7 0 L-2 5 L7 -5" fill="none" stroke="#5eead4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <!-- reviewer card 1 -->
+  <g transform="translate(248 92)">
+    <rect x="0" y="0" width="200" height="126" rx="12" fill="#181b26" stroke="#2c303e" stroke-width="1.5"/>
+    <rect class="work1" x="0" y="0" width="200" height="126" rx="12" fill="none" stroke="#6ec88c" stroke-width="1.5" opacity="0"/>
+    <circle cx="18" cy="24" r="5" fill="#6ec88c"/>
+    <text class="mono" x="30" y="30" font-size="16" fill="#f0f0f5">gpt-6.1-sol</text>
+    <line x1="16" y1="46" x2="34" y2="46" stroke="#464c60" stroke-width="2"/>
+    <circle cx="25" cy="46" r="3.5" fill="#181b26" stroke="#6b7186" stroke-width="1.5"/>
+    <g class="hA" opacity="0" fill="#6b7186">
+      <rect x="42" y="43" width="10" height="6" rx="2"/>
+      <rect x="56" y="43" width="14" height="6" rx="2"/>
+      <rect x="74" y="43" width="8" height="6" rx="2"/>
+      <rect x="86" y="43" width="14" height="6" rx="2"/>
+    </g>
+    <g class="hB" fill="#6b7186">
+      <rect x="42" y="43" width="15" height="6" rx="2"/>
+      <rect x="61" y="43" width="7" height="6" rx="2"/>
+      <rect x="72" y="43" width="15" height="6" rx="2"/>
+      <rect x="91" y="43" width="9" height="6" rx="2"/>
+    </g>
+    <g fill="#2c303e">
+      <rect x="16" y="60" width="120" height="5" rx="2.5"/>
+      <rect x="16" y="72" width="96" height="5" rx="2.5"/>
+      <rect x="16" y="84" width="136" height="5" rx="2.5"/>
+    </g>
+    <g transform="translate(0 54)">
+      <g class="scan1" opacity="0">
+        <rect x="8" y="-12" width="184" height="12" fill="url(#scanBand)"/>
+        <rect x="8" y="-1" width="184" height="2" fill="#6ec88c"/>
+      </g>
+    </g>
+    <g class="rc1" opacity="0">
+      <rect x="8" y="95" width="184" height="24" rx="12" fill="#ef6b6b" fill-opacity="0.14" stroke="#ef6b6b" stroke-opacity="0.6"/>
+      <text class="mono" x="100" y="112.5" font-size="16" text-anchor="middle" fill="#ef6b6b">request_changes</text>
+    </g>
+    <g class="ap1">
+      <rect x="8" y="95" width="96" height="24" rx="12" fill="#5eead4" fill-opacity="0.14" stroke="#5eead4" stroke-opacity="0.6"/>
+      <text class="mono" x="56" y="112.5" font-size="16" text-anchor="middle" fill="#5eead4">approve</text>
+    </g>
+  </g>
+
+  <!-- reviewer card 2 -->
+  <g transform="translate(456 92)">
+    <rect x="0" y="0" width="200" height="126" rx="12" fill="#181b26" stroke="#2c303e" stroke-width="1.5"/>
+    <rect class="work2" x="0" y="0" width="200" height="126" rx="12" fill="none" stroke="#6ec88c" stroke-width="1.5" opacity="0"/>
+    <circle cx="18" cy="24" r="5" fill="#6ec88c"/>
+    <text class="mono" x="30" y="30" font-size="16" fill="#f0f0f5">gpt-6-astra</text>
+    <line x1="16" y1="46" x2="34" y2="46" stroke="#464c60" stroke-width="2"/>
+    <circle cx="25" cy="46" r="3.5" fill="#181b26" stroke="#6b7186" stroke-width="1.5"/>
+    <g class="hA" opacity="0" fill="#6b7186">
+      <rect x="42" y="43" width="10" height="6" rx="2"/>
+      <rect x="56" y="43" width="14" height="6" rx="2"/>
+      <rect x="74" y="43" width="8" height="6" rx="2"/>
+      <rect x="86" y="43" width="14" height="6" rx="2"/>
+    </g>
+    <g class="hB" fill="#6b7186">
+      <rect x="42" y="43" width="15" height="6" rx="2"/>
+      <rect x="61" y="43" width="7" height="6" rx="2"/>
+      <rect x="72" y="43" width="15" height="6" rx="2"/>
+      <rect x="91" y="43" width="9" height="6" rx="2"/>
+    </g>
+    <g fill="#2c303e">
+      <rect x="16" y="60" width="104" height="5" rx="2.5"/>
+      <rect x="16" y="72" width="140" height="5" rx="2.5"/>
+      <rect x="16" y="84" width="84" height="5" rx="2.5"/>
+    </g>
+    <g transform="translate(0 54)">
+      <g class="scan2" opacity="0">
+        <rect x="8" y="-12" width="184" height="12" fill="url(#scanBand)"/>
+        <rect x="8" y="-1" width="184" height="2" fill="#6ec88c"/>
+      </g>
+    </g>
+    <!-- round 1: approve (only gpt-6.1-sol requests changes) -->
+    <g class="rc2" opacity="0">
+      <rect x="8" y="95" width="96" height="24" rx="12" fill="#5eead4" fill-opacity="0.14" stroke="#5eead4" stroke-opacity="0.6"/>
+      <text class="mono" x="56" y="112.5" font-size="16" text-anchor="middle" fill="#5eead4">approve</text>
+    </g>
+    <g class="ap2">
+      <rect x="8" y="95" width="96" height="24" rx="12" fill="#5eead4" fill-opacity="0.14" stroke="#5eead4" stroke-opacity="0.6"/>
+      <text class="mono" x="56" y="112.5" font-size="16" text-anchor="middle" fill="#5eead4">approve</text>
+    </g>
+  </g>
+
+  <!-- the gate: rises under the two reviewers in round 2 -->
+  <g transform="translate(452 286)">
+    <g class="gIn">
+      <g class="glow" opacity="0.8">
+        <rect x="-72" y="-72" width="144" height="144" fill="url(#glowTeal)"/>
+      </g>
+      <g class="shk">
+        <path d="M-16 -2 V-24 A16 16 0 0 1 16 -24 V-2" fill="none" stroke="#464c60" stroke-width="7"/>
+        <path class="lockT" d="M-16 -2 V-24 A16 16 0 0 1 16 -24 V-2" fill="none" stroke="#5eead4" stroke-width="7"/>
+      </g>
+      <rect x="-28" y="-4" width="56" height="44" rx="7" fill="#181b26" stroke="#464c60" stroke-width="2"/>
+      <circle cx="0" cy="13" r="5" fill="#464c60"/>
+      <rect x="-2" y="14" width="4" height="12" rx="2" fill="#464c60"/>
+      <g class="lockT">
+        <rect x="-28" y="-4" width="56" height="44" rx="7" fill="none" stroke="#5eead4" stroke-width="2"/>
+        <circle cx="0" cy="13" r="5" fill="#5eead4"/>
+        <rect x="-2" y="14" width="4" height="12" rx="2" fill="#5eead4"/>
+      </g>
+      <!-- one approval slot per reviewer -->
+      <g fill="none" stroke="#464c60" stroke-width="2">
+        <circle cx="-46" cy="18" r="6"/>
+        <circle cx="46" cy="18" r="6"/>
+      </g>
+      <g transform="translate(-46 18)">
+        <g class="sl1">
+          <circle cx="0" cy="0" r="6" fill="#5eead4"/>
+        </g>
+      </g>
+      <g transform="translate(46 18)">
+        <g class="sl2">
+          <circle cx="0" cy="0" r="6" fill="#5eead4"/>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g class="cap">
+    <text class="sans" x="452" y="362" font-size="16" text-anchor="middle" fill="#f0f0f5">every reviewer approves the same commit</text>
+  </g>
+
+  <!-- triage column -->
+  <g class="col">
+    <!-- buckets -->
+    <text class="mono labD" x="728" y="106" font-size="16" fill="#858ba0">deferred</text>
+    <rect x="728" y="112" width="440" height="30" rx="7" fill="#181b26" stroke="#6b7186" stroke-opacity="0.4"/>
+    <text class="mono labO" x="728" y="162" font-size="16" fill="#f2b84b">owner decision</text>
+    <rect x="728" y="168" width="440" height="30" rx="7" fill="#181b26" stroke="#f2b84b" stroke-opacity="0.4"/>
+    <text class="mono labF" x="728" y="218" font-size="16" fill="#5eead4">fix now</text>
+    <rect x="728" y="224" width="440" height="30" rx="7" fill="#181b26" stroke="#5eead4" stroke-opacity="0.4"/>
+
+    <!-- ghost: an empty slot, the fix-now row has moved on to the fix step -->
+    <rect class="ghost" x="734" y="227" width="428" height="24" rx="5" fill="none" stroke="#5eead4" stroke-dasharray="3 4" opacity="0.5"/>
+
+    <!-- fix step: only the fix-now bucket feeds it -->
+    <path d="M942 262 L948 268 L954 262" fill="none" stroke="#5eead4" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="728" y="280" width="440" height="30" rx="7" fill="none" stroke="#5eead4" stroke-opacity="0.55" stroke-dasharray="5 5"/>
+    <text class="mono labX" x="696" y="301" font-size="16" text-anchor="end" fill="#5eead4">fix</text>
+    <path class="chk" d="M702 295 L707 300 L716 290" fill="none" stroke="#5eead4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="24 24"/>
+
+    <!-- FINDING rows (static = sorted poster position) -->
+    <g clip-path="url(#clipD)">
+      <g transform="translate(734 127)">
+        <g class="rD">
+          <rect x="0" y="-12" width="428" height="24" rx="5" fill="#1d2130" stroke="#2c303e"/>
+          <rect class="aD" x="0" y="-12" width="4" height="24" rx="2" fill="#6b7186"/>
+          <text class="mono" x="12" y="5.5" font-size="16" fill="#a3a8ba"><tspan fill="#f0f0f5">FINDING</tspan> | low | introduced |</text>
+          <rect x="366" y="-3" width="22" height="6" rx="3" fill="#464c60"/>
+          <text class="mono" x="398" y="5.5" font-size="16" text-anchor="middle" fill="#a3a8ba">|</text>
+          <rect x="408" y="-3" width="16" height="6" rx="3" fill="#464c60"/>
+        </g>
+      </g>
+    </g>
+    <g clip-path="url(#clipO)">
+      <g transform="translate(734 183)">
+        <g class="rO">
+          <rect x="0" y="-12" width="428" height="24" rx="5" fill="#1d2130" stroke="#2c303e"/>
+          <rect class="aO" x="0" y="-12" width="4" height="24" rx="2" fill="#f2b84b"/>
+          <text class="mono" x="12" y="5.5" font-size="16" fill="#a3a8ba"><tspan fill="#f0f0f5">FINDING</tspan> | high | pre-existing |</text>
+          <rect x="366" y="-3" width="22" height="6" rx="3" fill="#464c60"/>
+          <text class="mono" x="398" y="5.5" font-size="16" text-anchor="middle" fill="#a3a8ba">|</text>
+          <rect x="408" y="-3" width="16" height="6" rx="3" fill="#464c60"/>
+        </g>
+      </g>
+    </g>
+    <g clip-path="url(#clipF)">
+      <g transform="translate(734 295)">
+        <g class="rF">
+          <rect x="0" y="-12" width="428" height="24" rx="5" fill="#1d2130" stroke="#2c303e"/>
+          <rect class="aF" x="0" y="-12" width="4" height="24" rx="2" fill="#5eead4"/>
+          <text class="mono" x="12" y="5.5" font-size="16" fill="#a3a8ba"><tspan fill="#f0f0f5">FINDING</tspan> | high | introduced |</text>
+          <rect x="366" y="-3" width="22" height="6" rx="3" fill="#464c60"/>
+          <text class="mono" x="398" y="5.5" font-size="16" text-anchor="middle" fill="#a3a8ba">|</text>
+          <rect x="408" y="-3" width="16" height="6" rx="3" fill="#464c60"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

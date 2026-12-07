@@ -1,0 +1,323 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img"
+     aria-label="Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a reviewer from a different vendor, effort low. estimate_review: stakes 0.85, escalates: gpt-6-astra is tied with three other models, and the caller breaks the tie; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, gets review tests (a code check).">
+  <title>Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a reviewer from a different vendor, effort low. estimate_review: stakes 0.85, escalates: gpt-6-astra is tied with three other models, and the caller breaks the tie; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, gets review tests (a code check).</title>
+  <!--
+    STORYBOARD (master cycle 18 s, every animation 18 s infinite; numbers from
+    the off-engine route demo (FO_JEV_BACKEND=off), which prints "-" for confidence)
+    1.  0%-29%  repo_sweep lifts off its card and is absorbed at the engine edge. A marker
+                drops on the stakes track at 0.40 (below the 0.50 floor), decision act.
+                A wire draws to sonnet in the Claude column; the card fills in.
+    2. 20%-30%  "review one, effort low": a link draws from Claude to a reviewer slot in
+                the Codex column, caption "different vendor". The demo prints no verdict,
+                so the slot stays a placeholder.
+    3. 31%-55%  estimate_review: stakes 0.85 (above the floor), ESCALATE (amber). A dashed
+                amber wire fades in to gpt-6-astra (Codex) through the free band between
+                slots; the chip is dashed amber with a "tie" tag: the demo says it is tied
+                with three other models and the caller breaks the tie. Claude made the
+                estimate, so its slot in that row shows a dim "producer" marker. ESCALATE
+                breaks the tie first, so no reviewers are assigned in this row.
+    4. 56%-78%  arithmetic_audit: stakes 0.10, act, wire to haiku. "review tests":
+                a neutral "tests" tag on the haiku chip (a code check, no model reviewer).
+    5. 79%-100% hold the full table, then a staggered exit (85.5%-92.7%): review layer,
+                then wires retract into the engine, then model chips, markers, card results.
+    Poster (prefers-reduced-motion): static attributes = the full routing table, with
+    all three stakes markers on the engine track.
+  -->
+  <defs>
+    <clipPath id="card"><rect x="1" y="1" width="1198" height="418" rx="16"/></clipPath>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1" fill="#1c2030"/>
+    </pattern>
+    <radialGradient id="gw" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="120">
+      <stop offset="0" stop-color="#f0f0f5" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#f0f0f5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ga" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="130">
+      <stop offset="0" stop-color="#f2b84b" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#f2b84b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <style>
+    .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+    .s{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .k1{animation:k1 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k2{animation:k2 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k3{animation:k3 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k4{animation:k4 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k5{animation:k5 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k6{animation:k6 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k7{animation:k7 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k8{animation:k8 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k11{animation:k11 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k12{animation:k12 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k13{animation:k13 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k14{animation:k14 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k15{animation:k15 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k16{animation:k16 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k19{animation:k19 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k20{animation:k20 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k21{animation:k21 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k22{animation:k22 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k23{animation:k23 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k24{animation:k24 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k25{animation:k25 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k26{animation:k26 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k27{animation:k27 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k28{animation:k28 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k29{animation:k29 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k30{animation:k30 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k31{animation:k31 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k32{animation:k32 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k33{animation:k33 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k34{animation:k34 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k35{animation:k35 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k36{animation:k36 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k37{animation:k37 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k38{animation:k38 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k39{animation:k39 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k40{animation:k40 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k41{animation:k41 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k42{animation:k42 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k43{animation:k43 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k44{animation:k44 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k45{animation:k45 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k46{animation:k46 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k47{animation:k47 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k48{animation:k48 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k49{animation:k49 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k50{animation:k50 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k51{animation:k51 18s cubic-bezier(.2,.8,.2,1) infinite}
+    .k53{animation:k53 18s cubic-bezier(.2,.8,.2,1) infinite}
+    @keyframes k1{0%{transform:translate(0,0);animation-timing-function:cubic-bezier(.45,0,.55,1)} 50%{transform:translate(14px,7px);animation-timing-function:cubic-bezier(.45,0,.55,1)} 100%{transform:translate(0,0)}}
+    @keyframes k2{0%{opacity:0} 4%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 5%{opacity:1} 10%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 11.5%{opacity:0} 100%{opacity:0}}
+    @keyframes k3{0%{opacity:0} 31%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 32%{opacity:1} 37%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 38.5%{opacity:0} 100%{opacity:0}}
+    @keyframes k4{0%{opacity:0} 56%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 57%{opacity:1} 62%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 63.5%{opacity:0} 100%{opacity:0}}
+    @keyframes k5{0%{stroke-dashoffset:101;opacity:1} 14%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 17%{stroke-dashoffset:0;opacity:1} 29%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 31%{stroke-dashoffset:0;opacity:.6} 87%{stroke-dashoffset:0;opacity:.6;animation-timing-function:cubic-bezier(.45,0,.55,1)} 89%{stroke-dashoffset:101;opacity:.6} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
+    @keyframes k6{0%{opacity:0} 41%{opacity:0;animation-timing-function:cubic-bezier(.45,0,.55,1)} 44.5%{opacity:1} 54%{opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 56%{opacity:.6} 87.3%{opacity:.6;animation-timing-function:cubic-bezier(.45,0,.55,1)} 89.3%{opacity:0} 100%{opacity:0}}
+    @keyframes k7{0%{stroke-dashoffset:101;opacity:1} 66%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 69%{stroke-dashoffset:0;opacity:1} 77%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 79%{stroke-dashoffset:0;opacity:.6} 87.6%{stroke-dashoffset:0;opacity:.6;animation-timing-function:cubic-bezier(.45,0,.55,1)} 89.6%{stroke-dashoffset:101;opacity:.6} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
+    @keyframes k8{0%{stroke-dashoffset:101;opacity:1} 22%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 24%{stroke-dashoffset:0;opacity:1} 29%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 31%{stroke-dashoffset:0;opacity:.75} 86%{stroke-dashoffset:0;opacity:.75;animation-timing-function:cubic-bezier(.45,0,.55,1)} 87.5%{stroke-dashoffset:101;opacity:.75} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
+    @keyframes k11{0%{opacity:0;transform:translate(0,-6px)} 23.5%{opacity:0;transform:translate(0,-6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 25%{opacity:1;transform:translate(0,0)} 85.8%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87.3%{opacity:0;transform:translate(0,-6px)} 100%{opacity:0;transform:translate(0,-6px)}}
+    @keyframes k12{0%{opacity:0;transform:scale(.86)} 16.5%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 18%{opacity:1;transform:scale(1)} 89.1%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 90.6%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
+    @keyframes k13{0%{opacity:0;transform:scale(.86)} 44%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 45.5%{opacity:1;transform:scale(1)} 89.4%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 90.9%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
+    @keyframes k14{0%{opacity:0;transform:scale(.86)} 68.5%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 70%{opacity:1;transform:scale(1)} 89.7%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 91.2%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
+    @keyframes k15{0%{opacity:0;transform:scale(.86)} 23%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 24.5%{opacity:1;transform:scale(1)} 85.5%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
+    @keyframes k16{0%{opacity:0;transform:scale(.86)} 50%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 51.5%{opacity:1;transform:scale(1)} 86.2%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87.7%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
+    @keyframes k19{0%{opacity:0;transform:translate(8px,0)} 73%{opacity:0;transform:translate(8px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 74.5%{opacity:1;transform:translate(0,0)} 86%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87.5%{opacity:0;transform:translate(8px,0)} 100%{opacity:0;transform:translate(8px,0)}}
+    @keyframes k20{0%{opacity:0} 4%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 5%{opacity:1} 29%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 30.5%{opacity:0} 100%{opacity:0}}
+    @keyframes k21{0%{opacity:1} 4%{opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 5%{opacity:.25} 18%{opacity:.25;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 19.5%{opacity:1} 100%{opacity:1}}
+    @keyframes k22{0%{opacity:0;transform:translate(10px,0)} 18%{opacity:0;transform:translate(10px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 19.5%{opacity:1;transform:translate(0,0)} 90%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 91.5%{opacity:0;transform:translate(10px,0)} 100%{opacity:0;transform:translate(10px,0)}}
+    @keyframes k23{0%{opacity:0;transform:translate(10px,0)} 18.6%{opacity:0;transform:translate(10px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 20.1%{opacity:1;transform:translate(0,0)} 90%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 91.5%{opacity:0;transform:translate(10px,0)} 100%{opacity:0;transform:translate(10px,0)}}
+    @keyframes k24{0%{opacity:0;transform:translate(10px,0)} 26%{opacity:0;transform:translate(10px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 27.5%{opacity:1;transform:translate(0,0)} 90%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 91.5%{opacity:0;transform:translate(10px,0)} 100%{opacity:0;transform:translate(10px,0)}}
+    @keyframes k25{0%{opacity:0} 31%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 32%{opacity:1} 54%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 55.5%{opacity:0} 100%{opacity:0}}
+    @keyframes k26{0%{opacity:1} 31%{opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 32%{opacity:.25} 45.5%{opacity:.25;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 47%{opacity:1} 100%{opacity:1}}
+    @keyframes k27{0%{opacity:0;transform:translate(10px,0)} 45.5%{opacity:0;transform:translate(10px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 47%{opacity:1;transform:translate(0,0)} 90.6%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 92.1%{opacity:0;transform:translate(10px,0)} 100%{opacity:0;transform:translate(10px,0)}}
+    @keyframes k28{0%{opacity:0;transform:translate(10px,0)} 46.1%{opacity:0;transform:translate(10px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 47.6%{opacity:1;transform:translate(0,0)} 90.6%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 92.1%{opacity:0;transform:translate(10px,0)} 100%{opacity:0;transform:translate(10px,0)}}
+    @keyframes k29{0%{opacity:0;transform:translate(10px,0)} 52%{opacity:0;transform:translate(10px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 53.5%{opacity:1;transform:translate(0,0)} 90.6%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 92.1%{opacity:0;transform:translate(10px,0)} 100%{opacity:0;transform:translate(10px,0)}}
+    @keyframes k30{0%{opacity:0} 56%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 57%{opacity:1} 77%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 78.5%{opacity:0} 100%{opacity:0}}
+    @keyframes k31{0%{opacity:1} 56%{opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 57%{opacity:.25} 70%{opacity:.25;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 71.5%{opacity:1} 100%{opacity:1}}
+    @keyframes k32{0%{opacity:0;transform:translate(10px,0)} 70%{opacity:0;transform:translate(10px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 71.5%{opacity:1;transform:translate(0,0)} 91.2%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 92.7%{opacity:0;transform:translate(10px,0)} 100%{opacity:0;transform:translate(10px,0)}}
+    @keyframes k33{0%{opacity:0;transform:translate(10px,0)} 70.6%{opacity:0;transform:translate(10px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 72.1%{opacity:1;transform:translate(0,0)} 91.2%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 92.7%{opacity:0;transform:translate(10px,0)} 100%{opacity:0;transform:translate(10px,0)}}
+    @keyframes k34{0%{opacity:0;transform:translate(10px,0)} 74.5%{opacity:0;transform:translate(10px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 76%{opacity:1;transform:translate(0,0)} 91.2%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 92.7%{opacity:0;transform:translate(10px,0)} 100%{opacity:0;transform:translate(10px,0)}}
+    @keyframes k35{0%{opacity:.5;transform:scale(1);animation-timing-function:cubic-bezier(.45,0,.55,1)} 9%{opacity:.5;transform:scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 10%{opacity:1;transform:scale(1.15);animation-timing-function:cubic-bezier(.45,0,.55,1)} 13%{opacity:.6;transform:scale(1);animation-timing-function:cubic-bezier(.45,0,.55,1)} 36%{opacity:.6;transform:scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 37%{opacity:1;transform:scale(1.15);animation-timing-function:cubic-bezier(.45,0,.55,1)} 40%{opacity:.6;transform:scale(1);animation-timing-function:cubic-bezier(.45,0,.55,1)} 61%{opacity:.6;transform:scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 62%{opacity:1;transform:scale(1.15);animation-timing-function:cubic-bezier(.45,0,.55,1)} 65%{opacity:.6;transform:scale(1);animation-timing-function:cubic-bezier(.45,0,.55,1)} 90%{opacity:.8;transform:scale(1.05);animation-timing-function:cubic-bezier(.45,0,.55,1)} 100%{opacity:.5;transform:scale(1)}}
+    @keyframes k36{0%{opacity:0} 39%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 40.5%{opacity:1} 54%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 56%{opacity:0} 100%{opacity:0}}
+    @keyframes k37{0%{transform:scale(1)} 9%{transform:scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 10%{transform:scale(1.08);animation-timing-function:cubic-bezier(.45,0,.55,1)} 11.5%{transform:scale(1)} 36%{transform:scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 37%{transform:scale(1.08);animation-timing-function:cubic-bezier(.45,0,.55,1)} 38.5%{transform:scale(1)} 61%{transform:scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 62%{transform:scale(1.08);animation-timing-function:cubic-bezier(.45,0,.55,1)} 63.5%{transform:scale(1)} 100%{transform:scale(1)}}
+    @keyframes k38{0%{opacity:0;transform:scale(.3)} 10%{opacity:0;transform:scale(.3);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 11%{opacity:1;transform:scale(1)} 90%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 91.5%{opacity:0;transform:scale(.3)} 100%{opacity:0;transform:scale(.3)}}
+    @keyframes k39{0%{opacity:0;transform:translate(0,6px)} 10%{opacity:0;transform:translate(0,6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 11%{opacity:1;transform:translate(0,0)} 29%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 30%{opacity:0;transform:translate(0,6px)} 100%{opacity:0;transform:translate(0,6px)}}
+    @keyframes k40{0%{opacity:0;transform:translate(0,6px)} 37%{opacity:0;transform:translate(0,6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 38%{opacity:1;transform:translate(0,0)} 54%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 55%{opacity:0;transform:translate(0,6px)} 100%{opacity:0;transform:translate(0,6px)}}
+    @keyframes k41{0%{opacity:0;transform:translate(0,6px)} 62%{opacity:0;transform:translate(0,6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 63%{opacity:1;transform:translate(0,0)} 77%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 78%{opacity:0;transform:translate(0,6px)} 100%{opacity:0;transform:translate(0,6px)}}
+    @keyframes k42{0%{opacity:0;transform:scale(.8)} 12%{opacity:0;transform:scale(.8);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 13.5%{opacity:1;transform:scale(1)} 29%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 30%{opacity:0;transform:scale(.9)} 64%{opacity:0;transform:scale(.8);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 65.5%{opacity:1;transform:scale(1)} 77%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 78%{opacity:0;transform:scale(.9)} 100%{opacity:0;transform:scale(.8)}}
+    @keyframes k43{0%{opacity:0;transform:scale(.8)} 39%{opacity:0;transform:scale(.8);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 40.5%{opacity:1;transform:scale(1)} 54%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 55%{opacity:0;transform:scale(.8)} 100%{opacity:0;transform:scale(.8)}}
+    @keyframes k44{0%{opacity:0;transform:translate(0,0) scale(1)} 4%{opacity:0;transform:translate(0,0) scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 5%{opacity:1;transform:translate(0,-4px) scale(1.04);animation-timing-function:cubic-bezier(.45,0,.55,1)} 8.6%{opacity:1;transform:translate(340px,52px) scale(.85);animation-timing-function:cubic-bezier(.5,0,.75,0)} 9.4%{opacity:0;transform:translate(349px,56px) scale(.8)} 100%{opacity:0;transform:translate(0,0) scale(1)}}
+    @keyframes k45{0%{opacity:0;transform:translate(0,0) scale(1)} 31%{opacity:0;transform:translate(0,0) scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 32%{opacity:1;transform:translate(0,-4px) scale(1.04);animation-timing-function:cubic-bezier(.45,0,.55,1)} 35.6%{opacity:1;transform:translate(265.8px,10px) scale(.85);animation-timing-function:cubic-bezier(.5,0,.75,0)} 36.4%{opacity:0;transform:translate(276.4px,10px) scale(.8)} 100%{opacity:0;transform:translate(0,0) scale(1)}}
+    @keyframes k46{0%{opacity:0;transform:translate(0,0) scale(1)} 56%{opacity:0;transform:translate(0,0) scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 57%{opacity:1;transform:translate(0,-4px) scale(1.04);animation-timing-function:cubic-bezier(.45,0,.55,1)} 60.6%{opacity:1;transform:translate(271px,-30px) scale(.85);animation-timing-function:cubic-bezier(.5,0,.75,0)} 61.4%{opacity:0;transform:translate(281.6px,-34px) scale(.8)} 100%{opacity:0;transform:translate(0,0) scale(1)}}
+    @keyframes k47{0%{opacity:0;transform:translate(0,8px)} 20.5%{opacity:0;transform:translate(0,8px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 22%{opacity:1;transform:translate(0,0)} 29%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 30%{opacity:0;transform:translate(0,8px)} 100%{opacity:0;transform:translate(0,8px)}}
+    @keyframes k48{0%{opacity:0;transform:translate(0,8px)} 47%{opacity:0;transform:translate(0,8px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 48.5%{opacity:1;transform:translate(0,0)} 54%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 55%{opacity:0;transform:translate(0,8px)} 100%{opacity:0;transform:translate(0,8px)}}
+    @keyframes k49{0%{opacity:0;transform:translate(0,8px)} 71.5%{opacity:0;transform:translate(0,8px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 73%{opacity:1;transform:translate(0,0)} 77%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 78%{opacity:0;transform:translate(0,8px)} 100%{opacity:0;transform:translate(0,8px)}}
+    @keyframes k50{0%{opacity:0;transform:scale(.3)} 37%{opacity:0;transform:scale(.3);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 38%{opacity:1;transform:scale(1)} 90.3%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 91.8%{opacity:0;transform:scale(.3)} 100%{opacity:0;transform:scale(.3)}}
+    @keyframes k51{0%{opacity:0;transform:scale(.3)} 62%{opacity:0;transform:scale(.3);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 63%{opacity:1;transform:scale(1)} 90.6%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 92.1%{opacity:0;transform:scale(.3)} 100%{opacity:0;transform:scale(.3)}}
+    @keyframes k53{0%{transform:translate(26px,0)} 73%{transform:translate(26px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 74.5%{transform:translate(0,0)} 86%{transform:translate(0,0);animation-timing-function:cubic-bezier(.45,0,.55,1)} 87.5%{transform:translate(26px,0)} 100%{transform:translate(26px,0)}}
+    @media (prefers-reduced-motion: reduce){*{animation:none!important}}
+  </style>
+  <rect x="1" y="1" width="1198" height="418" rx="16" fill="#12141c" stroke="#2c303e" stroke-width="2"/>
+  <g clip-path="url(#card)">
+    <rect class="k1" x="-28" y="-28" width="1256" height="476" fill="url(#dots)"/>
+  </g>
+  <text class="m" x="32" y="40" font-size="13" letter-spacing="2" fill="#858ba0">FRONTIER ORCHESTRATION · ROUTE AND REVIEW</text>
+  <text class="m" x="52" y="104" font-size="13" fill="#858ba0">task</text>
+  <text class="m" x="346" y="104" font-size="13" fill="#858ba0" text-anchor="end">stakes</text>
+  <text class="m" x="537" y="100" font-size="13" letter-spacing="2" fill="#858ba0" text-anchor="middle">DECISION ENGINE</text>
+  <text class="m" x="32" y="394" font-size="13" fill="#858ba0">$ FO_JEV_BACKEND=off DO_NOT_TRACK=1 python3 -I skills/frontier-orchestration/scripts/fo.py route --demo</text>
+  <!-- input lines: card edge to the engine ring -->
+  <line x1="362" y1="150" x2="487.0" y2="212.8" stroke="#2c303e" stroke-width="2"/>
+  <line x1="362" y1="238" x2="481.0" y2="238.0" stroke="#2c303e" stroke-width="2"/>
+  <line x1="362" y1="326" x2="487.0" y2="263.2" stroke="#2c303e" stroke-width="2"/>
+  <line class="k2" x1="362" y1="150" x2="487.0" y2="212.8" stroke="#a3a8ba" stroke-width="2" opacity="0"/>
+  <line class="k3" x1="362" y1="238" x2="481.0" y2="238.0" stroke="#a3a8ba" stroke-width="2" opacity="0"/>
+  <line class="k4" x1="362" y1="326" x2="487.0" y2="263.2" stroke="#a3a8ba" stroke-width="2" opacity="0"/>
+  <!-- vendor columns -->
+  <rect x="700" y="70" width="144" height="284" rx="12" fill="#181b26" stroke="#2c303e" stroke-width="1.5"/>
+  <circle cx="722" cy="95" r="6" fill="#e88c5a"/>
+  <text class="s" x="736" y="101" font-size="17" font-weight="700" fill="#e88c5a">Claude</text>
+  <rect x="706" y="133" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
+  <rect x="706" y="221" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
+  <rect x="706" y="309" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
+  <rect x="864" y="70" width="144" height="284" rx="12" fill="#181b26" stroke="#2c303e" stroke-width="1.5"/>
+  <circle cx="886" cy="95" r="6" fill="#6ec88c"/>
+  <text class="s" x="900" y="101" font-size="17" font-weight="700" fill="#6ec88c">Codex</text>
+  <rect x="870" y="133" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
+  <rect x="870" y="221" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
+  <rect x="870" y="309" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
+  <rect x="1028" y="70" width="144" height="284" rx="12" fill="#181b26" stroke="#2c303e" stroke-width="1.5"/>
+  <circle cx="1050" cy="95" r="6" fill="#6496f0"/>
+  <text class="s" x="1064" y="101" font-size="17" font-weight="700" fill="#6496f0">Gemini</text>
+  <rect x="1034" y="133" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
+  <rect x="1034" y="221" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
+  <rect x="1034" y="309" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
+  <!-- wires: engine to the picked model (pathLength 100, drawn with stroke-dashoffset) -->
+  <path class="k5" d="M593 238 C 653 238, 648 150, 706 150" fill="none" stroke="#e88c5a" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".6"/>
+  <!-- estimate_review wire: dashed amber, the pick is pending (ESCALATE, tie); it fades in -->
+  <path class="k6" d="M593 238 C 640 238, 650 282, 700 282 H 920 Q 936 282 936 268 V 255" fill="none" stroke="#f2b84b" stroke-width="2.5" stroke-linecap="butt" stroke-dasharray="6 5" opacity=".6"/>
+  <path class="k7" d="M593 238 C 653 238, 648 326, 706 326" fill="none" stroke="#e88c5a" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".6"/>
+  <!-- review links: producer to a reviewer in a different vendor column -->
+  <path class="k8" d="M838 150 H 870" fill="none" stroke="#f0f0f5" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".75"/>
+  <g class="k11">
+    <rect x="876" y="171" width="120" height="42" rx="12" fill="#12141c" stroke="#464c60" stroke-width="1.5"/>
+    <text class="m" x="936" y="188" font-size="16" fill="#f0f0f5" text-anchor="middle">different</text>
+    <text class="m" x="936" y="206" font-size="16" fill="#f0f0f5" text-anchor="middle">vendor</text>
+  </g>
+  <!-- model chips (producer) -->
+  <g transform="translate(772 150)">
+    <g class="k12">
+      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#e88c5a" fill-opacity=".16" stroke="#e88c5a" stroke-width="1.5"/>
+      <text class="m" x="0" y="5" font-size="16" fill="#f0f0f5" text-anchor="middle">sonnet</text>
+    </g>
+  </g>
+  <g transform="translate(936 238)">
+    <!-- pending pick: tied with three other models, the caller breaks the tie -->
+    <g class="k13">
+      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#f2b84b" fill-opacity=".08" stroke="#f2b84b" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text class="m" x="0" y="5" font-size="16" fill="#f0f0f5" text-anchor="middle">gpt-6-astra</text>
+      <rect x="12" y="23" width="40" height="20" rx="6" fill="#12141c" stroke="#f2b84b" stroke-width="1.2"/>
+      <text class="m" x="32" y="37.5" font-size="13" fill="#f2b84b" text-anchor="middle">tie</text>
+    </g>
+  </g>
+  <g transform="translate(772 326)">
+    <g class="k14">
+      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#e88c5a" fill-opacity=".16" stroke="#e88c5a" stroke-width="1.5"/>
+      <text class="k53 m" x="-26" y="5" font-size="16" fill="#f0f0f5" text-anchor="middle">haiku</text>
+      <g class="k19">
+        <rect x="8" y="-11" width="52" height="22" rx="6" fill="#12141c" stroke="#a3a8ba" stroke-width="1.2"/>
+        <text class="m" x="34" y="4.5" font-size="13" fill="#a3a8ba" text-anchor="middle">tests</text>
+      </g>
+    </g>
+  </g>
+  <!-- estimate_review: Claude made the estimate (producer), so its slot is a dim,
+       excluded marker, never a reviewer. ESCALATE comes first: no reviewers assigned. -->
+  <g transform="translate(772 238)">
+    <g class="k16">
+      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#12141c" stroke="#464c60" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text class="m" x="0" y="5" font-size="16" fill="#858ba0" text-anchor="middle">producer</text>
+    </g>
+  </g>
+  <!-- Codex reviewer slot for repo_sweep (the demo prints no verdict) -->
+  <g transform="translate(936 150)">
+    <g class="k15">
+      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#181b26" stroke="#6ec88c" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <circle cx="-30" cy="-2" r="6" fill="none" stroke="#6ec88c" stroke-width="2"/>
+      <path d="M-25.5 2.5 L-21 7" fill="none" stroke="#6ec88c" stroke-width="2.2" stroke-linecap="round"/>
+      <rect x="-10" y="-3" width="46" height="6" rx="3" fill="#464c60"/>
+    </g>
+  </g>
+  <!-- task cards -->
+  <rect x="32" y="118" width="330" height="64" rx="10" fill="#181b26" stroke="#2c303e" stroke-width="1.5"/>
+  <rect class="k20" x="32" y="118" width="330" height="64" rx="10" fill="none" stroke="#a3a8ba" stroke-width="1.5" opacity="0"/>
+  <text class="k21 m" x="52" y="145" font-size="16" fill="#f0f0f5">repo_sweep</text>
+  <g class="k22">
+    <text class="m" x="346" y="145" font-size="16" fill="#f0f0f5" text-anchor="end">0.40</text>
+  </g>
+  <g class="k23">
+    <rect x="52" y="154" width="52" height="24" rx="12" fill="#5eead4" fill-opacity=".14" stroke="#5eead4" stroke-width="1.2"/>
+    <text class="m" x="78" y="171" font-size="16" font-weight="700" fill="#5eead4" text-anchor="middle">act</text>
+  </g>
+  <text class="k24 m" x="116" y="171" font-size="16" fill="#a3a8ba">review one</text>
+  <rect x="32" y="206" width="330" height="64" rx="10" fill="#181b26" stroke="#2c303e" stroke-width="1.5"/>
+  <rect class="k25" x="32" y="206" width="330" height="64" rx="10" fill="none" stroke="#a3a8ba" stroke-width="1.5" opacity="0"/>
+  <text class="k26 m" x="52" y="233" font-size="16" fill="#f0f0f5">estimate_review</text>
+  <g class="k27">
+    <text class="m" x="346" y="233" font-size="16" fill="#f0f0f5" text-anchor="end">0.85</text>
+  </g>
+  <g class="k28">
+    <rect x="52" y="242" width="104" height="24" rx="12" fill="#f2b84b" fill-opacity=".14" stroke="#f2b84b" stroke-width="1.2"/>
+    <text class="m" x="104" y="259" font-size="16" font-weight="700" fill="#f2b84b" text-anchor="middle">ESCALATE</text>
+  </g>
+  <text class="k29 m" x="168" y="259" font-size="16" fill="#a3a8ba">review two</text>
+  <rect x="32" y="294" width="330" height="64" rx="10" fill="#181b26" stroke="#2c303e" stroke-width="1.5"/>
+  <rect class="k30" x="32" y="294" width="330" height="64" rx="10" fill="none" stroke="#a3a8ba" stroke-width="1.5" opacity="0"/>
+  <text class="k31 m" x="52" y="321" font-size="16" fill="#f0f0f5">arithmetic_audit</text>
+  <g class="k32">
+    <text class="m" x="346" y="321" font-size="16" fill="#f0f0f5" text-anchor="end">0.10</text>
+  </g>
+  <g class="k33">
+    <rect x="52" y="330" width="52" height="24" rx="12" fill="#5eead4" fill-opacity=".14" stroke="#5eead4" stroke-width="1.2"/>
+    <text class="m" x="78" y="347" font-size="16" font-weight="700" fill="#5eead4" text-anchor="middle">act</text>
+  </g>
+  <text class="k34 m" x="116" y="347" font-size="16" fill="#a3a8ba">review tests</text>
+  <!-- decision engine: the logo ring (local rules in this demo) -->
+  <g transform="translate(537 238)">
+    <g class="k35"><rect x="-130" y="-130" width="260" height="260" fill="url(#gw)"/></g>
+    <g class="k36" opacity="0"><rect x="-130" y="-130" width="260" height="260" fill="url(#ga)"/></g>
+    <g class="k37">
+      <circle r="44" fill="#12141c" stroke="#f0f0f5" stroke-width="9"/>
+      <circle r="18" fill="#f0f0f5"/>
+    </g>
+  </g>
+  <!-- stakes readout: a 0..1 track (x 457..617); 0.50 is the gate's stakes floor.
+       Confidence is omitted: the off-engine demo prints "-" for it. -->
+  <text class="m" x="449" y="338" font-size="13" fill="#858ba0" text-anchor="end">stakes</text>
+  <line x1="457" y1="333" x2="535" y2="333" stroke="#5eead4" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/>
+  <line x1="539" y1="333" x2="617" y2="333" stroke="#f2b84b" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/>
+  <line x1="537" y1="325" x2="537" y2="341" stroke="#a3a8ba" stroke-width="1.5"/>
+  <text class="m" x="537" y="355" font-size="13" fill="#858ba0" text-anchor="middle">0.50</text>
+  <g transform="translate(521 333)"><g class="k38"><circle r="6" fill="#5eead4" stroke="#12141c" stroke-width="2"/></g></g>
+  <g transform="translate(593 333)"><g class="k50"><circle r="6" fill="#f2b84b" stroke="#12141c" stroke-width="2"/></g></g>
+  <g transform="translate(473 333)"><g class="k51"><circle r="6" fill="#5eead4" stroke="#12141c" stroke-width="2"/></g></g>
+  <text class="k39 m" x="521" y="320" font-size="16" fill="#f0f0f5" text-anchor="middle" opacity="0">0.40</text>
+  <text class="k40 m" x="593" y="320" font-size="16" fill="#f0f0f5" text-anchor="middle" opacity="0">0.85</text>
+  <text class="k41 m" x="473" y="320" font-size="16" fill="#f0f0f5" text-anchor="middle" opacity="0">0.10</text>
+  <!-- decision chip above the engine -->
+  <g transform="translate(537 150)">
+    <g class="k42" opacity="0">
+      <rect x="-32" y="-15" width="64" height="30" rx="15" fill="#5eead4" fill-opacity=".16" stroke="#5eead4" stroke-width="1.5"/>
+      <text class="m" x="0" y="6" font-size="16" font-weight="700" fill="#5eead4" text-anchor="middle">act</text>
+    </g>
+  </g>
+  <g transform="translate(537 150)">
+    <g class="k43" opacity="0">
+      <rect x="-60" y="-15" width="120" height="30" rx="15" fill="#f2b84b" fill-opacity=".16" stroke="#f2b84b" stroke-width="1.5"/>
+      <text class="m" x="0" y="6" font-size="16" font-weight="700" fill="#f2b84b" text-anchor="middle">ESCALATE</text>
+    </g>
+  </g>
+  <!-- task tokens: the task name lifts off its card and enters the engine -->
+  <g transform="translate(100.0 140)">
+    <g class="k44" opacity="0">
+      <rect x="-59.0" y="-15" width="118.0" height="30" rx="8" fill="#181b26" stroke="#f0f0f5" stroke-width="1.5"/>
+      <text class="m" x="0" y="5" font-size="16" fill="#f0f0f5" text-anchor="middle">repo_sweep</text>
+    </g>
+  </g>
+  <g transform="translate(124.0 228)">
+    <g class="k45" opacity="0">
+      <rect x="-83.0" y="-15" width="190.0" height="30" rx="8" fill="#181b26" stroke="#f0f0f5" stroke-width="1.5"/>
+      <text class="m" x="-72.2" y="5" font-size="16" fill="#f0f0f5">estimate_review</text>
+    </g>
+  </g>
+  <g transform="translate(128.8 316)">
+    <g class="k46" opacity="0">
+      <rect x="-87.8" y="-15" width="199.6" height="30" rx="8" fill="#181b26" stroke="#f0f0f5" stroke-width="1.5"/>
+      <text class="m" x="-77.0" y="5" font-size="16" fill="#f0f0f5">arithmetic_audit</text>
+    </g>
+  </g>
+  <!-- captions: the effort part of the real "next step per task" lines -->
+  <text class="k47 m" x="537" y="374" font-size="16" fill="#a3a8ba" text-anchor="middle" opacity="0">effort low</text>
+  <text class="k48 m" x="537" y="374" font-size="16" fill="#a3a8ba" text-anchor="middle" opacity="0">effort high</text>
+  <text class="k49 m" x="537" y="374" font-size="16" fill="#a3a8ba" text-anchor="middle" opacity="0">effort low</text>
+</svg>

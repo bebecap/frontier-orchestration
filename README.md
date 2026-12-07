@@ -7,7 +7,17 @@ each task, and a model from a different vendor reviews the result.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](docs/install.md)
 
-![Frontier Orchestration: one decision engine routes each task to Claude, Codex or Gemini](docs/assets/social-preview.png)
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#first-run">First run</a> ·
+  <a href="#whats-inside">What's inside</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#for-agents">For agents</a> ·
+  <a href="#privacy-and-telemetry">Privacy</a>
+</p>
+
+<img src="assets/readme/hero.svg" width="1200" height="420" alt="Route, then review. Three demo tasks go through the decision engine with the local rules: repo_sweep has stakes 0.40, so it acts on sonnet (Claude), and its next step is review one by a reviewer from a different vendor. estimate_review, an estimate that Claude produced, has stakes 0.85 and escalates: Claude is excluded as the producer, gpt-6-astra is tied with three other models, the caller breaks the tie, and the next step is review two. arithmetic_audit has stakes 0.10, acts on haiku and gets a code check (review tests)." />
 
 | Measured | Result | Evidence |
 |---|---|---|
@@ -20,6 +30,8 @@ Measured on 2026-11-16 with `fo.py eval all --repeat 2`. No dollar or percentage
 measured.
 
 ## Install
+
+<img src="assets/readme/install.svg" width="1200" height="420" alt="Install in Claude Code: /plugin marketplace add bebecap/frontier-orchestration, then /plugin install frontier-orchestration@frontier-orchestration, then /frontier-orchestration:setup, which asks for the decision engine, the providers and the telemetry choice. The same skill installs in Codex with codex plugin marketplace add and codex plugin add, and in any SKILL.md agent with npx skills add." />
 
 Requirements: Python 3.9 or later, on macOS or Linux. The skill uses only the Python standard
 library.
@@ -150,7 +162,17 @@ NVIDIA GPU and Docker with the NVIDIA runtime. The hosted engines (TypeSafe Jev,
 and `off` work on any macOS or Linux machine. Details:
 [docs/how-it-works.md](docs/how-it-works.md) and [docs/install.md](docs/install.md).
 
+For a code change, when a route gives `review one` or `review two`, blind reviewers from a
+different vendor check one frozen commit, round by round, up to the round cap (`review tests` is
+a code check). `fo.py triage` sorts their findings into `fix now`, `owner decision`
+and `deferred`. The gate closes when every reviewer of a full-scope round approves the same
+commit. The steps are in [For agents](#for-agents).
+
+<img src="assets/readme/loop.svg" width="1200" height="420" alt="The review loop: two blind reviewers check one frozen commit. In round 1 gpt-6.1-sol requests changes and gpt-6-astra approves; they report findings in the label format FINDING, severity, origin, file:line and title. fo.py triage sorts them into fix now, owner decision and deferred, and only the fix now items are fixed. In round 2 of 6 (the frontier profile's round cap) every reviewer approves the same commit, and the gate closes." />
+
 ## Results
+
+<img src="assets/readme/results.svg" width="1200" height="420" alt="Measured on 2026-11-16 with fo.py eval all --repeat 2: 12 of 20 labeled tasks routed below frontier tier; 8 of 9 high-stakes tasks kept on frontier or top models; routing pick accuracy 1.00 for TypeSafe Jev against 0.60 for the local-rules baseline; about 0.2 s per decision on the hosted engine (p50). No dollar saving was measured." />
 
 | Engine | Sanity | Routing pick | Stakes | Brier | Time per request (p50) |
 |---|---|---|---|---|---|

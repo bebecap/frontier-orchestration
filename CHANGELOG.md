@@ -6,6 +6,17 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
+### Changed
+
+- README: four animated scenes (route and review, install, review loop, measured results) in
+  `assets/readme/`, shown through `<img>`. CSS animation only, no script and no external file; a
+  reader with reduced motion sees a still frame.
+- Collector: `versions.json` lists `0.1.1`, `0.2.0` and `0.2.1` (`0.1.0` is dropped, `0.2.1` is
+  added), so a `0.1.0` client is now stored as `other`. `RELEASES` in `fo_telemetry.py` adds
+  `0.2.1`.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added
@@ -508,7 +519,8 @@ First public release.
 - The OpenJev launcher caps MLX's buffer pool at 1 GB for the pinned builds (peak memory 19 GB
   instead of 22, same eval results).
 
-[Unreleased]: https://github.com/bebecap/frontier-orchestration/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/bebecap/frontier-orchestration/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/bebecap/frontier-orchestration/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/bebecap/frontier-orchestration/releases/tag/v0.1.0

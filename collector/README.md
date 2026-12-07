@@ -49,7 +49,7 @@ Functions in `fra1` (Frankfurt) with a Neon Postgres database in the same region
 - `GET /api/e`: a one-line text banner. It names each accepted schema with the first 16 hex
   characters of its digest, the last day of schema 4 and the `fo_version` list. With
   `versions.json` as shipped it is exactly:
-  `frontier-orchestration telemetry collector. POST only. Accepts schema 4 (sha256:d87f730eaeb6d488), 5 (sha256:bf74b4fd1032bead). Schema 4 until 2027-05-31. fo_version list: 0.1.0, 0.1.1, 0.2.0. See PRIVACY.md.`
+  `frontier-orchestration telemetry collector. POST only. Accepts schema 4 (sha256:d87f730eaeb6d488), 5 (sha256:bf74b4fd1032bead). Schema 4 until 2027-05-31. fo_version list: 0.1.1, 0.2.0, 0.2.1. See PRIVACY.md.`
 - `GET /api/stats?days=30`: aggregate counts (Bearer `STATS_TOKEN`). The answer has `days`,
   `events`, `counts` (`{field: {value: n}}`, bare fields only), `series` (events per UTC day:
   `[{day: "YYYY-MM-DD", counts: {event: n}}]`, oldest first, only days with events) and `fields`

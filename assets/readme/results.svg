@@ -1,0 +1,342 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="Frontier Orchestration, measured: 12 of 20 labeled tasks routed below frontier tier; 8 of 9 high-stakes tasks kept on frontier or top models; routing pick accuracy 1.00 for TypeSafe Jev against 0.60 for the local-rules baseline; about 0.2 s per decision on the hosted engine at p50. Measured 2026-11-16 with fo.py eval all --repeat 2; no dollar saving was measured.">
+  <title>Frontier Orchestration, measured: 12 of 20 labeled tasks routed below frontier tier; 8 of 9 high-stakes tasks kept on frontier or top models; routing pick accuracy 1.00 for TypeSafe Jev against 0.60 for the local-rules baseline; about 0.2 s per decision on the hosted engine at p50. Measured 2026-11-16 with fo.py eval all --repeat 2; no dollar saving was measured.</title>
+  <!--
+    RESULTS: "measured, with its limits". Master cycle 12 s. Every animation is 12s linear infinite,
+    with per-keyframe easing. 0% and 100% of every keyframe rule are equal (the empty state).
+
+    Storyboard
+    1.  0% -  2%  (0.0 - 0.2 s)  Empty: four tiles with short labels and empty tracks. Dot grid drifts all cycle.
+    2.  2% - 24%  (0.2 - 2.9 s)  Tile A lights up, its 20-cell bar fills to 12, then "12 of 20" slides in.
+                                 Tile B follows: 9-cell bar fills to 8, then "8 of 9".
+    3. 24% - 56%  (2.9 - 6.7 s)  Tile C: TypeSafe Jev bar fills to 1.00, "1.00" slides in; the baseline
+                                 bar fills to 0.60, "vs 0.60" slides in. Tile D: the white Jev ring draws,
+                                 its center dot lands, "about 0.2 s" slides in;
+                                 the caption names the ring: "Hosted engine, p50".
+    4. 56% - 84%  (6.7 - 10.1 s) Hold, all full. A soft teal glow passes over the bars A to D, and the
+                                 Jev dot pulses once.
+    5. 84% - 100% (10.1 - 12 s)  Staggered reset: A, then B, C, D empty out 0.24 s apart, then a short
+                                 empty hold that equals frame 0.
+
+    Poster (prefers-reduced-motion): the static attributes are the final state: all bars full, all
+    numbers shown, footer shown. Highlights and glows are static opacity 0.
+  -->
+  <style>
+    .sans{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif}
+    .mono{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace}
+
+    .grid{animation:grid 12s linear infinite}
+    .hlA{animation:hlA 12s linear infinite}
+    .hlB{animation:hlB 12s linear infinite}
+    .hlC{animation:hlC 12s linear infinite}
+    .hlD{animation:hlD 12s linear infinite}
+    .fillA{animation:fillA 12s linear infinite}
+    .fillB{animation:fillB 12s linear infinite}
+    .fillC1{animation:fillC1 12s linear infinite}
+    .fillC2{animation:fillC2 12s linear infinite}
+    .ringD{animation:ringD 12s linear infinite}
+    .dotD{animation:dotD 12s linear infinite}
+    .numA{animation:numA 12s linear infinite}
+    .numB{animation:numB 12s linear infinite}
+    .numC1{animation:numC1 12s linear infinite}
+    .numC2{animation:numC2 12s linear infinite}
+    .numD{animation:numD 12s linear infinite}
+    .glA{animation:glA 12s linear infinite}
+    .glB{animation:glB 12s linear infinite}
+    .glC{animation:glC 12s linear infinite}
+    .glD{animation:glD 12s linear infinite}
+
+    /* ambient: slow drift of the dot grid, there and back */
+    @keyframes grid{
+      0%{transform:translate(0px,0px);animation-timing-function:cubic-bezier(.45,0,.55,1)}
+      50%{transform:translate(14px,7px);animation-timing-function:cubic-bezier(.45,0,.55,1)}
+      100%{transform:translate(0px,0px)}
+    }
+
+    /* focal highlight: the tile that is filling gets a brighter border */
+    @keyframes hlA{0%{opacity:0}2%{opacity:0;animation-timing-function:ease-out}4%{opacity:1}13%{opacity:1}14%{opacity:0}100%{opacity:0}}
+    @keyframes hlB{0%{opacity:0}14%{opacity:0;animation-timing-function:ease-out}16%{opacity:1}24%{opacity:1}25%{opacity:0}100%{opacity:0}}
+    @keyframes hlC{0%{opacity:0}25%{opacity:0;animation-timing-function:ease-out}27%{opacity:1}41%{opacity:1}42%{opacity:0}100%{opacity:0}}
+    @keyframes hlD{0%{opacity:0}42%{opacity:0;animation-timing-function:ease-out}44%{opacity:1}54%{opacity:1}56%{opacity:0}100%{opacity:0}}
+
+    /* bar fills: scaleX around the bar's left edge (art drawn from x=0) */
+    @keyframes fillA{
+      0%{transform:scaleX(0)}
+      3%{transform:scaleX(0);animation-timing-function:cubic-bezier(.3,.7,.2,1)}
+      11%{transform:scaleX(1)}
+      84.5%{transform:scaleX(1);animation-timing-function:cubic-bezier(.5,0,.8,.4)}
+      88%{transform:scaleX(0)}
+      100%{transform:scaleX(0)}
+    }
+    @keyframes fillB{
+      0%{transform:scaleX(0)}
+      14%{transform:scaleX(0);animation-timing-function:cubic-bezier(.3,.7,.2,1)}
+      22%{transform:scaleX(1)}
+      86.5%{transform:scaleX(1);animation-timing-function:cubic-bezier(.5,0,.8,.4)}
+      90%{transform:scaleX(0)}
+      100%{transform:scaleX(0)}
+    }
+    @keyframes fillC1{
+      0%{transform:scaleX(0)}
+      25%{transform:scaleX(0);animation-timing-function:cubic-bezier(.3,.7,.2,1)}
+      32%{transform:scaleX(1)}
+      88.5%{transform:scaleX(1);animation-timing-function:cubic-bezier(.5,0,.8,.4)}
+      92%{transform:scaleX(0)}
+      100%{transform:scaleX(0)}
+    }
+    @keyframes fillC2{
+      0%{transform:scaleX(0)}
+      33%{transform:scaleX(0);animation-timing-function:cubic-bezier(.3,.7,.2,1)}
+      39%{transform:scaleX(1)}
+      88.5%{transform:scaleX(1);animation-timing-function:cubic-bezier(.5,0,.8,.4)}
+      92%{transform:scaleX(0)}
+      100%{transform:scaleX(0)}
+    }
+    /* Jev ring draws in; circumference 2*pi*24 = 150.8 */
+    @keyframes ringD{
+      0%{stroke-dashoffset:150.8px}
+      42%{stroke-dashoffset:150.8px;animation-timing-function:cubic-bezier(.3,.7,.2,1)}
+      50%{stroke-dashoffset:0px}
+      90.5%{stroke-dashoffset:0px;animation-timing-function:cubic-bezier(.5,0,.8,.4)}
+      94%{stroke-dashoffset:150.8px}
+      100%{stroke-dashoffset:150.8px}
+    }
+    @keyframes dotD{
+      0%{transform:scale(0)}
+      49.5%{transform:scale(0);animation-timing-function:cubic-bezier(.3,1.5,.5,1)}
+      52%{transform:scale(1)}
+      70%{transform:scale(1);animation-timing-function:ease-in-out}
+      75%{transform:scale(1.3);animation-timing-function:ease-in-out}
+      80%{transform:scale(1)}
+      90.5%{transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.8,.4)}
+      94%{transform:scale(0)}
+      100%{transform:scale(0)}
+    }
+
+    /* numbers slide in when their bar is full; no counting */
+    @keyframes numA{
+      0%{opacity:0;transform:translateY(10px)}
+      10.5%{opacity:0;transform:translateY(10px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      13.5%{opacity:1;transform:translateY(0px)}
+      84%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in}
+      86%{opacity:0;transform:translateY(-6px)}
+      100%{opacity:0;transform:translateY(10px)}
+    }
+    @keyframes numB{
+      0%{opacity:0;transform:translateY(10px)}
+      21.5%{opacity:0;transform:translateY(10px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      24.5%{opacity:1;transform:translateY(0px)}
+      86%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in}
+      88%{opacity:0;transform:translateY(-6px)}
+      100%{opacity:0;transform:translateY(10px)}
+    }
+    @keyframes numC1{
+      0%{opacity:0;transform:translateY(10px)}
+      31.5%{opacity:0;transform:translateY(10px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      34.5%{opacity:1;transform:translateY(0px)}
+      88%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in}
+      90%{opacity:0;transform:translateY(-6px)}
+      100%{opacity:0;transform:translateY(10px)}
+    }
+    @keyframes numC2{
+      0%{opacity:0;transform:translateY(10px)}
+      38.5%{opacity:0;transform:translateY(10px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      41.5%{opacity:1;transform:translateY(0px)}
+      88%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in}
+      90%{opacity:0;transform:translateY(-6px)}
+      100%{opacity:0;transform:translateY(10px)}
+    }
+    @keyframes numD{
+      0%{opacity:0;transform:translateY(10px)}
+      50%{opacity:0;transform:translateY(10px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+      53%{opacity:1;transform:translateY(0px)}
+      90%{opacity:1;transform:translateY(0px);animation-timing-function:ease-in}
+      92%{opacity:0;transform:translateY(-6px)}
+      100%{opacity:0;transform:translateY(10px)}
+    }
+
+    /* idle: a soft glow passes over the full bars, A to D */
+    @keyframes glA{0%{opacity:0}57%{opacity:0;animation-timing-function:ease-in-out}62%{opacity:1;animation-timing-function:ease-in-out}68%{opacity:0}100%{opacity:0}}
+    @keyframes glB{0%{opacity:0}61%{opacity:0;animation-timing-function:ease-in-out}66%{opacity:1;animation-timing-function:ease-in-out}72%{opacity:0}100%{opacity:0}}
+    @keyframes glC{0%{opacity:0}65%{opacity:0;animation-timing-function:ease-in-out}70%{opacity:1;animation-timing-function:ease-in-out}76%{opacity:0}100%{opacity:0}}
+    @keyframes glD{0%{opacity:0}69%{opacity:0;animation-timing-function:ease-in-out}74%{opacity:1;animation-timing-function:ease-in-out}80%{opacity:0}100%{opacity:0}}
+
+    @media (prefers-reduced-motion: reduce){*{animation:none!important}}
+  </style>
+
+  <defs>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1" fill="#1c2030"/>
+    </pattern>
+    <clipPath id="card">
+      <rect x="1" y="1" width="1198" height="418" rx="16"/>
+    </clipPath>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#5eead4" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+    </radialGradient>
+    <!-- tile A: the first 12 of 20 cells (8 wide, 3 gap) -->
+    <clipPath id="cellsA">
+      <rect x="0" y="0" width="8" height="24" rx="2"/>
+      <rect x="11" y="0" width="8" height="24" rx="2"/>
+      <rect x="22" y="0" width="8" height="24" rx="2"/>
+      <rect x="33" y="0" width="8" height="24" rx="2"/>
+      <rect x="44" y="0" width="8" height="24" rx="2"/>
+      <rect x="55" y="0" width="8" height="24" rx="2"/>
+      <rect x="66" y="0" width="8" height="24" rx="2"/>
+      <rect x="77" y="0" width="8" height="24" rx="2"/>
+      <rect x="88" y="0" width="8" height="24" rx="2"/>
+      <rect x="99" y="0" width="8" height="24" rx="2"/>
+      <rect x="110" y="0" width="8" height="24" rx="2"/>
+      <rect x="121" y="0" width="8" height="24" rx="2"/>
+    </clipPath>
+    <!-- tile B: the first 8 of 9 cells (21 wide, 3.5 gap) -->
+    <clipPath id="cellsB">
+      <rect x="0" y="0" width="21" height="24" rx="3"/>
+      <rect x="24.5" y="0" width="21" height="24" rx="3"/>
+      <rect x="49" y="0" width="21" height="24" rx="3"/>
+      <rect x="73.5" y="0" width="21" height="24" rx="3"/>
+      <rect x="98" y="0" width="21" height="24" rx="3"/>
+      <rect x="122.5" y="0" width="21" height="24" rx="3"/>
+      <rect x="147" y="0" width="21" height="24" rx="3"/>
+      <rect x="171.5" y="0" width="21" height="24" rx="3"/>
+    </clipPath>
+    <clipPath id="trackC">
+      <rect x="0" y="0" width="217" height="8" rx="4"/>
+    </clipPath>
+  </defs>
+
+  <!-- card: reads as a dark panel on light and dark GitHub themes -->
+  <rect x="0.5" y="0.5" width="1199" height="419" rx="16" fill="#12141c" stroke="#2c303e"/>
+  <g clip-path="url(#card)">
+    <g class="grid">
+      <rect x="-28" y="-28" width="1256" height="476" fill="url(#dots)"/>
+    </g>
+  </g>
+
+  <!-- scene label -->
+  <text x="40" y="46" class="mono" font-size="13" letter-spacing="2" fill="#858ba0">FRONTIER ORCHESTRATION · MEASURED</text>
+
+  <!-- ===================== Tile A: 12 of 20 ===================== -->
+  <g>
+    <rect x="40" y="70" width="265" height="236" rx="12" fill="#181b26" stroke="#2c303e"/>
+    <rect class="hlA" x="40" y="70" width="265" height="236" rx="12" fill="none" stroke="#464c60" stroke-width="1.5" opacity="0"/>
+    <text x="64" y="116" class="sans" font-size="16" fill="#a3a8ba">Routed below frontier tier</text>
+    <g class="numA">
+      <text x="64" y="194" class="sans" fill="#f0f0f5"><tspan font-size="44" font-weight="700">12</tspan><tspan font-size="22" fill="#a3a8ba" dx="8">of 20</tspan></text>
+    </g>
+    <g transform="translate(64 255)">
+      <rect class="glA" x="-24" y="-28" width="265" height="80" fill="url(#glow)" opacity="0"/>
+      <g fill="#2c303e">
+        <rect x="0" y="0" width="8" height="24" rx="2"/>
+        <rect x="11" y="0" width="8" height="24" rx="2"/>
+        <rect x="22" y="0" width="8" height="24" rx="2"/>
+        <rect x="33" y="0" width="8" height="24" rx="2"/>
+        <rect x="44" y="0" width="8" height="24" rx="2"/>
+        <rect x="55" y="0" width="8" height="24" rx="2"/>
+        <rect x="66" y="0" width="8" height="24" rx="2"/>
+        <rect x="77" y="0" width="8" height="24" rx="2"/>
+        <rect x="88" y="0" width="8" height="24" rx="2"/>
+        <rect x="99" y="0" width="8" height="24" rx="2"/>
+        <rect x="110" y="0" width="8" height="24" rx="2"/>
+        <rect x="121" y="0" width="8" height="24" rx="2"/>
+        <rect x="132" y="0" width="8" height="24" rx="2"/>
+        <rect x="143" y="0" width="8" height="24" rx="2"/>
+        <rect x="154" y="0" width="8" height="24" rx="2"/>
+        <rect x="165" y="0" width="8" height="24" rx="2"/>
+        <rect x="176" y="0" width="8" height="24" rx="2"/>
+        <rect x="187" y="0" width="8" height="24" rx="2"/>
+        <rect x="198" y="0" width="8" height="24" rx="2"/>
+        <rect x="209" y="0" width="8" height="24" rx="2"/>
+      </g>
+      <g clip-path="url(#cellsA)">
+        <g class="fillA">
+          <rect x="0" y="0" width="129" height="24" fill="#5eead4"/>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- ===================== Tile B: 8 of 9 ===================== -->
+  <g>
+    <rect x="325" y="70" width="265" height="236" rx="12" fill="#181b26" stroke="#2c303e"/>
+    <rect class="hlB" x="325" y="70" width="265" height="236" rx="12" fill="none" stroke="#464c60" stroke-width="1.5" opacity="0"/>
+    <text x="349" y="116" class="sans" font-size="16" fill="#a3a8ba">High-stakes on frontier/top</text>
+    <g class="numB">
+      <text x="349" y="194" class="sans" fill="#f0f0f5"><tspan font-size="44" font-weight="700">8</tspan><tspan font-size="22" fill="#a3a8ba" dx="8">of 9</tspan></text>
+    </g>
+    <g transform="translate(349 255)">
+      <rect class="glB" x="-24" y="-28" width="265" height="80" fill="url(#glow)" opacity="0"/>
+      <g fill="#2c303e">
+        <rect x="0" y="0" width="21" height="24" rx="3"/>
+        <rect x="24.5" y="0" width="21" height="24" rx="3"/>
+        <rect x="49" y="0" width="21" height="24" rx="3"/>
+        <rect x="73.5" y="0" width="21" height="24" rx="3"/>
+        <rect x="98" y="0" width="21" height="24" rx="3"/>
+        <rect x="122.5" y="0" width="21" height="24" rx="3"/>
+        <rect x="147" y="0" width="21" height="24" rx="3"/>
+        <rect x="171.5" y="0" width="21" height="24" rx="3"/>
+        <rect x="196" y="0" width="21" height="24" rx="3"/>
+      </g>
+      <g clip-path="url(#cellsB)">
+        <g class="fillB">
+          <rect x="0" y="0" width="192.5" height="24" fill="#5eead4"/>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- ===================== Tile C: 1.00 vs 0.60 ===================== -->
+  <g>
+    <rect x="610" y="70" width="265" height="236" rx="12" fill="#181b26" stroke="#2c303e"/>
+    <rect class="hlC" x="610" y="70" width="265" height="236" rx="12" fill="none" stroke="#464c60" stroke-width="1.5" opacity="0"/>
+    <text x="634" y="116" class="sans" font-size="16" fill="#a3a8ba">Routing pick accuracy</text>
+    <g class="numC1">
+      <text x="634" y="194" class="sans" font-size="44" font-weight="700" fill="#f0f0f5">1.00</text>
+    </g>
+    <g class="numC2">
+      <!-- the first tspan is an invisible spacer with the width of "1.00", so "vs 0.60" follows it on any font -->
+      <text x="634" y="194" class="sans" fill="#a3a8ba"><tspan font-size="44" font-weight="700" fill="none">1.00</tspan><tspan font-size="22" dx="14">vs 0.60</tspan></text>
+    </g>
+    <g transform="translate(634 228)">
+      <rect class="glC" x="-24" y="-20" width="265" height="78" fill="url(#glow)" opacity="0"/>
+      <text x="0" y="0" class="mono" font-size="16" fill="#a3a8ba">TypeSafe Jev</text>
+      <rect x="0" y="7" width="217" height="8" rx="4" fill="#2c303e"/>
+      <g transform="translate(0 7)" clip-path="url(#trackC)">
+        <g class="fillC1">
+          <rect x="0" y="0" width="217" height="8" fill="#5eead4"/>
+        </g>
+      </g>
+      <text x="0" y="36" class="mono" font-size="16" fill="#a3a8ba">local-rules baseline</text>
+      <rect x="0" y="43" width="217" height="8" rx="4" fill="#2c303e"/>
+      <g transform="translate(0 43)" clip-path="url(#trackC)">
+        <g class="fillC2">
+          <rect x="0" y="0" width="130.2" height="8" fill="#a3a8ba"/>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- ===================== Tile D: about 0.2 s ===================== -->
+  <g>
+    <rect x="895" y="70" width="265" height="236" rx="12" fill="#181b26" stroke="#2c303e"/>
+    <rect class="hlD" x="895" y="70" width="265" height="236" rx="12" fill="none" stroke="#464c60" stroke-width="1.5" opacity="0"/>
+    <text x="919" y="116" class="sans" font-size="16" fill="#a3a8ba">Time per decision</text>
+    <g class="numD">
+      <text x="919" y="194" class="sans" fill="#f0f0f5"><tspan font-size="22" fill="#a3a8ba">about</tspan><tspan font-size="44" font-weight="700" dx="8">0.2 s</tspan></text>
+    </g>
+    <!-- the decision engine (Jev): white ring with a center dot, as in the logo -->
+    <g transform="translate(1027 238)">
+      <rect class="glD" x="-64" y="-64" width="128" height="128" fill="url(#glow)" opacity="0"/>
+      <g transform="rotate(-90)">
+        <circle class="ringD" r="24" fill="none" stroke="#f0f0f5" stroke-width="5" stroke-dasharray="150.8 150.8"/>
+      </g>
+      <g class="dotD">
+        <circle r="11" fill="#f0f0f5"/>
+      </g>
+    </g>
+    <text x="1027" y="284" class="mono" font-size="16" fill="#a3a8ba" text-anchor="middle">Hosted engine, p50</text>
+  </g>
+
+  <!-- footer: the limits -->
+  <text x="40" y="352" class="mono" font-size="16" fill="#a3a8ba">Measured 2026-11-16 · fo.py eval all --repeat 2 · no dollar saving measured</text>
+</svg>

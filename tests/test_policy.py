@@ -36,7 +36,7 @@ DEBUG = "telemetry debug (not sent): "
 # sha256 of the telemetry files at the base commit of this change (5eb77c4). They must not change,
 # except that a release adds its version to RELEASES in fo_telemetry.py: the test reads that file
 # with its RELEASES line put back to the base line (RELEASE_LINES), so no other change can pass.
-RELEASE_LINES = ('RELEASES = ("0.1.0", "0.1.1")', 'RELEASES = ("0.1.0", "0.1.1", "0.2.0")')
+RELEASE_LINES = ('RELEASES = ("0.1.0", "0.1.1")', 'RELEASES = ("0.1.0", "0.1.1", "0.2.0", "0.2.1")')
 BASE_SHA256 = {
     os.path.join("skills", "frontier-orchestration", "scripts", "fo_telemetry.py"):
         "2c14afb4d951a01c8d70d4abd439b6e1b1bd92ecb1838072a9c72f06d5aca9bc",

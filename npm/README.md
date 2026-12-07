@@ -19,8 +19,8 @@ npx frontier-orchestration doctor --live
 Today you can try it from a local tarball. Run these commands in `npm/`:
 
 ```bash
-npm pack                                      # runs scripts/bundle.mjs, writes frontier-orchestration-0.2.0.tgz
-npx --package=./frontier-orchestration-0.2.0.tgz frontier-orchestration install --dry-run
+npm pack                                      # runs scripts/bundle.mjs, writes frontier-orchestration-0.2.1.tgz
+npx --package=./frontier-orchestration-0.2.1.tgz frontier-orchestration install --dry-run
 ```
 
 Or run the bin from a checkout, after you build the bundle:
