@@ -338,5 +338,5 @@
   </g>
 
   <!-- footer: the limits -->
-  <text x="40" y="352" class="mono" font-size="16" fill="#6b7186">Measured 2026-11-16 · fo.py eval all --repeat 2 · no dollar saving measured</text>
+  <text x="40" y="352" class="mono" font-size="16" fill="#a3a8ba">Measured 2026-11-16 · fo.py eval all --repeat 2 · no dollar saving measured</text>
 </svg>

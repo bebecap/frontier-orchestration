@@ -1,9 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="Frontier Orchestration review loop. Two blind reviewers, gpt-6.1-sol and gpt-6-astra, review one frozen commit. In round 1 of 6 they return findings, fo.py triage sorts them into fix now, owner decision and deferred, and only the fix-now finding goes to the fix step and back to the commit. In round 2 every reviewer approves the same commit and the gate closes.">
-  <title>Frontier Orchestration review loop. Two blind reviewers, gpt-6.1-sol and gpt-6-astra, review one frozen commit. In round 1 of 6 they return findings, fo.py triage sorts them into fix now, owner decision and deferred, and only the fix-now finding goes to the fix step and back to the commit. In round 2 every reviewer approves the same commit and the gate closes.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="Frontier Orchestration review loop. Two blind reviewers, gpt-6.1-sol and gpt-6-astra, review one frozen commit. In round 1 of 6 gpt-6.1-sol requests changes and gpt-6-astra approves, fo.py triage sorts the findings into fix now, owner decision and deferred, and only the fix-now finding goes to the fix step and back to the commit. In round 2 every reviewer approves the same commit and the gate closes.">
+  <title>Frontier Orchestration review loop. Two blind reviewers, gpt-6.1-sol and gpt-6-astra, review one frozen commit. In round 1 of 6 gpt-6.1-sol requests changes and gpt-6-astra approves, fo.py triage sorts the findings into fix now, owner decision and deferred, and only the fix-now finding goes to the fix step and back to the commit. In round 2 every reviewer approves the same commit and the gate closes.</title>
   <!--
     STORYBOARD (master cycle 20 s, every animation 20s linear infinite)
     1. 0-28 %   Round 1. Counter "round 1 / 6". Both blind reviewer cards scan the one
-                frozen commit (3-18 %). Each returns request_changes (18-20.5 %). Three
+                frozen commit (3-18 %). gpt-6.1-sol returns request_changes, gpt-6-astra
+                returns approve (18-20.5 %). Three
                 FINDING rows drop out under the cards (20-28 %).
     2. 31-50 %  fo.py triage: the bucket names come in (31.5-34 %), then each row leaves
                 its slot under the cards and slides into its bucket from the bucket's left
@@ -548,10 +549,10 @@
 
   <!-- commands: round 1 rolls to round 2 with the counter -->
   <g clip-path="url(#cmd)">
-    <text class="mono cmd1" x="248" y="80" font-size="16" fill="#a3a8ba" opacity="0">fo.py review --round 1</text>
-    <text class="mono cmd2" x="248" y="80" font-size="16" fill="#a3a8ba">fo.py review --round 2</text>
+    <text class="mono cmd1" x="248" y="80" font-size="16" fill="#a3a8ba" opacity="0">fo.py review … --round 1</text>
+    <text class="mono cmd2" x="248" y="80" font-size="16" fill="#a3a8ba">fo.py review … --round 2</text>
   </g>
-  <text class="mono tri" x="728" y="80" font-size="16" fill="#a3a8ba">fo.py triage</text>
+  <text class="mono tri" x="728" y="80" font-size="16" fill="#a3a8ba">fo.py triage …</text>
 
   <!-- one frozen commit -->
   <g transform="translate(128 154)">
@@ -660,9 +661,10 @@
         <rect x="8" y="-1" width="184" height="2" fill="#6ec88c"/>
       </g>
     </g>
+    <!-- round 1: approve (only gpt-6.1-sol requests changes) -->
     <g class="rc2" opacity="0">
-      <rect x="8" y="95" width="184" height="24" rx="12" fill="#ef6b6b" fill-opacity="0.14" stroke="#ef6b6b" stroke-opacity="0.6"/>
-      <text class="mono" x="100" y="112.5" font-size="16" text-anchor="middle" fill="#ef6b6b">request_changes</text>
+      <rect x="8" y="95" width="96" height="24" rx="12" fill="#5eead4" fill-opacity="0.14" stroke="#5eead4" stroke-opacity="0.6"/>
+      <text class="mono" x="56" y="112.5" font-size="16" text-anchor="middle" fill="#5eead4">approve</text>
     </g>
     <g class="ap2">
       <rect x="8" y="95" width="96" height="24" rx="12" fill="#5eead4" fill-opacity="0.14" stroke="#5eead4" stroke-opacity="0.6"/>

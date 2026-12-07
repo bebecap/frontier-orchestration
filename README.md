@@ -17,7 +17,7 @@ each task, and a model from a different vendor reviews the result.
   <a href="#privacy-and-telemetry">Privacy</a>
 </p>
 
-<img src="assets/readme/hero.svg" width="1200" height="420" alt="Route, then review. Three demo tasks go through the decision engine with the local rules: repo_sweep has stakes 0.40, so it acts on sonnet (Claude), and its next step is review one by a reviewer from a different vendor. estimate_review, an estimate that Claude produced, has stakes 0.85 and escalates: the tie is broken first, Claude is excluded as the producer, and the next step is review two. arithmetic_audit has stakes 0.10, acts on haiku and gets a code check (review tests)." />
+<img src="assets/readme/hero.svg" width="1200" height="420" alt="Route, then review. Three demo tasks go through the decision engine with the local rules: repo_sweep has stakes 0.40, so it acts on sonnet (Claude), and its next step is review one by a reviewer from a different vendor. estimate_review, an estimate that Claude produced, has stakes 0.85 and escalates: Claude is excluded as the producer, gpt-6-astra is tied with three other models, the caller breaks the tie, and the next step is review two. arithmetic_audit has stakes 0.10, acts on haiku and gets a code check (review tests)." />
 
 | Measured | Result | Evidence |
 |---|---|---|
@@ -167,7 +167,7 @@ one frozen commit, round by round, up to the round cap (`review tests` is a code
 and `deferred`. The gate closes when every reviewer of a full-scope round approves the same
 commit. The steps are in [For agents](#for-agents).
 
-<img src="assets/readme/loop.svg" width="1200" height="420" alt="The review loop: two blind reviewers check one frozen commit. In round 1 they report findings in the label format FINDING, severity, origin, file:line and title. fo.py triage sorts them into fix now, owner decision and deferred, and only the fix now items are fixed. In round 2 of 6 (the frontier profile's round cap) every reviewer approves the same commit, and the gate closes." />
+<img src="assets/readme/loop.svg" width="1200" height="420" alt="The review loop: two blind reviewers check one frozen commit. In round 1 gpt-6.1-sol requests changes and gpt-6-astra approves; they report findings in the label format FINDING, severity, origin, file:line and title. fo.py triage sorts them into fix now, owner decision and deferred, and only the fix now items are fixed. In round 2 of 6 (the frontier profile's round cap) every reviewer approves the same commit, and the gate closes." />
 
 ## Results
 

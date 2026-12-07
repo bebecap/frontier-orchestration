@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img"
-     aria-label="Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a different vendor (Codex), effort low. estimate_review: stakes 0.85, ESCALATE, routed to gpt-6-astra on Codex; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, checked by tests.">
-  <title>Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a different vendor (Codex), effort low. estimate_review: stakes 0.85, ESCALATE, routed to gpt-6-astra on Codex; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, checked by tests.</title>
+     aria-label="Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a different vendor (Codex), effort low. estimate_review: stakes 0.85, escalates: gpt-6-astra is tied with three other models, and the caller breaks the tie; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, gets review tests (a code check).">
+  <title>Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a different vendor (Codex), effort low. estimate_review: stakes 0.85, escalates: gpt-6-astra is tied with three other models, and the caller breaks the tie; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, gets review tests (a code check).</title>
   <!--
     STORYBOARD (master cycle 18 s, every animation 18 s infinite; numbers from
     the off-engine route demo (FO_JEV_BACKEND=off), which prints "-" for confidence)
@@ -10,8 +10,10 @@
     2. 20%-30%  "review one, effort low": a link draws from Claude to a reviewer slot in
                 the Codex column, caption "different vendor". The demo prints no verdict,
                 so the slot stays a placeholder.
-    3. 31%-55%  estimate_review: stakes 0.85 (above the floor), ESCALATE (amber). Wire to
-                gpt-6-astra (Codex) through the free band between slots. Claude made the
+    3. 31%-55%  estimate_review: stakes 0.85 (above the floor), ESCALATE (amber). A dashed
+                amber wire fades in to gpt-6-astra (Codex) through the free band between
+                slots; the chip is dashed amber with a "tie" tag: the demo says it is tied
+                with three other models and the caller breaks the tie. Claude made the
                 estimate, so its slot in that row shows a dim "producer" marker. ESCALATE
                 breaks the tie first, so no reviewers are assigned in this row.
     4. 56%-78%  arithmetic_audit: stakes 0.10, act, wire to haiku. "review tests":
@@ -91,7 +93,7 @@
     @keyframes k3{0%{opacity:0} 31%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 32%{opacity:1} 37%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 38.5%{opacity:0} 100%{opacity:0}}
     @keyframes k4{0%{opacity:0} 56%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 57%{opacity:1} 62%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 63.5%{opacity:0} 100%{opacity:0}}
     @keyframes k5{0%{stroke-dashoffset:101;opacity:1} 14%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 17%{stroke-dashoffset:0;opacity:1} 29%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 31%{stroke-dashoffset:0;opacity:.6} 87%{stroke-dashoffset:0;opacity:.6;animation-timing-function:cubic-bezier(.45,0,.55,1)} 89%{stroke-dashoffset:101;opacity:.6} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
-    @keyframes k6{0%{stroke-dashoffset:101;opacity:1} 41%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 44.5%{stroke-dashoffset:0;opacity:1} 54%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 56%{stroke-dashoffset:0;opacity:.6} 87.3%{stroke-dashoffset:0;opacity:.6;animation-timing-function:cubic-bezier(.45,0,.55,1)} 89.3%{stroke-dashoffset:101;opacity:.6} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
+    @keyframes k6{0%{opacity:0} 41%{opacity:0;animation-timing-function:cubic-bezier(.45,0,.55,1)} 44.5%{opacity:1} 54%{opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 56%{opacity:.6} 87.3%{opacity:.6;animation-timing-function:cubic-bezier(.45,0,.55,1)} 89.3%{opacity:0} 100%{opacity:0}}
     @keyframes k7{0%{stroke-dashoffset:101;opacity:1} 66%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 69%{stroke-dashoffset:0;opacity:1} 77%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 79%{stroke-dashoffset:0;opacity:.6} 87.6%{stroke-dashoffset:0;opacity:.6;animation-timing-function:cubic-bezier(.45,0,.55,1)} 89.6%{stroke-dashoffset:101;opacity:.6} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
     @keyframes k8{0%{stroke-dashoffset:101;opacity:1} 22%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 24%{stroke-dashoffset:0;opacity:1} 29%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 31%{stroke-dashoffset:0;opacity:.75} 86%{stroke-dashoffset:0;opacity:.75;animation-timing-function:cubic-bezier(.45,0,.55,1)} 87.5%{stroke-dashoffset:101;opacity:.75} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
     @keyframes k11{0%{opacity:0;transform:translate(0,-6px)} 23.5%{opacity:0;transform:translate(0,-6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 25%{opacity:1;transform:translate(0,0)} 85.8%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87.3%{opacity:0;transform:translate(0,-6px)} 100%{opacity:0;transform:translate(0,-6px)}}
@@ -173,7 +175,8 @@
   <rect x="1034" y="309" width="132" height="34" rx="8" fill="none" stroke="#2c303e" stroke-width="1.5" stroke-dasharray="3 5"/>
   <!-- wires: engine to the picked model (pathLength 100, drawn with stroke-dashoffset) -->
   <path class="k5" d="M593 238 C 653 238, 648 150, 706 150" fill="none" stroke="#e88c5a" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".6"/>
-  <path class="k6" d="M593 238 C 640 238, 650 282, 700 282 H 920 Q 936 282 936 268 V 255" fill="none" stroke="#6ec88c" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".6"/>
+  <!-- estimate_review wire: dashed amber, the pick is pending (ESCALATE, tie); it fades in -->
+  <path class="k6" d="M593 238 C 640 238, 650 282, 700 282 H 920 Q 936 282 936 268 V 255" fill="none" stroke="#f2b84b" stroke-width="2.5" stroke-linecap="butt" stroke-dasharray="6 5" opacity=".6"/>
   <path class="k7" d="M593 238 C 653 238, 648 326, 706 326" fill="none" stroke="#e88c5a" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".6"/>
   <!-- review links: producer to a reviewer in a different vendor column -->
   <path class="k8" d="M838 150 H 870" fill="none" stroke="#f0f0f5" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".75"/>
@@ -190,9 +193,12 @@
     </g>
   </g>
   <g transform="translate(936 238)">
+    <!-- pending pick: tied with three other models, the caller breaks the tie -->
     <g class="k13">
-      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#6ec88c" fill-opacity=".16" stroke="#6ec88c" stroke-width="1.5"/>
+      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#f2b84b" fill-opacity=".08" stroke="#f2b84b" stroke-width="1.5" stroke-dasharray="5 4"/>
       <text class="m" x="0" y="5" font-size="16" fill="#f0f0f5" text-anchor="middle">gpt-6-astra</text>
+      <rect x="12" y="23" width="40" height="20" rx="6" fill="#12141c" stroke="#f2b84b" stroke-width="1.2"/>
+      <text class="m" x="32" y="37.5" font-size="13" fill="#f2b84b" text-anchor="middle">tie</text>
     </g>
   </g>
   <g transform="translate(772 326)">
