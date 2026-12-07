@@ -85,7 +85,7 @@ VIA = ()
 STRINGS = {}
 # A release key keeps a value from RELEASES; any other string becomes "other".
 RELEASE_KEYS = ("fo_version",)
-RELEASES = ("0.1.0", "0.1.1", "0.2.0")  # a new release adds its version here and to collector/versions.json
+RELEASES = ("0.1.0", "0.1.1", "0.2.0", "0.2.1")  # a new release adds its version here and to collector/versions.json
 UNSCOPED = ("fo_version", "host")  # the collector stores these as any.<key>, never per event
 EVENT_PROPS = {
     "setup": ("fo_version", "host", "ok", "platform", "python", "jev_backend", "vendors"),

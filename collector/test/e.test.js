@@ -223,11 +223,11 @@ test("v5: event row bare per day, any.host and any.fo_version and event.key per 
   }
   // A schema 4 event keeps bare fields and the day, as before.
   at("2026-11-22T10:00:00Z");
-  await post(event({ fo_version: "0.1.0" }));
+  await post(event({ fo_version: "0.1.1" }));
   assert.deepEqual(storedRows(), [
     { field: "event", value: "doctor", period: "2026-11-22" },
     { field: "os", value: "darwin", period: "2026-11-22" },
-    { field: "fo_version", value: "0.1.0", period: "2026-11-22" },
+    { field: "fo_version", value: "0.1.1", period: "2026-11-22" },
   ]);
 });
 
@@ -250,17 +250,17 @@ test("v5: a key outside event_props is dropped", () => {
 
 test("v5: fo_version outside versions.json is stored as other", () => {
   const fv = (v) => clean(v5event("doctor", { fo_version: v }), KEY).props.fo_version;
-  assert.deepEqual(VERSIONS, ["0.1.0", "0.1.1", "0.2.0"]);
-  assert.equal(fv("0.1.0"), "0.1.0");
+  assert.deepEqual(VERSIONS, ["0.1.1", "0.2.0", "0.2.1"]);
+  assert.equal(fv("0.2.1"), "0.2.1");
   assert.equal(fv("0.1.1"), "0.1.1");
-  for (const v of ["7.3.2", "acme", "0.1.1+acme", "", "other", "x".repeat(500)]) assert.equal(fv(v), "other", v);
+  for (const v of ["0.1.0", "7.3.2", "acme", "0.1.1+acme", "", "other", "x".repeat(500)]) assert.equal(fv(v), "other", v);
   for (const v of [3, 0.1, null, true, ["0.1.1"], { v: "0.1.1" }]) assert.equal(fv(v), undefined, JSON.stringify(v));
 });
 
 test("v4: fo_version 0.1.1+acme is stored as other", () => {
   const fv = (v) => clean(event({ fo_version: v }), KEY).props.fo_version;
   assert.equal(fv("0.1.1"), "0.1.1");
-  assert.equal(fv("0.1.0"), "0.1.0");
+  assert.equal(fv("0.2.1"), "0.2.1");
   for (const v of ["0.1.1+acme", "7.3.2", "acme"]) assert.equal(fv(v), "other", v);
   // A value that fails the frozen v4 pattern is still dropped, not folded.
   for (const v of ["", "vér", "1".repeat(21), 3]) assert.equal(fv(v), undefined, String(v));
