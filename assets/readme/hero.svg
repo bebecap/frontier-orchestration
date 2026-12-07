@@ -1,18 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img"
-     aria-label="Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, reviewed once by a different vendor (Codex), verdict approve. estimate_review: stakes 0.85, ESCALATE, two reviewers from the two other vendors, effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, checked by tests.">
-  <title>Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, reviewed once by a different vendor (Codex), verdict approve. estimate_review: stakes 0.85, ESCALATE, two reviewers from the two other vendors, effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, checked by tests.</title>
+     aria-label="Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a different vendor (Codex), effort low. estimate_review: stakes 0.85, ESCALATE, routed to gpt-6-astra on Codex; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, checked by tests.">
+  <title>Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a different vendor (Codex), effort low. estimate_review: stakes 0.85, ESCALATE, routed to gpt-6-astra on Codex; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, checked by tests.</title>
   <!--
     STORYBOARD (master cycle 18 s, every animation 18 s infinite; numbers from
     the off-engine route demo (FO_JEV_BACKEND=off), which prints "-" for confidence)
     1.  0%-29%  repo_sweep lifts off its card and is absorbed at the engine edge. A marker
                 drops on the stakes track at 0.40 (below the 0.50 floor), decision act.
                 A wire draws to sonnet in the Claude column; the card fills in.
-    2. 20%-30%  "review one, effort low": a link draws from Claude to a reviewer in the
-                Codex column, caption "different vendor". The reviewer chip rolls over
-                (slide, no dissolve) to the verdict approve (teal).
+    2. 20%-30%  "review one, effort low": a link draws from Claude to a reviewer slot in
+                the Codex column, caption "different vendor". The demo prints no verdict,
+                so the slot stays a placeholder.
     3. 31%-55%  estimate_review: stakes 0.85 (above the floor), ESCALATE (amber). Wire to
-                gpt-6-astra (Codex) through the free band between slots;
-                "review two, effort high" lights reviewers in Claude and Gemini.
+                gpt-6-astra (Codex) through the free band between slots. Claude made the
+                estimate, so its slot in that row shows a dim "producer" marker. ESCALATE
+                breaks the tie first, so no reviewers are assigned in this row.
     4. 56%-78%  arithmetic_audit: stakes 0.10, act, wire to haiku. "review tests":
                 a neutral "tests" tag on the haiku chip (a code check, no model reviewer).
     5. 79%-100% hold the full table, then a staggered exit (85.5%-92.7%): review layer,
@@ -22,7 +23,6 @@
   -->
   <defs>
     <clipPath id="card"><rect x="1" y="1" width="1198" height="418" rx="16"/></clipPath>
-    <clipPath id="chip"><rect x="-66" y="-17" width="132" height="34" rx="8"/></clipPath>
     <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
       <circle cx="14" cy="14" r="1" fill="#1c2030"/>
     </pattern>
@@ -46,16 +46,12 @@
     .k6{animation:k6 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k7{animation:k7 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k8{animation:k8 18s cubic-bezier(.2,.8,.2,1) infinite}
-    .k9{animation:k9 18s cubic-bezier(.2,.8,.2,1) infinite}
-    .k10{animation:k10 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k11{animation:k11 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k12{animation:k12 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k13{animation:k13 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k14{animation:k14 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k15{animation:k15 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k16{animation:k16 18s cubic-bezier(.2,.8,.2,1) infinite}
-    .k17{animation:k17 18s cubic-bezier(.2,.8,.2,1) infinite}
-    .k18{animation:k18 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k19{animation:k19 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k20{animation:k20 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k21{animation:k21 18s cubic-bezier(.2,.8,.2,1) infinite}
@@ -89,7 +85,6 @@
     .k49{animation:k49 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k50{animation:k50 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k51{animation:k51 18s cubic-bezier(.2,.8,.2,1) infinite}
-    .k52{animation:k52 18s cubic-bezier(.2,.8,.2,1) infinite}
     .k53{animation:k53 18s cubic-bezier(.2,.8,.2,1) infinite}
     @keyframes k1{0%{transform:translate(0,0);animation-timing-function:cubic-bezier(.45,0,.55,1)} 50%{transform:translate(14px,7px);animation-timing-function:cubic-bezier(.45,0,.55,1)} 100%{transform:translate(0,0)}}
     @keyframes k2{0%{opacity:0} 4%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 5%{opacity:1} 10%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 11.5%{opacity:0} 100%{opacity:0}}
@@ -99,16 +94,12 @@
     @keyframes k6{0%{stroke-dashoffset:101;opacity:1} 41%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 44.5%{stroke-dashoffset:0;opacity:1} 54%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 56%{stroke-dashoffset:0;opacity:.6} 87.3%{stroke-dashoffset:0;opacity:.6;animation-timing-function:cubic-bezier(.45,0,.55,1)} 89.3%{stroke-dashoffset:101;opacity:.6} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
     @keyframes k7{0%{stroke-dashoffset:101;opacity:1} 66%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 69%{stroke-dashoffset:0;opacity:1} 77%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 79%{stroke-dashoffset:0;opacity:.6} 87.6%{stroke-dashoffset:0;opacity:.6;animation-timing-function:cubic-bezier(.45,0,.55,1)} 89.6%{stroke-dashoffset:101;opacity:.6} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
     @keyframes k8{0%{stroke-dashoffset:101;opacity:1} 22%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 24%{stroke-dashoffset:0;opacity:1} 29%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 31%{stroke-dashoffset:0;opacity:.75} 86%{stroke-dashoffset:0;opacity:.75;animation-timing-function:cubic-bezier(.45,0,.55,1)} 87.5%{stroke-dashoffset:101;opacity:.75} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
-    @keyframes k9{0%{stroke-dashoffset:101;opacity:1} 48.5%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 50.5%{stroke-dashoffset:0;opacity:1} 54%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 56%{stroke-dashoffset:0;opacity:.75} 86.2%{stroke-dashoffset:0;opacity:.75;animation-timing-function:cubic-bezier(.45,0,.55,1)} 87.7%{stroke-dashoffset:101;opacity:.75} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
-    @keyframes k10{0%{stroke-dashoffset:101;opacity:1} 48.5%{stroke-dashoffset:101;opacity:1;animation-timing-function:cubic-bezier(.45,0,.55,1)} 50.5%{stroke-dashoffset:0;opacity:1} 54%{stroke-dashoffset:0;opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 56%{stroke-dashoffset:0;opacity:.75} 86.2%{stroke-dashoffset:0;opacity:.75;animation-timing-function:cubic-bezier(.45,0,.55,1)} 87.7%{stroke-dashoffset:101;opacity:.75} 95%{stroke-dashoffset:101;opacity:1} 100%{stroke-dashoffset:101;opacity:1}}
     @keyframes k11{0%{opacity:0;transform:translate(0,-6px)} 23.5%{opacity:0;transform:translate(0,-6px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 25%{opacity:1;transform:translate(0,0)} 85.8%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87.3%{opacity:0;transform:translate(0,-6px)} 100%{opacity:0;transform:translate(0,-6px)}}
     @keyframes k12{0%{opacity:0;transform:scale(.86)} 16.5%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 18%{opacity:1;transform:scale(1)} 89.1%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 90.6%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
     @keyframes k13{0%{opacity:0;transform:scale(.86)} 44%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 45.5%{opacity:1;transform:scale(1)} 89.4%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 90.9%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
     @keyframes k14{0%{opacity:0;transform:scale(.86)} 68.5%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 70%{opacity:1;transform:scale(1)} 89.7%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 91.2%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
     @keyframes k15{0%{opacity:0;transform:scale(.86)} 23%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 24.5%{opacity:1;transform:scale(1)} 85.5%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
     @keyframes k16{0%{opacity:0;transform:scale(.86)} 50%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 51.5%{opacity:1;transform:scale(1)} 86.2%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87.7%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
-    @keyframes k17{0%{opacity:0;transform:scale(.86)} 50.5%{opacity:0;transform:scale(.86);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 52%{opacity:1;transform:scale(1)} 86.4%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87.9%{opacity:0;transform:scale(.86)} 100%{opacity:0;transform:scale(.86)}}
-    @keyframes k18{0%{transform:translate(0,34px)} 25.5%{transform:translate(0,34px);animation-timing-function:cubic-bezier(.65,0,.35,1)} 27%{transform:translate(0,0)} 88%{transform:translate(0,0)} 89%{transform:translate(0,34px)} 100%{transform:translate(0,34px)}}
     @keyframes k19{0%{opacity:0;transform:translate(8px,0)} 73%{opacity:0;transform:translate(8px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 74.5%{opacity:1;transform:translate(0,0)} 86%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 87.5%{opacity:0;transform:translate(8px,0)} 100%{opacity:0;transform:translate(8px,0)}}
     @keyframes k20{0%{opacity:0} 4%{opacity:0;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 5%{opacity:1} 29%{opacity:1;animation-timing-function:cubic-bezier(.5,0,.75,0)} 30.5%{opacity:0} 100%{opacity:0}}
     @keyframes k21{0%{opacity:1} 4%{opacity:1;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 5%{opacity:.25} 18%{opacity:.25;animation-timing-function:cubic-bezier(.2,.8,.2,1)} 19.5%{opacity:1} 100%{opacity:1}}
@@ -142,7 +133,6 @@
     @keyframes k49{0%{opacity:0;transform:translate(0,8px)} 71.5%{opacity:0;transform:translate(0,8px);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 73%{opacity:1;transform:translate(0,0)} 77%{opacity:1;transform:translate(0,0);animation-timing-function:cubic-bezier(.5,0,.75,0)} 78%{opacity:0;transform:translate(0,8px)} 100%{opacity:0;transform:translate(0,8px)}}
     @keyframes k50{0%{opacity:0;transform:scale(.3)} 37%{opacity:0;transform:scale(.3);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 38%{opacity:1;transform:scale(1)} 90.3%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 91.8%{opacity:0;transform:scale(.3)} 100%{opacity:0;transform:scale(.3)}}
     @keyframes k51{0%{opacity:0;transform:scale(.3)} 62%{opacity:0;transform:scale(.3);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 63%{opacity:1;transform:scale(1)} 90.6%{opacity:1;transform:scale(1);animation-timing-function:cubic-bezier(.5,0,.75,0)} 92.1%{opacity:0;transform:scale(.3)} 100%{opacity:0;transform:scale(.3)}}
-    @keyframes k52{0%{stroke-dashoffset:101} 25.5%{stroke-dashoffset:101;animation-timing-function:cubic-bezier(.45,0,.55,1)} 27.5%{stroke-dashoffset:0} 88%{stroke-dashoffset:0} 89%{stroke-dashoffset:101} 100%{stroke-dashoffset:101}}
     @keyframes k53{0%{transform:translate(26px,0)} 73%{transform:translate(26px,0);animation-timing-function:cubic-bezier(.2,.8,.2,1)} 74.5%{transform:translate(0,0)} 86%{transform:translate(0,0);animation-timing-function:cubic-bezier(.45,0,.55,1)} 87.5%{transform:translate(26px,0)} 100%{transform:translate(26px,0)}}
     @media (prefers-reduced-motion: reduce){*{animation:none!important}}
   </style>
@@ -187,8 +177,6 @@
   <path class="k7" d="M593 238 C 653 238, 648 326, 706 326" fill="none" stroke="#e88c5a" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".6"/>
   <!-- review links: producer to a reviewer in a different vendor column -->
   <path class="k8" d="M838 150 H 870" fill="none" stroke="#f0f0f5" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".75"/>
-  <path class="k9" d="M870 238 H 838" fill="none" stroke="#f0f0f5" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".75"/>
-  <path class="k10" d="M1002 238 H 1034" fill="none" stroke="#f0f0f5" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0" opacity=".75"/>
   <g class="k11">
     <rect x="876" y="171" width="120" height="42" rx="12" fill="#12141c" stroke="#464c60" stroke-width="1.5"/>
     <text class="m" x="936" y="188" font-size="16" fill="#f0f0f5" text-anchor="middle">different</text>
@@ -217,42 +205,21 @@
       </g>
     </g>
   </g>
-  <!-- reviewer chips -->
+  <!-- estimate_review: Claude made the estimate (producer), so its slot is a dim,
+       excluded marker, never a reviewer. ESCALATE comes first: no reviewers assigned. -->
   <g transform="translate(772 238)">
     <g class="k16">
-      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#181b26" stroke="#e88c5a" stroke-width="1.5" stroke-dasharray="5 4"/>
-      <circle cx="-30" cy="-2" r="6" fill="none" stroke="#e88c5a" stroke-width="2"/>
-      <path d="M-25.5 2.5 L-21 7" fill="none" stroke="#e88c5a" stroke-width="2.2" stroke-linecap="round"/>
-      <rect x="-10" y="-3" width="46" height="6" rx="3" fill="#464c60"/>
+      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#12141c" stroke="#464c60" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text class="m" x="0" y="5" font-size="16" fill="#6b7186" text-anchor="middle">producer</text>
     </g>
   </g>
-  <g transform="translate(1100 238)">
-    <g class="k17">
-      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#181b26" stroke="#6496f0" stroke-width="1.5" stroke-dasharray="5 4"/>
-      <circle cx="-30" cy="-2" r="6" fill="none" stroke="#6496f0" stroke-width="2"/>
-      <path d="M-25.5 2.5 L-21 7" fill="none" stroke="#6496f0" stroke-width="2.2" stroke-linecap="round"/>
-      <rect x="-10" y="-3" width="46" height="6" rx="3" fill="#464c60"/>
-    </g>
-  </g>
-  <!-- Codex reviewer for repo_sweep: the reviewer row slides up out of the chip and the
-       verdict slides in from below (k18); the teal border draws around it (k52) -->
+  <!-- Codex reviewer slot for repo_sweep (the demo prints no verdict) -->
   <g transform="translate(936 150)">
     <g class="k15">
-      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#181b26"/>
-      <g clip-path="url(#chip)">
-        <g class="k18">
-          <g transform="translate(0 -34)">
-          <circle cx="-30" cy="-2" r="6" fill="none" stroke="#6ec88c" stroke-width="2"/>
-          <path d="M-25.5 2.5 L-21 7" fill="none" stroke="#6ec88c" stroke-width="2.2" stroke-linecap="round"/>
-          <rect x="-10" y="-3" width="46" height="6" rx="3" fill="#464c60"/>
-          </g>
-          <rect x="-66" y="-17" width="132" height="34" fill="#5eead4" fill-opacity=".14"/>
-          <path d="M-50 0 l5 5 l9 -10" fill="none" stroke="#5eead4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <text class="m" x="8" y="6" font-size="16" fill="#5eead4" text-anchor="middle">approve</text>
-        </g>
-      </g>
-      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="none" stroke="#6ec88c" stroke-width="1.5" stroke-dasharray="5 4"/>
-      <path class="k52" d="M-58 -17 H 58 A 8 8 0 0 1 66 -9 V 9 A 8 8 0 0 1 58 17 H -58 A 8 8 0 0 1 -66 9 V -9 A 8 8 0 0 1 -58 -17 Z" fill="none" stroke="#5eead4" stroke-width="1.5" pathLength="100" stroke-dasharray="100 102" stroke-dashoffset="0"/>
+      <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#181b26" stroke="#6ec88c" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <circle cx="-30" cy="-2" r="6" fill="none" stroke="#6ec88c" stroke-width="2"/>
+      <path d="M-25.5 2.5 L-21 7" fill="none" stroke="#6ec88c" stroke-width="2.2" stroke-linecap="round"/>
+      <rect x="-10" y="-3" width="46" height="6" rx="3" fill="#464c60"/>
     </g>
   </g>
   <!-- task cards -->

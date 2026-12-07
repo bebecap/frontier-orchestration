@@ -17,7 +17,7 @@ each task, and a model from a different vendor reviews the result.
   <a href="#privacy-and-telemetry">Privacy</a>
 </p>
 
-<img src="assets/readme/hero.svg" width="1200" height="420" alt="Route, then review. Three demo tasks go through the decision engine with the local rules: repo_sweep has stakes 0.40, so it acts on sonnet (Claude) and a reviewer from a different vendor checks it. estimate_review has stakes 0.85 and escalates to a review by two reviewers. arithmetic_audit has stakes 0.10, acts on haiku and gets a code check (review tests)." />
+<img src="assets/readme/hero.svg" width="1200" height="420" alt="Route, then review. Three demo tasks go through the decision engine with the local rules: repo_sweep has stakes 0.40, so it acts on sonnet (Claude), and its next step is review one by a reviewer from a different vendor. estimate_review, an estimate that Claude produced, has stakes 0.85 and escalates: the tie is broken first, Claude is excluded as the producer, and the next step is review two. arithmetic_audit has stakes 0.10, acts on haiku and gets a code check (review tests)." />
 
 | Measured | Result | Evidence |
 |---|---|---|
@@ -162,12 +162,12 @@ NVIDIA GPU and Docker with the NVIDIA runtime. The hosted engines (TypeSafe Jev,
 and `off` work on any macOS or Linux machine. Details:
 [docs/how-it-works.md](docs/how-it-works.md) and [docs/install.md](docs/install.md).
 
-After the route, blind reviewers from a different vendor check one frozen commit, round by
-round, up to the round cap. `fo.py triage` sorts their findings into `fix now`, `owner decision`
+When a route gives `review one` or `review two`, blind reviewers from a different vendor check
+one frozen commit, round by round, up to the round cap (`review tests` is a code check). `fo.py triage` sorts their findings into `fix now`, `owner decision`
 and `deferred`. The gate closes when every reviewer of a full-scope round approves the same
 commit. The steps are in [For agents](#for-agents).
 
-<img src="assets/readme/loop.svg" width="1200" height="420" alt="The review loop: two blind reviewers check one frozen commit. In round 1 they report findings in the label format FINDING, severity, origin, file and title. fo.py triage sorts them into fix now, owner decision and deferred, and only the fix now items are fixed. In round 2 of 6 (the frontier profile's round cap) every reviewer approves the same commit, and the gate closes." />
+<img src="assets/readme/loop.svg" width="1200" height="420" alt="The review loop: two blind reviewers check one frozen commit. In round 1 they report findings in the label format FINDING, severity, origin, file:line and title. fo.py triage sorts them into fix now, owner decision and deferred, and only the fix now items are fixed. In round 2 of 6 (the frontier profile's round cap) every reviewer approves the same commit, and the gate closes." />
 
 ## Results
 
