@@ -162,8 +162,9 @@ NVIDIA GPU and Docker with the NVIDIA runtime. The hosted engines (TypeSafe Jev,
 and `off` work on any macOS or Linux machine. Details:
 [docs/how-it-works.md](docs/how-it-works.md) and [docs/install.md](docs/install.md).
 
-When a route gives `review one` or `review two`, blind reviewers from a different vendor check
-one frozen commit, round by round, up to the round cap (`review tests` is a code check). `fo.py triage` sorts their findings into `fix now`, `owner decision`
+For a code change, when a route gives `review one` or `review two`, blind reviewers from a
+different vendor check one frozen commit, round by round, up to the round cap (`review tests` is
+a code check). `fo.py triage` sorts their findings into `fix now`, `owner decision`
 and `deferred`. The gate closes when every reviewer of a full-scope round approves the same
 commit. The steps are in [For agents](#for-agents).
 

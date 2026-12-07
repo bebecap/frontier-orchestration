@@ -252,8 +252,8 @@
     @keyframes aD{
       0%{fill:#464c60}
       34.6%{fill:#464c60}
-      36%{fill:#6b7186}
-      93.5%{fill:#6b7186}
+      36%{fill:#858ba0}
+      93.5%{fill:#858ba0}
       93.6%{fill:#464c60}
       100%{fill:#464c60}
     }
@@ -521,7 +521,7 @@
   <rect x="0.5" y="0.5" width="1199" height="419" rx="15.5" fill="none" stroke="#2c303e"/>
 
   <!-- scene label -->
-  <text class="mono" x="32" y="46" font-size="13" letter-spacing="2" fill="#6b7186">FRONTIER ORCHESTRATION · REVIEW LOOP</text>
+  <text class="mono" x="32" y="46" font-size="13" letter-spacing="2" fill="#858ba0">FRONTIER ORCHESTRATION · REVIEW LOOP</text>
 
   <!-- round counter: cap is 6 (frontier profile max_rounds default) -->
   <g clip-path="url(#counter)">
@@ -714,7 +714,7 @@
   <!-- triage column -->
   <g class="col">
     <!-- buckets -->
-    <text class="mono labD" x="728" y="106" font-size="16" fill="#6b7186">deferred</text>
+    <text class="mono labD" x="728" y="106" font-size="16" fill="#858ba0">deferred</text>
     <rect x="728" y="112" width="440" height="30" rx="7" fill="#181b26" stroke="#6b7186" stroke-opacity="0.4"/>
     <text class="mono labO" x="728" y="162" font-size="16" fill="#f2b84b">owner decision</text>
     <rect x="728" y="168" width="440" height="30" rx="7" fill="#181b26" stroke="#f2b84b" stroke-opacity="0.4"/>

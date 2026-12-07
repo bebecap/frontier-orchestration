@@ -212,26 +212,26 @@
     @keyframes labelClaude {
       0%{fill:#f0f0f5;animation-timing-function:step-end}
       52%{fill:#f0f0f5;animation-timing-function:linear}
-      54%{fill:#6b7186;animation-timing-function:step-end}
-      93%{fill:#6b7186;animation-timing-function:linear}
+      54%{fill:#858ba0;animation-timing-function:step-end}
+      93%{fill:#858ba0;animation-timing-function:linear}
       95%{fill:#f0f0f5;animation-timing-function:step-end}
       100%{fill:#f0f0f5}
     }
     @keyframes labelCodex {
-      0%{fill:#6b7186;animation-timing-function:step-end}
-      53%{fill:#6b7186;animation-timing-function:linear}
+      0%{fill:#858ba0;animation-timing-function:step-end}
+      53%{fill:#858ba0;animation-timing-function:linear}
       55%{fill:#f0f0f5;animation-timing-function:step-end}
       72%{fill:#f0f0f5;animation-timing-function:linear}
-      74%{fill:#6b7186;animation-timing-function:step-end}
-      100%{fill:#6b7186}
+      74%{fill:#858ba0;animation-timing-function:step-end}
+      100%{fill:#858ba0}
     }
     @keyframes labelAgent {
-      0%{fill:#6b7186;animation-timing-function:step-end}
-      73%{fill:#6b7186;animation-timing-function:linear}
+      0%{fill:#858ba0;animation-timing-function:step-end}
+      73%{fill:#858ba0;animation-timing-function:linear}
       75%{fill:#f0f0f5;animation-timing-function:step-end}
       92%{fill:#f0f0f5;animation-timing-function:linear}
-      94%{fill:#6b7186;animation-timing-function:step-end}
-      100%{fill:#6b7186}
+      94%{fill:#858ba0;animation-timing-function:step-end}
+      100%{fill:#858ba0}
     }
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
   </style>
@@ -244,7 +244,7 @@
   <rect x="0.5" y="0.5" width="1199" height="419" rx="16" fill="none" stroke="#2c303e"/>
 
   <!-- scene label -->
-  <text x="40" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="13" letter-spacing="2" fill="#6b7186">FRONTIER ORCHESTRATION · INSTALL</text>
+  <text x="40" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="13" letter-spacing="2" fill="#858ba0">FRONTIER ORCHESTRATION · INSTALL</text>
 
   <!-- terminal + hosts, shifted down 20 px to center them in the card -->
   <g transform="translate(0 20)">
@@ -357,9 +357,9 @@
     <circle cx="906" cy="140" r="7" fill="#e88c5a"/>
     <text x="926" y="146" fill="#f0f0f5" style="animation:labelClaude 16s linear infinite">Claude Code</text>
     <circle cx="906" cy="208" r="7" fill="#6ec88c"/>
-    <text x="926" y="214" fill="#6b7186" style="animation:labelCodex 16s linear infinite">Codex</text>
+    <text x="926" y="214" fill="#858ba0" style="animation:labelCodex 16s linear infinite">Codex</text>
     <circle cx="906" cy="276" r="6" fill="none" stroke="#a3a8ba" stroke-width="2"/>
-    <text x="926" y="275" fill="#6b7186" style="animation:labelAgent 16s linear infinite">any SKILL.md agent</text>
+    <text x="926" y="275" fill="#858ba0" style="animation:labelAgent 16s linear infinite">any SKILL.md agent</text>
     <text x="926" y="293" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="13" font-weight="400" fill="#a3a8ba">skills.sh</text>
   </g>
   </g>

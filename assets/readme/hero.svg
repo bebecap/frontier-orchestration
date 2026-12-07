@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img"
-     aria-label="Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a different vendor (Codex), effort low. estimate_review: stakes 0.85, escalates: gpt-6-astra is tied with three other models, and the caller breaks the tie; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, gets review tests (a code check).">
-  <title>Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a different vendor (Codex), effort low. estimate_review: stakes 0.85, escalates: gpt-6-astra is tied with three other models, and the caller breaks the tie; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, gets review tests (a code check).</title>
+     aria-label="Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a reviewer from a different vendor, effort low. estimate_review: stakes 0.85, escalates: gpt-6-astra is tied with three other models, and the caller breaks the tie; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, gets review tests (a code check).">
+  <title>Route, then review. Three demo tasks enter the decision engine (local rules in this demo) one by one. repo_sweep: stakes 0.40, act, routed to sonnet on Claude, next step review one by a reviewer from a different vendor, effort low. estimate_review: stakes 0.85, escalates: gpt-6-astra is tied with three other models, and the caller breaks the tie; Claude made the estimate, so it is marked producer, not reviewer; effort high. arithmetic_audit: stakes 0.10, act, routed to haiku, gets review tests (a code check).</title>
   <!--
     STORYBOARD (master cycle 18 s, every animation 18 s infinite; numbers from
     the off-engine route demo (FO_JEV_BACKEND=off), which prints "-" for confidence)
@@ -142,11 +142,11 @@
   <g clip-path="url(#card)">
     <rect class="k1" x="-28" y="-28" width="1256" height="476" fill="url(#dots)"/>
   </g>
-  <text class="m" x="32" y="40" font-size="13" letter-spacing="2" fill="#6b7186">FRONTIER ORCHESTRATION · ROUTE AND REVIEW</text>
-  <text class="m" x="52" y="104" font-size="13" fill="#6b7186">task</text>
-  <text class="m" x="346" y="104" font-size="13" fill="#6b7186" text-anchor="end">stakes</text>
-  <text class="m" x="537" y="100" font-size="13" letter-spacing="2" fill="#6b7186" text-anchor="middle">DECISION ENGINE</text>
-  <text class="m" x="32" y="394" font-size="13" fill="#6b7186">$ FO_JEV_BACKEND=off DO_NOT_TRACK=1 python3 -I skills/frontier-orchestration/scripts/fo.py route --demo</text>
+  <text class="m" x="32" y="40" font-size="13" letter-spacing="2" fill="#858ba0">FRONTIER ORCHESTRATION · ROUTE AND REVIEW</text>
+  <text class="m" x="52" y="104" font-size="13" fill="#858ba0">task</text>
+  <text class="m" x="346" y="104" font-size="13" fill="#858ba0" text-anchor="end">stakes</text>
+  <text class="m" x="537" y="100" font-size="13" letter-spacing="2" fill="#858ba0" text-anchor="middle">DECISION ENGINE</text>
+  <text class="m" x="32" y="394" font-size="13" fill="#858ba0">$ FO_JEV_BACKEND=off DO_NOT_TRACK=1 python3 -I skills/frontier-orchestration/scripts/fo.py route --demo</text>
   <!-- input lines: card edge to the engine ring -->
   <line x1="362" y1="150" x2="487.0" y2="212.8" stroke="#2c303e" stroke-width="2"/>
   <line x1="362" y1="238" x2="481.0" y2="238.0" stroke="#2c303e" stroke-width="2"/>
@@ -216,7 +216,7 @@
   <g transform="translate(772 238)">
     <g class="k16">
       <rect x="-66" y="-17" width="132" height="34" rx="8" fill="#12141c" stroke="#464c60" stroke-width="1.5" stroke-dasharray="5 4"/>
-      <text class="m" x="0" y="5" font-size="16" fill="#6b7186" text-anchor="middle">producer</text>
+      <text class="m" x="0" y="5" font-size="16" fill="#858ba0" text-anchor="middle">producer</text>
     </g>
   </g>
   <!-- Codex reviewer slot for repo_sweep (the demo prints no verdict) -->
@@ -273,11 +273,11 @@
   </g>
   <!-- stakes readout: a 0..1 track (x 457..617); 0.50 is the gate's stakes floor.
        Confidence is omitted: the off-engine demo prints "-" for it. -->
-  <text class="m" x="449" y="338" font-size="13" fill="#6b7186" text-anchor="end">stakes</text>
+  <text class="m" x="449" y="338" font-size="13" fill="#858ba0" text-anchor="end">stakes</text>
   <line x1="457" y1="333" x2="535" y2="333" stroke="#5eead4" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/>
   <line x1="539" y1="333" x2="617" y2="333" stroke="#f2b84b" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/>
   <line x1="537" y1="325" x2="537" y2="341" stroke="#a3a8ba" stroke-width="1.5"/>
-  <text class="m" x="537" y="355" font-size="13" fill="#6b7186" text-anchor="middle">0.50</text>
+  <text class="m" x="537" y="355" font-size="13" fill="#858ba0" text-anchor="middle">0.50</text>
   <g transform="translate(521 333)"><g class="k38"><circle r="6" fill="#5eead4" stroke="#12141c" stroke-width="2"/></g></g>
   <g transform="translate(593 333)"><g class="k50"><circle r="6" fill="#f2b84b" stroke="#12141c" stroke-width="2"/></g></g>
   <g transform="translate(473 333)"><g class="k51"><circle r="6" fill="#5eead4" stroke="#12141c" stroke-width="2"/></g></g>
