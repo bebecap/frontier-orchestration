@@ -108,10 +108,10 @@ Capability is not the only axis. Cost and **independence** matter as much.
 | Claude frontier (`opus`) | Orchestration, holding a whole codebase, long prose that must stay accurate. The default |
 | Claude mid (`sonnet`) | Well-specified bulk work: repo sweeps, mechanical edits, an exact recipe |
 | Claude small (`haiku`) | Trivial mechanical steps where an error is obvious and cheap |
-| Codex frontier (`sol`, `astra`) | **Adversarial review and root-cause reasoning, because it is a different vendor and fails differently** |
+| Codex frontier (`sol`, `astra`; the newest, `gpt-6.3-astra`, by full id) | **Adversarial review and root-cause reasoning, because it is a different vendor and fails differently** |
 | Codex small (`luna`) | Cheap bounded checks |
-| Gemini frontier (`argon`) | A third blind review lane; long context and multimodal input |
-| Gemini fast (`flash`) | Cheap bounded checks and long-context skims |
+| Gemini frontier (`gemini-4-neon`, `gemini-4-carbon`) | A third blind review lane. `argon` points at `gemini-4-argon`, which Google retired on 2026-12-15: name a Gemini 4 id in full |
+| Gemini fast (`flash` through Gemini CLI; through agy, `hydrogen` is the fast Gemini 4, roster tier frontier) | Cheap bounded checks and long-context skims |
 | Jev / OpenJev | Typed judgments and calibrated probabilities that *code* acts on. No text, no reasoning |
 
 **The load-bearing property of the Codex tier is not that it is smarter. It is that it is not

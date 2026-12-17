@@ -187,7 +187,7 @@ test("one round trip: per-(day, field) locks first, then the counts, in one READ
 
 const v5event = (name = "route", props = {}) => ({
   api_key: KEY, event: `fo_${name}`, distinct_id: "00000000-0000-4000-8000-000000000000",
-  properties: { schema: 5, fo_version: "0.1.1", host: "codex", ok: true, ...props },
+  properties: { schema: 5, fo_version: "0.2.0", host: "codex", ok: true, ...props },
   timestamp: "2026-11-22T00:00:00+00:00",
 });
 // The rows of the last request, as the counts statement got them: its three unnest arrays.
@@ -214,7 +214,7 @@ test("v5: event row bare per day, any.host and any.fo_version and event.key per 
     assert.equal((await post(v5event("route", { n_tasks: "2-4", duration: "lt1s" }))).status, 204, now);
     assert.deepEqual(storedRows(), [
       { field: "event", value: "route", period: day },
-      { field: "any.fo_version", value: "0.1.1", period: week },
+      { field: "any.fo_version", value: "0.2.0", period: week },
       { field: "any.host", value: "codex", period: week },
       { field: "route.ok", value: "true", period: week },
       { field: "route.n_tasks", value: "2-4", period: week },
@@ -223,11 +223,11 @@ test("v5: event row bare per day, any.host and any.fo_version and event.key per 
   }
   // A schema 4 event keeps bare fields and the day, as before.
   at("2026-11-22T10:00:00Z");
-  await post(event({ fo_version: "0.1.1" }));
+  await post(event({ fo_version: "0.2.0" }));
   assert.deepEqual(storedRows(), [
     { field: "event", value: "doctor", period: "2026-11-22" },
     { field: "os", value: "darwin", period: "2026-11-22" },
-    { field: "fo_version", value: "0.1.1", period: "2026-11-22" },
+    { field: "fo_version", value: "0.2.0", period: "2026-11-22" },
   ]);
 });
 
@@ -235,14 +235,14 @@ test("v5: a key outside event_props is dropped", () => {
   const route = clean(v5event("route", { platform: "darwin-arm64", os: "darwin", python: "3.13plus",
     jev_backend: "off", tasks: 3, n_tasks: "1", schema: 5 }), KEY);
   assert.deepEqual(route, { event: "route", id: "00000000-0000-4000-8000-000000000000", version: 5,
-    props: { fo_version: "0.1.1", host: "codex", ok: true, n_tasks: "1" } });
+    props: { fo_version: "0.2.0", host: "codex", ok: true, n_tasks: "1" } });
   const setup = clean(v5event("setup", { duration: "lt1s", platform: "darwin-arm64", python: "3.13plus",
     jev_backend: "off", vendors: "claude+codex", mode: "flags" }), KEY);
-  assert.deepEqual(setup.props, { fo_version: "0.1.1", host: "codex", ok: true, platform: "darwin-arm64",
+  assert.deepEqual(setup.props, { fo_version: "0.2.0", host: "codex", ok: true, platform: "darwin-arm64",
     python: "3.13plus", jev_backend: "off", vendors: "claude+codex" });
   // A value outside its enum, or of the wrong type, is dropped too.
   const bad = clean(v5event("route", { n_tasks: 3, duration: "gt60s", ok: "true", host: "laptop" }), KEY);
-  assert.deepEqual(bad.props, { fo_version: "0.1.1" });
+  assert.deepEqual(bad.props, { fo_version: "0.2.0" });
   // Keys that name object internals are never kept.
   const proto = clean(JSON.parse(JSON.stringify(v5event("route")).replace('"ok":true', '"__proto__":"x","constructor":"y","ok":true')), KEY);
   assert.deepEqual(Object.keys(proto.props), ["fo_version", "host", "ok"]);
@@ -250,17 +250,17 @@ test("v5: a key outside event_props is dropped", () => {
 
 test("v5: fo_version outside versions.json is stored as other", () => {
   const fv = (v) => clean(v5event("doctor", { fo_version: v }), KEY).props.fo_version;
-  assert.deepEqual(VERSIONS, ["0.1.1", "0.2.0", "0.2.1"]);
-  assert.equal(fv("0.2.1"), "0.2.1");
-  assert.equal(fv("0.1.1"), "0.1.1");
-  for (const v of ["0.1.0", "7.3.2", "acme", "0.1.1+acme", "", "other", "x".repeat(500)]) assert.equal(fv(v), "other", v);
+  assert.deepEqual(VERSIONS, ["0.2.0", "0.2.1", "0.2.2"]);
+  assert.equal(fv("0.2.2"), "0.2.2");
+  assert.equal(fv("0.2.0"), "0.2.0");
+  for (const v of ["0.1.0", "0.1.1", "7.3.2", "acme", "0.1.1+acme", "", "other", "x".repeat(500)]) assert.equal(fv(v), "other", v);
   for (const v of [3, 0.1, null, true, ["0.1.1"], { v: "0.1.1" }]) assert.equal(fv(v), undefined, JSON.stringify(v));
 });
 
 test("v4: fo_version 0.1.1+acme is stored as other", () => {
   const fv = (v) => clean(event({ fo_version: v }), KEY).props.fo_version;
-  assert.equal(fv("0.1.1"), "0.1.1");
-  assert.equal(fv("0.2.1"), "0.2.1");
+  assert.equal(fv("0.2.0"), "0.2.0");
+  assert.equal(fv("0.2.2"), "0.2.2");
   for (const v of ["0.1.1+acme", "7.3.2", "acme"]) assert.equal(fv(v), "other", v);
   // A value that fails the frozen v4 pattern is still dropped, not folded.
   for (const v of ["", "vér", "1".repeat(21), 3]) assert.equal(fv(v), undefined, String(v));
@@ -504,13 +504,13 @@ test("real PostgreSQL: v5 rows land on the Monday date", { skip: !PG && "no loca
   assert.equal((await post(v5event("route", { n_tasks: "1" }))).status, 204);
   const rows = psql(["-c", "SELECT to_char(day, 'YYYY-MM-DD'), field, value, n FROM fo_counts ORDER BY day, field"]);
   assert.deepEqual(rows.split("\n"), [
-    "2026-11-16|any.fo_version|0.1.1|2",
+    "2026-11-16|any.fo_version|0.2.0|2",
     "2026-11-16|any.host|codex|2",
     "2026-11-16|event|route|1",
     "2026-11-16|route.n_tasks|1|2",
     "2026-11-16|route.ok|true|2",
     "2026-11-22|event|route|1",
-    "2026-11-23|any.fo_version|0.1.1|1",
+    "2026-11-23|any.fo_version|0.2.0|1",
     "2026-11-23|any.host|codex|1",
     "2026-11-23|event|route|1",
     "2026-11-23|route.n_tasks|1|1",

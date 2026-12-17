@@ -20,13 +20,13 @@ Each line starts with a word:
 the engine (URL, model, key), each provider, the ledger folder, telemetry, and the model
 snapshot.
 
-Example of a healthy machine, from a Claude Code host on 2026-11-16 (home paths shortened to
-`~`, the ledger at its default folder):
+Example of a healthy machine, from a Claude Code host on 2026-11-16, with the roster line of
+release 0.2.2 (home paths shortened to `~`, the ledger at its default folder):
 
 ```
 ok   config ~/.config/frontier-orchestration/config.json
 ok   python 3.14.7
-ok   roster 19 models, checked 2026-11-17
+ok   roster 22 models, checked 2026-12-16
 ok   jev typesafe https://api.typesafe.ai model jev-latest; key found
 host: claude-code
   Claude                 host        model: the CLI's default
