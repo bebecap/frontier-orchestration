@@ -103,6 +103,10 @@ Screenshot reading: 42 of 63 claims held, 5 refuted. Visual defects: 10 of 10 he
 review the low-severity findings held 7 of 7, and one medium finding was invented: it quoted
 figures that the artefact does not contain. No measured prior for code review.
 
+Google retired `gemini-4-argon` on the Gemini API on 2026-12-15, and agy offers it only on
+Enterprise plans. These runs do not carry over to `gemini-4-carbon`, `gemini-4-neon` or
+`gemini-4-hydrogen`: none of them has a measured prior.
+
 ## Sources
 
 - [Capability Frontier](https://arxiv.org/html/2606.26836v1): routing across models with

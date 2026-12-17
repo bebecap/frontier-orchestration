@@ -12,7 +12,8 @@ What a refresh reads: CLI versions (claude, codex, gemini, agy), the Codex model
 list, and roster ids no CLI offers any more.
 
 CLI updates are opt-in. When on: `agy update` (skipped while agy runs), `claude update`,
-`codex update` (skipped when an .app bundle owns the binary). Drift is information: this script
+`codex update` (skipped when an .app bundle owns the binary; `brew upgrade --cask codex` when a
+Homebrew cask owns it). Drift is information: this script
 never edits the roster.
 """
 
@@ -23,6 +24,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -91,8 +93,17 @@ def update_tool(name: str, path: str) -> str:
         return "not installed"
     if name == "gemini":
         return "not updated here (use its own installer)"
-    if name == "codex" and ".app/" in os.path.realpath(path):
+    real = os.path.realpath(path)
+    if name == "codex" and ".app/" in real:
         return "managed by its app bundle"
+    if name == "codex" and "/Caskroom/codex/" in real:  # `codex update` cannot detect a cask install
+        brew = os.path.join(real.split("/Caskroom/codex/")[0], "bin", "brew")
+        brew = brew if os.access(brew, os.X_OK) else shutil.which("brew")
+        if not brew:
+            return "managed by Homebrew: brew not found"
+        code, out = run([brew, "upgrade", "--cask", "codex"], 600)
+        tail = out.splitlines()[-1][:160] if out else ""
+        return ("ok" if code == 0 else f"failed ({code})") + (f": {tail}" if tail else "")
     if name == "agy" and busy("agy"):
         return "skipped: an agy process is running"
     code, out = run(agy_cmd(path, "update") if name == "agy" else [path, "update"], 600)

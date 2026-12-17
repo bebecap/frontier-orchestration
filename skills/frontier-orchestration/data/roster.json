@@ -1,5 +1,5 @@
 {
-  "checked": "2026-11-17",
+  "checked": "2026-12-16",
   "note": "Dated catalogue of models the router can pick from. Ids go stale: run `fo.py refresh` to see drift against what your CLIs offer today, and override entries in ~/.config/frontier-orchestration/roster.json instead of editing this file.",
   "models": {
     "fable": {
@@ -26,6 +26,12 @@
       "exact": "claude-haiku-5-5",
       "description": "Alias for the smallest Claude (Haiku 5.5 on 2026-11-15). Cheapest and fastest. For trivial mechanical steps where an error is obvious and cheap."
     },
+    "gpt-6.3-astra": {
+      "vendor": "codex",
+      "tier": "frontier",
+      "aliases": [],
+      "description": "Newest Astra in the Codex catalogue (GPT-6.3 Astra, released 2026-12-11, first seen 2026-12-16), and the default Codex model since codex CLI 0.177.3. The catalogue calls it \"Our most capable and intuitive model.\" A DIFFERENT vendor from Claude. Its catalogue efforts add `persistent`, a mode in which one request can run for hours, longer than the ask timeout: an ask that times out has no verdict, so do not use it for a bounded ask. NO measured review prior: run it beside a measured reviewer and verify every finding."
+    },
     "gpt-6.2-sol": {
       "vendor": "codex",
       "tier": "frontier",
@@ -36,7 +42,7 @@
       "vendor": "codex",
       "tier": "frontier",
       "aliases": [],
-      "description": "Newest Astra in the Codex catalogue (GPT-6.2 Astra, first seen 2026-11-17): the vendor calls it its most capable model for complex coding and professional work. A DIFFERENT vendor from Claude. Maintainer run 2026-11-17, blind review of one file with 10 seeded defects and 4 correct-code traps, effort high: found 10 of 10, flagged 0 traps, 18 of 20 claims held (8 true defects outside the key, 2 false). One run, one synthetic file, and three of four reviewers found all 10, so this does not show it reviews better than the older models. Verify every finding."
+      "description": "Previous Astra in the Codex catalogue (GPT-6.2 Astra, first seen 2026-11-17); gpt-6.3-astra is newer and not measured. A DIFFERENT vendor from Claude. Maintainer run 2026-11-17, blind review of one file with 10 seeded defects and 4 correct-code traps, effort high: found 10 of 10, flagged 0 traps, 18 of 20 claims held (8 true defects outside the key, 2 false). One run, one synthetic file, and three of four reviewers found all 10, so this does not show it reviews better than the older models. Verify every finding."
     },
     "gpt-6.1-sol": {
       "vendor": "codex",
@@ -44,7 +50,7 @@
       "aliases": [
         "sol"
       ],
-      "description": "Codex frontier (GPT-6.1 Sol), the Sol with measured runs; gpt-6.2-sol is newer and not measured. A DIFFERENT vendor from Claude, so it fails differently. Maintainer runs: on server-side concurrency and data-safety code review every finding held, most with its own runtime probe; it found transaction-lifetime, lock-order and timeout defects. It did not catch that one of its own prescribed fixes crashed the driver: verify prescribed fixes by reproduction."
+      "description": "Codex frontier (GPT-6.1 Sol), the Sol with measured runs; gpt-6.2-sol is newer, with one seeded-defect run. A DIFFERENT vendor from Claude, so it fails differently. Maintainer runs: on server-side concurrency and data-safety code review every finding held, most with its own runtime probe; it found transaction-lifetime, lock-order and timeout defects. It did not catch that one of its own prescribed fixes crashed the driver: verify prescribed fixes by reproduction."
     },
     "gpt-6-astra": {
       "vendor": "codex",
@@ -52,7 +58,7 @@
       "aliases": [
         "astra"
       ],
-      "description": "Codex frontier (GPT-6 Astra), the Astra with measured runs; gpt-6.2-astra is newer and not measured. A DIFFERENT vendor from Claude. Finds CONCRETE DEFECTS: a wrong line in the code. Maintainer runs: on a raw estimate 3 of 5 specific claims held and its size asks were about 2.5x too big; on an already-verified estimate its direction held on every item and about one third of its size asks survived. Verify both the claim and the size."
+      "description": "Codex frontier (GPT-6 Astra), the Astra with measured runs; gpt-6.2-astra is newer, with one seeded-defect run, and gpt-6.3-astra is the newest, not measured. A DIFFERENT vendor from Claude. Finds CONCRETE DEFECTS: a wrong line in the code. Maintainer runs: on a raw estimate 3 of 5 specific claims held and its size asks were about 2.5x too big; on an already-verified estimate its direction held on every item and about one third of its size asks survived. Verify both the claim and the size."
     },
     "gpt-6-sol": {
       "vendor": "codex",
@@ -64,7 +70,7 @@
       "vendor": "codex",
       "tier": "frontier",
       "aliases": [],
-      "description": "Previous Codex frontier. Finds MISSING CATEGORIES and framing errors rather than wrong lines. Maintainer runs: on a raw estimate framing and sizes both held; on a verified estimate framing held but about one twelfth of its size asks survived. On a high-stakes review, run it beside Astra: neither finds the other's class of problem."
+      "description": "Previous Codex frontier, now legacy: Codex took it off the model picker for most users on 2026-12-02 and moves its threads to gpt-6.2-sol from 2026-12-23. Finds MISSING CATEGORIES and framing errors rather than wrong lines. Maintainer runs: on a raw estimate framing and sizes both held; on a verified estimate framing held but about one twelfth of its size asks survived. On a high-stakes review, run it beside Astra: neither finds the other's class of problem."
     },
     "gpt-6.1-terra": {
       "vendor": "codex",
@@ -78,7 +84,7 @@
       "vendor": "codex",
       "tier": "mid",
       "aliases": [],
-      "description": "Older mid-tier Codex. Kept for runs that measured it; prefer gpt-6.1-terra."
+      "description": "Older mid-tier Codex, now legacy: Codex took it off the model picker for most users on 2026-12-02 and moves its threads to gpt-6.1-terra from 2026-12-23. Kept for runs that measured it; prefer gpt-6.1-terra."
     },
     "gpt-6-luna": {
       "vendor": "codex",
@@ -100,6 +106,18 @@
       "aliases": [],
       "description": "Older fast, cheap Codex model. Prefer gpt-6-luna."
     },
+    "gemini-4-carbon": {
+      "vendor": "gemini",
+      "tier": "frontier",
+      "aliases": [],
+      "description": "Gemini 4 Carbon (Google, released 2026-11-10), effort up to high (no xhigh). Google calls it its strongest reasoning model, for long-horizon software engineering, and names it the replacement for gemini-4-argon on the Gemini API. Google prices it above gemini-4-neon. A DIFFERENT vendor from Claude and Codex. NO measured prior: use it as an extra blind lane next to a measured reviewer, and read its output before you use it."
+    },
+    "gemini-4-neon": {
+      "vendor": "gemini",
+      "tier": "frontier",
+      "aliases": [],
+      "description": "Gemini 4 Neon (Google, released 2026-11-18), effort up to xhigh, the agy default model on Pro and Ultra plans. Google places it between gemini-4-carbon (deepest, long-horizon work) and gemini-4-hydrogen (fast everyday work). A DIFFERENT vendor from Claude and Codex. NO measured prior: use it as an extra blind lane next to a measured reviewer; verify every finding."
+    },
     "gemini-4-argon": {
       "vendor": "gemini",
       "tier": "frontier",
@@ -107,7 +125,7 @@
         "argon",
         "top"
       ],
-      "description": "Top Gemini (Google). A DIFFERENT vendor from Claude and Codex. Strong at long context and multimodal input (images, video, PDFs). Maintainer runs on content and visual work only: screenshot reading 42 of 63 claims held, visual defects 10 of 10 held, and one spec-review finding was invented (it quoted figures the artefact does not have). No measured prior for code review: verify every finding. An optional third blind review lane."
+      "description": "RETIRED on the Gemini API on 2026-12-15 (Google sends requests from existing projects to gemini-4-carbon), and agy no longer offers it outside Enterprise plans: on 2026-12-16 asks through agy 1.5.31 and 1.5.32 failed. The aliases argon and top still point here: name gemini-4-carbon or gemini-4-neon in full. Kept for its measured runs. Earlier the top Gemini (Google). A DIFFERENT vendor from Claude and Codex. Strong at long context and multimodal input (images, video, PDFs). Maintainer runs on content and visual work only: screenshot reading 42 of 63 claims held, visual defects 10 of 10 held, and one spec-review finding was invented (it quoted figures the artefact does not have). No measured prior for code review: verify every finding. An optional third blind review lane."
     },
     "gemini-4-hydrogen": {
       "vendor": "gemini",
@@ -115,7 +133,7 @@
       "aliases": [
         "hydrogen"
       ],
-      "description": "New Gemini (Google), effort up to xhigh. A DIFFERENT vendor from Claude and Codex. NO measured prior and no evidence that it is better than gemini-4-argon. Use it only as an extra blind lane next to a measured reviewer; verify every finding."
+      "description": "Gemini 4 Hydrogen (Google, released 2026-11-12), effort up to xhigh, the fast Gemini 4 model for everyday coding and agentic work, and the agy default on free and Plus plans. A DIFFERENT vendor from Claude and Codex. NO measured prior: use it only as an extra blind lane next to a measured reviewer; verify every finding."
     },
     "gemini-3.8-flash": {
       "vendor": "gemini",
@@ -123,7 +141,7 @@
       "aliases": [
         "flash"
       ],
-      "description": "Fast Gemini (Google). A DIFFERENT vendor from Claude and Codex. No measured prior. For cheap bounded checks and long-context skims."
+      "description": "Previous-generation fast Gemini (Google). Still offered by the Gemini API and Gemini CLI, but agy offers it only on Enterprise plans: on 2026-12-16 asks through agy 1.5.31 and 1.5.32 failed. For a fast Gemini through agy, name gemini-4-hydrogen. A DIFFERENT vendor from Claude and Codex. No measured prior. For cheap bounded checks and long-context skims."
     },
     "jev": {
       "vendor": "jev",

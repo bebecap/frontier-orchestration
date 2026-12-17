@@ -23,7 +23,7 @@ import tempfile
 import fo_policy
 
 APP = "frontier-orchestration"
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 SCHEMA_VERSION = 1
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL_DIR = os.path.dirname(HERE)

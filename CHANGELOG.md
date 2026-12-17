@@ -6,6 +6,47 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-16
+
+### Added
+
+- Roster: `gpt-6.3-astra` (Codex, released 2026-12-11, the Codex default model since codex CLI
+  0.177.3), `gemini-4-neon` (released 2026-11-18, the agy default on Pro and Ultra plans) and
+  `gemini-4-carbon` (released 2026-11-10), all tier `frontier`. The router can pick them when a
+  task lists them as candidates, and `fo.py refresh` no longer reports them as drift. None has a
+  measured review prior: their descriptions say so. A one-line ask to each through `fo.py ask`
+  returned status `ok` on 2026-12-16, with codex CLI 0.178.0-alpha.5 and 0.178.0 and with agy
+  1.5.31 and 1.5.32.
+
+### Changed
+
+- Roster `checked` is 2026-12-16. Descriptions that became false are corrected: `gpt-6.2-astra`
+  is no longer the newest Astra; `gpt-6.1-sol` and `gpt-6-astra` no longer say that the 6.2
+  models are not measured (each has one seeded-defect run); `gpt-5.6-sol` and `gpt-5.6-terra`
+  are legacy (Codex took them off its model picker on 2026-12-02).
+- `gemini-4-argon` is marked retired: Google shut it down on the Gemini API on 2026-12-15, and an
+  ask through agy 1.5.31 or 1.5.32 fails. `gemini-3.8-flash` is marked as not offered by agy
+  outside Enterprise plans; Gemini CLI still offers it. Both stay in the roster, and the aliases `argon`,
+  `top` and `flash` do not move, so specs, overrides and the shipped eval tasks keep working and
+  eval results stay comparable with 0.2.1. To use a new Gemini model, name its full id.
+- The aliases `sol` and `astra` stay on `gpt-6.1-sol` and `gpt-6-astra`, the models with the most
+  measured runs.
+- Not added: the agy ids `gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon` and
+  `gemini-pro-orchestrator-argon`. Each is a two-model agent mode (one model plans, one edits and
+  runs tests) whose effort cannot be set, not one model for a read-only ask. `fo.py refresh` still
+  lists them as drift.
+- Collector: `versions.json` lists `0.2.0`, `0.2.1` and `0.2.2` (`0.1.1` is dropped, `0.2.2` is
+  added), so a `0.1.1` client is now stored as `other`. `RELEASES` in `fo_telemetry.py` adds
+  `0.2.2`.
+
+### Fixed
+
+- `fo.py refresh --upgrade` updated a Homebrew cask install of codex with `codex update`, which
+  fails with "Could not detect the Codex installation method". When the codex binary is inside a
+  Homebrew `Caskroom`, refresh now runs `brew upgrade --cask codex` with the brew of the same
+  prefix (or the brew on `PATH`), and reports `managed by Homebrew: brew not found` when there is
+  none. A codex in an `.app` bundle is still not updated.
+
 ## [0.2.1] - 2026-12-07
 
 ### Changed
@@ -519,7 +560,8 @@ First public release.
 - The OpenJev launcher caps MLX's buffer pool at 1 GB for the pinned builds (peak memory 19 GB
   instead of 22, same eval results).
 
-[Unreleased]: https://github.com/bebecap/frontier-orchestration/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/bebecap/frontier-orchestration/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/bebecap/frontier-orchestration/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/bebecap/frontier-orchestration/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/bebecap/frontier-orchestration/compare/v0.1.0...v0.1.1
